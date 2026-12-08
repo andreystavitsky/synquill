@@ -5,12 +5,12 @@ homepage: https://github.com/andreystavitsky/synquill
 repository: https://github.com/andreystavitsky/synquill
 
 environment:
-  sdk: ">=3.4.0 <4.0.0"
+  sdk: ">=3.10.0 <4.0.0"
 
 dependencies:
   logging: ^1.3.0
   meta: ^1.3.0
-  supabase: ^2.13.0
+  supabase: ^2.16.0
   synquill: ^0.10.0
 
 dev_dependencies:

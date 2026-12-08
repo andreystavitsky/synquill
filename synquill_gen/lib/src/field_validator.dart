@@ -35,7 +35,7 @@ class FieldValidator {
     }
 
     // Check if model has @JsonSerializable annotation
-    final hasJsonSerializable = element.metadata.any((annotation) {
+    final hasJsonSerializable = element.metadata.annotations.any((annotation) {
       final source = annotation.toSource();
       return source.contains('JsonSerializable');
     });
@@ -53,7 +53,7 @@ class FieldValidator {
       (method) =>
           !method.isStatic &&
           method.name == 'toJson' &&
-          method.parameters.isEmpty &&
+          method.formalParameters.isEmpty &&
           method.returnType.getDisplayString(withNullability: false) ==
               'Map<String, dynamic>',
     );
@@ -63,8 +63,8 @@ class FieldValidator {
       (constructor) =>
           constructor.isFactory &&
           constructor.name == 'fromJson' &&
-          constructor.parameters.length == 1 &&
-          constructor.parameters.first.type.getDisplayString(
+          constructor.formalParameters.length == 1 &&
+          constructor.formalParameters.first.type.getDisplayString(
                 withNullability: false,
               ) ==
               'Map<String, dynamic>',
@@ -74,8 +74,8 @@ class FieldValidator {
       (method) =>
           method.isStatic &&
           method.name == 'fromJson' &&
-          method.parameters.length == 1 &&
-          method.parameters.first.type.getDisplayString(
+          method.formalParameters.length == 1 &&
+          method.formalParameters.first.type.getDisplayString(
                 withNullability: false,
               ) ==
               'Map<String, dynamic>' &&

@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:analyzer/dart/analysis/analysis_context_collection.dart';
 import 'package:analyzer/dart/analysis/results.dart';
+import 'package:analyzer/diagnostic/diagnostic.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:analyzer/src/dart/element/type.dart';
 import 'package:synquill_gen/synquill_gen.dart';
@@ -320,7 +321,7 @@ AdapterInfo _adapter(
   );
 }
 
-Future<List<AnalysisError>> _analyzeGeneratedAdapter(
+Future<List<Diagnostic>> _analyzeGeneratedAdapter(
   String adapterCode, {
   String todoClass = '''
 class Todo {
@@ -383,9 +384,10 @@ $adapterCode
         fail('Expected resolved unit, got ${result.runtimeType}.');
       }
 
-      return result.errors
+      return result.diagnostics
           .where(
-            (error) => error.errorCode.errorSeverity == ErrorSeverity.ERROR,
+            (error) =>
+                error.diagnosticCode.severity == DiagnosticSeverity.ERROR,
           )
           .toList();
     } finally {
@@ -396,8 +398,8 @@ $adapterCode
   }
 }
 
-String _formatAnalysisErrors(List<AnalysisError> errors) {
+String _formatAnalysisErrors(List<Diagnostic> errors) {
   return errors
-      .map((error) => '${error.errorCode.name}: ${error.message}')
+      .map((error) => '${error.diagnosticCode.lowerCaseName}: ${error.message}')
       .join('\n');
 }

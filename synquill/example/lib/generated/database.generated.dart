@@ -5,15 +5,16 @@
 import 'package:logging/logging.dart';
 import 'package:synquill/synquill_contracts.dart';
 import 'package:synquill/synquill_drift.dart';
+import 'package:synquill_example/models/favorite_place.dart';
 import 'package:synquill_example/models/graphql_post.dart';
-import 'package:synquill_example/models/post.dart';
 import 'package:synquill_example/models/local_note.dart';
 import 'package:synquill_example/models/plain_model.dart';
-import 'package:synquill_example/models/user.dart';
+import 'package:synquill_example/models/post.dart';
 import 'package:synquill_example/models/todo.dart';
-import 'package:synquill_example/models/favorite_place.dart';
+import 'package:synquill_example/models/user.dart';
 
 part 'tables.g.dart';
 part 'dao.g.dart';
 part 'database.g.dart';
 part 'database.generated.g.dart';
+

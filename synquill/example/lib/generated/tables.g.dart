@@ -3,6 +3,35 @@
 
 part of 'database.generated.dart';
 
+/// Drift table definition for FavoritePlace entities
+/// 
+/// This table stores FavoritePlace data with automatic sync metadata
+/// and supports offline storage with eventual consistency.
+@UseRowClass(FavoritePlace, constructor: 'fromDb')
+class FavoritePlaceTable extends Table {
+  @override
+  String get tableName => 'favorite_places';
+
+  /// id column for FavoritePlace
+  TextColumn get id => text().named('id')();
+  /// title column for FavoritePlace
+  TextColumn get title => text()();
+  /// address column for FavoritePlace
+  TextColumn get address => text()();
+  /// lastSyncedAt column for FavoritePlace
+  DateTimeColumn get lastSyncedAt => dateTime().nullable()();
+  /// createdAt column for FavoritePlace
+  DateTimeColumn get createdAt => dateTime().nullable()();
+  /// updatedAt column for FavoritePlace
+  DateTimeColumn get updatedAt => dateTime().nullable()();
+  /// syncStatus column for FavoritePlace
+  TextColumn get syncStatus => text().nullable().withDefault(const Constant('synced')).map(const SyncStatusConverter())();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+
 /// Drift table definition for GraphqlPost entities
 /// 
 /// This table stores GraphqlPost data with automatic sync metadata
@@ -27,38 +56,6 @@ class GraphqlPostTable extends Table {
   /// updatedAt column for GraphqlPost
   DateTimeColumn get updatedAt => dateTime().nullable()();
   /// syncStatus column for GraphqlPost
-  TextColumn get syncStatus => text().nullable().withDefault(const Constant('synced')).map(const SyncStatusConverter())();
-
-  @override
-  Set<Column> get primaryKey => {id};
-}
-
-
-/// Drift table definition for Post entities
-/// 
-/// This table stores Post data with automatic sync metadata
-/// and supports offline storage with eventual consistency.
-@TableIndex(name: 'idx_posts_userId', columns: {#userId})
-@UseRowClass(Post, constructor: 'fromDb')
-class PostTable extends Table {
-  @override
-  String get tableName => 'posts';
-
-  /// id column for Post
-  TextColumn get id => text().named('id')();
-  /// title column for Post
-  TextColumn get title => text()();
-  /// body column for Post
-  TextColumn get body => text()();
-  /// userId column for Post
-  TextColumn get userId => text()();
-  /// lastSyncedAt column for Post
-  DateTimeColumn get lastSyncedAt => dateTime().nullable()();
-  /// createdAt column for Post
-  DateTimeColumn get createdAt => dateTime().nullable()();
-  /// updatedAt column for Post
-  DateTimeColumn get updatedAt => dateTime().nullable()();
-  /// syncStatus column for Post
   TextColumn get syncStatus => text().nullable().withDefault(const Constant('synced')).map(const SyncStatusConverter())();
 
   @override
@@ -127,26 +124,31 @@ class PlainModelTable extends Table {
 }
 
 
-/// Drift table definition for User entities
+/// Drift table definition for Post entities
 /// 
-/// This table stores User data with automatic sync metadata
+/// This table stores Post data with automatic sync metadata
 /// and supports offline storage with eventual consistency.
-@UseRowClass(User, constructor: 'fromDb')
-class UserTable extends Table {
+@TableIndex(name: 'idx_posts_userId', columns: {#userId})
+@UseRowClass(Post, constructor: 'fromDb')
+class PostTable extends Table {
   @override
-  String get tableName => 'users';
+  String get tableName => 'posts';
 
-  /// id column for User
+  /// id column for Post
   TextColumn get id => text().named('id')();
-  /// name column for User
-  TextColumn get name => text()();
-  /// lastSyncedAt column for User
+  /// title column for Post
+  TextColumn get title => text()();
+  /// body column for Post
+  TextColumn get body => text()();
+  /// userId column for Post
+  TextColumn get userId => text()();
+  /// lastSyncedAt column for Post
   DateTimeColumn get lastSyncedAt => dateTime().nullable()();
-  /// createdAt column for User
+  /// createdAt column for Post
   DateTimeColumn get createdAt => dateTime().nullable()();
-  /// updatedAt column for User
+  /// updatedAt column for Post
   DateTimeColumn get updatedAt => dateTime().nullable()();
-  /// syncStatus column for User
+  /// syncStatus column for Post
   TextColumn get syncStatus => text().nullable().withDefault(const Constant('synced')).map(const SyncStatusConverter())();
 
   @override
@@ -198,28 +200,26 @@ class TodoTable extends Table {
 }
 
 
-/// Drift table definition for FavoritePlace entities
+/// Drift table definition for User entities
 /// 
-/// This table stores FavoritePlace data with automatic sync metadata
+/// This table stores User data with automatic sync metadata
 /// and supports offline storage with eventual consistency.
-@UseRowClass(FavoritePlace, constructor: 'fromDb')
-class FavoritePlaceTable extends Table {
+@UseRowClass(User, constructor: 'fromDb')
+class UserTable extends Table {
   @override
-  String get tableName => 'favorite_places';
+  String get tableName => 'users';
 
-  /// id column for FavoritePlace
+  /// id column for User
   TextColumn get id => text().named('id')();
-  /// title column for FavoritePlace
-  TextColumn get title => text()();
-  /// address column for FavoritePlace
-  TextColumn get address => text()();
-  /// lastSyncedAt column for FavoritePlace
+  /// name column for User
+  TextColumn get name => text()();
+  /// lastSyncedAt column for User
   DateTimeColumn get lastSyncedAt => dateTime().nullable()();
-  /// createdAt column for FavoritePlace
+  /// createdAt column for User
   DateTimeColumn get createdAt => dateTime().nullable()();
-  /// updatedAt column for FavoritePlace
+  /// updatedAt column for User
   DateTimeColumn get updatedAt => dateTime().nullable()();
-  /// syncStatus column for FavoritePlace
+  /// syncStatus column for User
   TextColumn get syncStatus => text().nullable().withDefault(const Constant('synced')).map(const SyncStatusConverter())();
 
   @override

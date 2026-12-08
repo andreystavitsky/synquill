@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:supabase/supabase.dart' show PostgresChangePayload;
+
 /// Transport-neutral description of a Supabase select request.
 class SupabaseSelectRequest {
   /// Creates a select request.
@@ -196,17 +198,16 @@ class SupabaseRealtimePayload {
   /// Raw SDK payload for diagnostics.
   final Object? raw;
 
-  /// Creates a transport payload from a Supabase SDK payload.
-  factory SupabaseRealtimePayload.fromSdk(Object payload) {
-    final dynamic dynamicPayload = payload;
+  /// Creates a transport payload from a typed Supabase SDK payload.
+  factory SupabaseRealtimePayload.fromSdk(PostgresChangePayload payload) {
     return SupabaseRealtimePayload(
-      eventType: _readDynamicString(dynamicPayload, 'eventType') ??
-          _readDynamicString(dynamicPayload, 'type') ??
-          dynamicPayload.toString(),
-      newRecord: _readDynamicMap(dynamicPayload, 'newRecord') ??
-          _readDynamicMap(dynamicPayload, 'new_record'),
-      oldRecord: _readDynamicMap(dynamicPayload, 'oldRecord') ??
-          _readDynamicMap(dynamicPayload, 'old_record'),
+      eventType: payload.eventType.name.toUpperCase(),
+      newRecord: payload.newRecord.isEmpty
+          ? null
+          : Map<String, dynamic>.from(payload.newRecord),
+      oldRecord: payload.oldRecord.isEmpty
+          ? null
+          : Map<String, dynamic>.from(payload.oldRecord),
       raw: payload,
     );
   }
@@ -224,6 +225,17 @@ abstract class SupabaseTransport {
 
   /// Inserts one row and returns the selected server row when available.
   Future<Map<String, dynamic>?> insert(SupabaseMutationRequest request);
+
+  /// Upserts one row using [SupabaseMutationRequest.idColumn] as the conflict
+  /// target and returns the selected server row when available.
+  ///
+  /// When [ignoreDuplicates] is `true`, PostgreSQL executes
+  /// `ON CONFLICT DO NOTHING` (requiring only `INSERT` permissions) and returns
+  /// `null` when a conflicting row already exists.
+  Future<Map<String, dynamic>?> upsert(
+    SupabaseMutationRequest request, {
+    bool ignoreDuplicates = false,
+  });
 
   /// Updates one row and returns the selected server row when available.
   Future<Map<String, dynamic>?> update(SupabaseMutationRequest request);
@@ -244,9 +256,12 @@ class SupabaseTransportException implements Exception {
     this.message, {
     this.statusCode,
     this.code,
+    this.details,
+    this.hint,
     this.fieldErrors,
     this.isNetworkError = false,
     this.isTimeout = false,
+    this.isValidationError = false,
   });
 
   /// Error message.
@@ -257,6 +272,15 @@ class SupabaseTransportException implements Exception {
 
   /// Supabase/PostgREST error code when available.
   final String? code;
+
+  /// PostgREST `details` value when available.
+  final String? details;
+
+  /// PostgREST `hint` value when available.
+  final String? hint;
+
+  /// Whether this represents a server-side validation failure.
+  final bool isValidationError;
 
   /// Field validation errors when available.
   final Map<String, List<String>>? fieldErrors;
@@ -270,49 +294,9 @@ class SupabaseTransportException implements Exception {
   @override
   String toString() {
     final status = statusCode == null ? '' : ' (Status: $statusCode)';
-    return 'SupabaseTransportException: $message$status';
+    final codeValue = code == null ? '' : ' (Code: $code)';
+    final detailsValue = details == null ? '' : ' (Details: $details)';
+    return 'SupabaseTransportException: $message$status$codeValue'
+        '$detailsValue';
   }
-}
-
-String? _readDynamicString(dynamic object, String member) {
-  try {
-    final value = object.toJson?[member] ?? object[member];
-    if (value is String) return value;
-  } catch (_) {
-    // Fall through to property access.
-  }
-  try {
-    final value = switch (member) {
-      'eventType' => object.eventType,
-      'type' => object.type,
-      _ => null,
-    };
-    if (value is String) return value;
-    if (value != null) return value.toString().split('.').last;
-  } catch (_) {
-    return null;
-  }
-  return null;
-}
-
-Map<String, dynamic>? _readDynamicMap(dynamic object, String member) {
-  Object? value;
-  try {
-    value = object.toJson?[member] ?? object[member];
-  } catch (_) {
-    // Fall through to property access.
-  }
-  try {
-    value ??= switch (member) {
-      'newRecord' => object.newRecord,
-      'new_record' => object.newRecord,
-      'oldRecord' => object.oldRecord,
-      'old_record' => object.oldRecord,
-      _ => null,
-    };
-  } catch (_) {
-    return null;
-  }
-  if (value is! Map) return null;
-  return value.map((key, val) => MapEntry(key.toString(), val));
 }

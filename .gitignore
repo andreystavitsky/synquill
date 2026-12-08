@@ -84,3 +84,6 @@ Icon
 # Windows
 Thumbs.db
 ehthumbs_vista.db
+
+# Local specs and planning notes
+specs/

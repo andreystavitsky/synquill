@@ -6,10 +6,8 @@ part of 'user.dart';
 // JsonSerializableGenerator
 // **************************************************************************
 
-User _$UserFromJson(Map<String, dynamic> json) => User(
-      id: idMapper(json, 'id') as String?,
-      name: json['name'] as String,
-    )
+User _$UserFromJson(Map<String, dynamic> json) =>
+    User(id: idMapper(json, 'id') as String?, name: json['name'] as String)
       ..lastSyncedAt = json['lastSyncedAt'] == null
           ? null
           : DateTime.parse(json['lastSyncedAt'] as String)
@@ -19,17 +17,19 @@ User _$UserFromJson(Map<String, dynamic> json) => User(
       ..updatedAt = json['updatedAt'] == null
           ? null
           : DateTime.parse(json['updatedAt'] as String)
-      ..syncStatus =
-          $enumDecodeNullable(_$SyncStatusEnumMap, json['syncStatus']);
+      ..syncStatus = $enumDecodeNullable(
+        _$SyncStatusEnumMap,
+        json['syncStatus'],
+      );
 
 Map<String, dynamic> _$UserToJson(User instance) => <String, dynamic>{
-      'lastSyncedAt': instance.lastSyncedAt?.toIso8601String(),
-      'createdAt': instance.createdAt?.toIso8601String(),
-      'updatedAt': instance.updatedAt?.toIso8601String(),
-      'syncStatus': _$SyncStatusEnumMap[instance.syncStatus],
-      'id': instance.id,
-      'name': instance.name,
-    };
+  'lastSyncedAt': instance.lastSyncedAt?.toIso8601String(),
+  'createdAt': instance.createdAt?.toIso8601String(),
+  'updatedAt': instance.updatedAt?.toIso8601String(),
+  'syncStatus': _$SyncStatusEnumMap[instance.syncStatus],
+  'id': instance.id,
+  'name': instance.name,
+};
 
 const _$SyncStatusEnumMap = {
   SyncStatus.pending: 'pending',

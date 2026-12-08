@@ -6,12 +6,13 @@ part of 'graphql_post.dart';
 // JsonSerializableGenerator
 // **************************************************************************
 
-GraphqlPost _$GraphqlPostFromJson(Map<String, dynamic> json) => GraphqlPost(
-      id: GraphqlPost._readId(json, 'id') as String?,
-      title: json['title'] as String,
-      body: json['body'] as String,
-      userId: (GraphqlPost._readUserId(json, 'userId') as num).toInt(),
-    )
+GraphqlPost _$GraphqlPostFromJson(Map<String, dynamic> json) =>
+    GraphqlPost(
+        id: GraphqlPost._readId(json, 'id') as String?,
+        title: json['title'] as String,
+        body: json['body'] as String,
+        userId: (GraphqlPost._readUserId(json, 'userId') as num).toInt(),
+      )
       ..lastSyncedAt = json['lastSyncedAt'] == null
           ? null
           : DateTime.parse(json['lastSyncedAt'] as String)
@@ -21,8 +22,10 @@ GraphqlPost _$GraphqlPostFromJson(Map<String, dynamic> json) => GraphqlPost(
       ..updatedAt = json['updatedAt'] == null
           ? null
           : DateTime.parse(json['updatedAt'] as String)
-      ..syncStatus =
-          $enumDecodeNullable(_$SyncStatusEnumMap, json['syncStatus']);
+      ..syncStatus = $enumDecodeNullable(
+        _$SyncStatusEnumMap,
+        json['syncStatus'],
+      );
 
 Map<String, dynamic> _$GraphqlPostToJson(GraphqlPost instance) =>
     <String, dynamic>{

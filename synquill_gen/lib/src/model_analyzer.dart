@@ -4,7 +4,6 @@ import 'package:analyzer/dart/constant/value.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:build/build.dart';
 import 'package:glob/glob.dart';
-import 'package:json_annotation/json_annotation.dart';
 import 'package:source_gen/source_gen.dart';
 import 'package:synquill_utils/synquill_utils.dart';
 
@@ -12,11 +11,24 @@ import 'package:synquill_gen/src/model_info.dart';
 import 'package:synquill_gen/src/adapter_info.dart';
 
 // TypeCheckers for relation annotations
-const _oneToManyChecker = TypeChecker.fromRuntime(OneToMany);
-const _manyToOneChecker = TypeChecker.fromRuntime(ManyToOne);
-const _indexedChecker = TypeChecker.fromRuntime(Indexed);
-const _synquillIdKeyChecker = TypeChecker.fromRuntime(SynquillIdKey);
-const _jsonKeyChecker = TypeChecker.fromRuntime(JsonKey);
+const _oneToManyChecker = TypeChecker.fromUrl(
+  'package:synquill_utils/src/annotations.dart#OneToMany',
+);
+const _manyToOneChecker = TypeChecker.fromUrl(
+  'package:synquill_utils/src/annotations.dart#ManyToOne',
+);
+const _indexedChecker = TypeChecker.fromUrl(
+  'package:synquill_utils/src/annotations.dart#Indexed',
+);
+const _synquillIdKeyChecker = TypeChecker.fromUrl(
+  'package:synquill_utils/src/annotations.dart#SynquillIdKey',
+);
+const _synquillRepositoryChecker = TypeChecker.fromUrl(
+  'package:synquill_utils/src/annotations.dart#SynquillRepository',
+);
+const _jsonKeyChecker = TypeChecker.fromUrl(
+  'package:json_annotation/json_annotation.dart#JsonKey',
+);
 
 /// Analyzes Dart source files to extract model information
 class ModelAnalyzer {
@@ -42,19 +54,19 @@ class ModelAnalyzer {
 
       final library = await buildStep.resolver.libraryFor(asset);
 
-      for (final element in library.topLevelElements) {
+      for (final element in library.children) {
         if (element is ClassElement) {
-          final annotation = const TypeChecker.fromRuntime(
-            SynquillRepository,
-          ).firstAnnotationOf(element);
+          final annotation = _synquillRepositoryChecker.firstAnnotationOf(
+            element,
+          );
 
           if (annotation != null) {
             final reader = ConstantReader(annotation);
             final tableName = reader.peek('tableName')?.stringValue ??
-                PluralizationUtils.toSnakeCasePlural(element.name);
+                PluralizationUtils.toSnakeCasePlural(element.displayName);
 
             final endpoint = reader.peek('endpoint')?.stringValue ??
-                '/${PluralizationUtils.toSnakeCasePlural(element.name)}';
+                '/${PluralizationUtils.toSnakeCasePlural(element.displayName)}';
 
             // Extract adapter information with import paths
             final adapters = await _extractAdapterInfo(
@@ -91,7 +103,7 @@ class ModelAnalyzer {
 
             annotatedModels.add(
               ModelInfo(
-                className: element.name,
+                className: element.displayName,
                 importPath: asset.uri.toString(),
                 tableName: tableName,
                 endpoint: endpoint,
@@ -143,8 +155,9 @@ class ModelAnalyzer {
     for (final field in element.fields) {
       // Only add if we haven't seen this field name before
       // (child overrides parent)
-      if (!allFields.containsKey(field.name)) {
-        allFields[field.name] = field;
+      final fieldName = field.name;
+      if (fieldName != null && !allFields.containsKey(fieldName)) {
+        allFields[fieldName] = field;
       }
     }
 
@@ -177,8 +190,9 @@ class ModelAnalyzer {
     // Add fields from the mixin
     for (final field in element.fields) {
       // Only add if we haven't seen this field name before
-      if (!allFields.containsKey(field.name)) {
-        allFields[field.name] = field;
+      final fieldName = field.name;
+      if (fieldName != null && !allFields.containsKey(fieldName)) {
+        allFields[fieldName] = field;
       }
     }
 
@@ -220,12 +234,17 @@ class ModelAnalyzer {
 
     // Analyze all public, non-static fields
     for (final field in allFields) {
+      final fieldName = field.name;
+      if (fieldName == null) {
+        continue;
+      }
+
       if (!field.isStatic &&
           field.isPublic &&
-          field.name != 'hashCode' &&
-          field.name != 'runtimeType') {
+          fieldName != 'hashCode' &&
+          fieldName != 'runtimeType') {
         // Skip internal fields that start with $ (like $repository getter)
-        if (field.name.startsWith('\$')) {
+        if (fieldName.startsWith('\$')) {
           continue;
         }
 
@@ -244,7 +263,7 @@ class ModelAnalyzer {
         bool isUniqueIndex = false;
 
         // Check if this field is a foreign key field from class-level relations
-        final relationInfo = foreignKeyFields[field.name];
+        final relationInfo = foreignKeyFields[fieldName];
         if (relationInfo != null) {
           isManyToOne = true;
           relationTarget = relationInfo.targetType;
@@ -319,7 +338,7 @@ class ModelAnalyzer {
 
         fields.add(
           FieldInfo(
-            name: field.name,
+            name: fieldName,
             dartType: field.type,
             isOneToMany: false,
             isManyToOne: isManyToOne,
@@ -350,11 +369,16 @@ class ModelAnalyzer {
         continue;
       }
 
+      final fieldName = field.name;
+      if (fieldName == null) {
+        continue;
+      }
+
       final annotation = _synquillIdKeyChecker.firstAnnotationOf(field);
       if (annotation != null) {
         final reader = ConstantReader(annotation);
-        candidates[field.name] = reader.peek('key')?.stringValue;
-        candidateElements[field.name] = field;
+        candidates[fieldName] = reader.peek('key')?.stringValue;
+        candidateElements[fieldName] = field;
       }
 
       final jsonKeyAnnotation = _jsonKeyChecker.firstAnnotationOf(field);
@@ -362,14 +386,14 @@ class ModelAnalyzer {
         final reader = ConstantReader(jsonKeyAnnotation);
         final nameReader = reader.peek('name');
         if (nameReader != null) {
-          inferredJsonKeyCandidates[field.name] = nameReader.stringValue;
-          inferredJsonKeyElements[field.name] = field;
+          inferredJsonKeyCandidates[fieldName] = nameReader.stringValue;
+          inferredJsonKeyElements[fieldName] = field;
         }
       }
     }
 
     return validateIdJsonKeyCandidates(
-      element.name,
+      element.displayName,
       candidates,
       inferredJsonKeyCandidates: inferredJsonKeyCandidates,
       classElement: element,
@@ -479,7 +503,7 @@ class ModelAnalyzer {
       if (element == null) continue;
 
       // Get the source of the adapter to determine its import path
-      final source = element.source;
+      final source = element.firstFragment.libraryFragment?.source;
       if (source == null) continue;
 
       // Convert the source URI to an import path
@@ -524,7 +548,7 @@ class ModelAnalyzer {
       final superclassConstraints = <String>[];
       if (element is MixinElement) {
         for (final constraint in element.superclassConstraints) {
-          final constraintName = constraint.element.name;
+          final constraintName = constraint.element.displayName;
           if (constraintName.isNotEmpty) {
             superclassConstraints.add(constraintName);
           }

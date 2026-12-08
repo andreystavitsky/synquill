@@ -3,8 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
-import 'package:supabase/supabase.dart';
+import 'package:supabase/supabase.dart' hide SortDirection;
 import 'package:synquill/synquill_contracts.dart';
+import 'package:synquill/src/runtime/retry_policy.dart';
 import 'package:synquill_supabase/synquill_supabase.dart';
 import 'package:test/test.dart';
 
@@ -27,8 +28,9 @@ class QueryAdapter extends SupabaseApiAdapter<TestModel> {
   Map<String, dynamic> toJson(TestModel model) => model.toJson();
 }
 
-class SdkErrorAdapter extends SupabaseApiAdapter<TestModel> {
-  SdkErrorAdapter(this.supabaseClient);
+/// Adapter backed by the real [SupabaseSdkTransport].
+class SdkAdapter extends SupabaseApiAdapter<TestModel> {
+  SdkAdapter(this.supabaseClient);
 
   @override
   final SupabaseClient supabaseClient;
@@ -71,6 +73,16 @@ class QueryTransport implements SupabaseTransport {
   }
 
   @override
+  Future<Map<String, dynamic>?> upsert(
+    SupabaseMutationRequest request, {
+    bool ignoreDuplicates = false,
+  }) async {
+    final thrown = error;
+    if (thrown != null) throw thrown;
+    return null;
+  }
+
+  @override
   Future<Map<String, dynamic>?> update(SupabaseMutationRequest request) async {
     final thrown = error;
     if (thrown != null) throw thrown;
@@ -93,7 +105,122 @@ class QueryTransport implements SupabaseTransport {
   }
 }
 
+/// Reusable [SupabaseClient] + [SupabaseSdkTransport] harness.
+///
+/// A [SupabaseClient] spins up a JSON isolate in its constructor (about 1.4s
+/// on Windows), so the SDK-backed tests share one client and swap the scripted
+/// HTTP handler per test instead of building a client each time.
+class _SdkHarness {
+  _SdkHarness() {
+    httpClient = _MockClient(_defaultHandler);
+    client = SupabaseClient(
+      'https://example.supabase.co',
+      'test-key',
+      httpClient: httpClient,
+      accessToken: () => _tokenProvider(),
+      // Automatic GET retries would mask the mapped exception and slow tests.
+      postgrestOptions: const PostgrestClientOptions(retryEnabled: false),
+    );
+    adapter = SdkAdapter(client);
+    transport = SupabaseSdkTransport(client);
+  }
+
+  late final _MockClient httpClient;
+  late final SupabaseClient client;
+  late final SdkAdapter adapter;
+  late final SupabaseSdkTransport transport;
+
+  Future<String?> Function() _tokenProvider = () async => 'test-key';
+
+  void reset() {
+    _tokenProvider = () async => 'test-key';
+    httpClient.handler = _defaultHandler;
+    httpClient.requests.clear();
+  }
+
+  Future<void> dispose() => client.dispose();
+
+  void script(
+    FutureOr<http.StreamedResponse> Function(http.BaseRequest) handler,
+  ) {
+    httpClient.handler = (request) async => handler(request);
+  }
+
+  void scriptError(
+    String code, {
+    int statusCode = 400,
+    String? message,
+    Object? details,
+    String? hint,
+  }) {
+    final errorMessage = message ?? 'postgrest-error-$code';
+    script(
+      (request) => _jsonResponse(request, statusCode, {
+        'message': errorMessage,
+        'code': code,
+        'details': details,
+        'hint': hint,
+      }, reasonPhrase: errorMessage),
+    );
+  }
+
+  void scriptRows(Object? body, {int statusCode = 200}) {
+    script((request) => _jsonResponse(request, statusCode, body));
+  }
+
+  void scriptRowsByMethod() {
+    script(
+      (request) => _jsonResponse(request, 200, switch (request.method) {
+        'GET' => const [
+          {'id': '1', 'name': 'Selected', 'value': 1},
+        ],
+        'DELETE' => const <Map<String, dynamic>>[],
+        _ => const [
+          {'id': '1', 'name': 'Written', 'value': 2},
+        ],
+      }),
+    );
+  }
+
+  void scriptRawError(Object error) {
+    script((request) async => throw error);
+  }
+
+  void scriptTokenError(Object error) {
+    _tokenProvider = () async => throw error;
+  }
+
+  Future<Object> mappedError() async {
+    // PATCH is used instead of a GET so SDK-level failures (throwing access
+    // token, socket errors) are surfaced exactly once: the PostgREST client
+    // only auto-retries GET/HEAD requests, and each retry would re-run the
+    // scripted handler with backoff.
+    try {
+      await adapter.updateOne(TestModel(id: '1', name: 'Probe', value: 1));
+      fail('expected updateOne() to throw');
+    } on SynquillStorageException catch (error) {
+      return error;
+    }
+  }
+}
+
+Future<http.StreamedResponse> _defaultHandler(http.BaseRequest request) async {
+  return _jsonResponse(request, 200, const <Map<String, dynamic>>[]);
+}
+
 void main() {
+  late _SdkHarness harness;
+
+  setUpAll(() {
+    harness = _SdkHarness();
+  });
+
+  tearDownAll(() async {
+    await harness.dispose();
+  });
+
+  setUp(() => harness.reset());
+
   group('SupabaseApiAdapter query mapping', () {
     const name = FieldSelector<String>('name', String);
     const value = FieldSelector<int>('value', int);
@@ -140,18 +267,55 @@ void main() {
           [
             'name',
             'in',
-            ['a', 'b']
+            ['a', 'b'],
           ],
           [
             'name',
             'not.in',
-            ['c', 'd']
+            ['c', 'd'],
           ],
           ['deleted_at', 'is', null],
           ['deleted_at', 'not.is', null],
         ]),
       );
     });
+
+    test(
+      'escapes ilike wildcards for contains, startsWith, and endsWith',
+      () async {
+        final transport = QueryTransport();
+        final adapter = QueryAdapter(transport);
+
+        await adapter.findAll(
+          queryParams: QueryParams(
+            filters: [
+              name.contains(r'a%b_c\d'),
+              name.startsWith(r'100%'),
+              name.endsWith(r'_x'),
+              name.contains(r'\'),
+              name.startsWith('%'),
+              name.endsWith('_'),
+              name.contains(r'%_\'),
+            ],
+          ),
+        );
+
+        expect(
+          transport.lastSelectMany?.filters
+              .map((filter) => filter.value)
+              .toList(),
+          equals([
+            r'%a\%b\_c\\d%',
+            r'100\%%',
+            r'%\_x',
+            r'%\\%',
+            r'\%%',
+            r'%\_',
+            r'%\%\_\\%',
+          ]),
+        );
+      },
+    );
 
     test('maps multi-sort and limit-only pagination', () async {
       final transport = QueryTransport();
@@ -240,9 +404,7 @@ void main() {
       );
       expect(
         () => adapter.findAll(
-          queryParams: const QueryParams(
-            pagination: PaginationParams.limit(0),
-          ),
+          queryParams: const QueryParams(pagination: PaginationParams.limit(0)),
         ),
         throwsA(isA<ApiException>()),
       );
@@ -297,6 +459,14 @@ void main() {
           ),
         ),
         (
+          SupabaseTransportException(
+            'constraint violated',
+            statusCode: 400,
+            isValidationError: true,
+          ),
+          isA<ValidationException>(),
+        ),
+        (
           SupabaseTransportException('server', statusCode: 500),
           isA<ServerException>(),
         ),
@@ -326,123 +496,194 @@ void main() {
       }
     });
 
-    test('maps real SDK PostgREST errors to Synquill exceptions', () async {
-      final cases = <(int, String, Matcher)>[
-        (
-          401,
-          'status-401',
-          isA<AuthenticationException>()
-              .having((error) => error.message, 'message', 'status-401'),
+    test('maps a plain 400 without validation flags to ApiException', () async {
+      final transport = QueryTransport()
+        ..error = const SupabaseTransportException(
+          'undefined column',
+          statusCode: 400,
+        );
+      final adapter = QueryAdapter(transport);
+
+      await expectLater(
+        adapter.findAll(),
+        throwsA(
+          allOf(
+            isA<ApiException>(),
+            isNot(isA<ValidationException>()),
+            isNot(isA<ApiExceptionNotFound>()),
+          ),
         ),
-        (
-          403,
-          'status-403',
-          isA<AuthorizationException>()
-              .having((error) => error.message, 'message', 'status-403'),
-        ),
-        (
-          404,
-          'status-404',
-          isA<ApiExceptionNotFound>()
-              .having((error) => error.message, 'message', 'status-404'),
-        ),
-        (
-          409,
-          'status-409',
-          isA<ConflictException>()
-              .having((error) => error.message, 'message', 'status-409'),
-        ),
-        (
-          500,
-          'status-500',
-          isA<ServerException>()
-              .having((error) => error.message, 'message', 'status-500'),
-        ),
+      );
+    });
+  });
+
+  group('SupabaseSdkTransport error mapping', () {
+    final apiException400 = isA<ApiException>()
+        .having((error) => error.statusCode, 'statusCode', 400)
+        .having((error) => error.runtimeType, 'runtimeType', ApiException);
+
+    test('maps explicit PostgREST and PostgreSQL error codes', () async {
+      final cases = <(String, Matcher)>[
+        ('PGRST301', isA<AuthenticationException>()),
+        ('PGRST302', isA<AuthenticationException>()),
+        ('PGRST303', isA<AuthenticationException>()),
+        ('42501', isA<AuthorizationException>()),
+        ('23505', isA<ConflictException>()),
+        ('23P01', isA<ConflictException>()),
+        ('23503', isA<ValidationException>()),
+        ('23502', isA<ValidationException>()),
+        ('23514', isA<ValidationException>()),
+        ('22P02', isA<ValidationException>()),
+        ('22001', isA<ValidationException>()),
+        ('22003', isA<ValidationException>()),
+        ('22007', isA<ValidationException>()),
+        ('PGRST204', apiException400),
+        ('PGRST205', apiException400),
+        ('42P01', apiException400),
+        ('42703', apiException400),
+        ('42P10', apiException400),
+        ('40001', isA<ServerException>()),
+        ('40P01', isA<ServerException>()),
+        ('57014', isA<ServerException>()),
+        ('57P01', isA<ServerException>()),
+        ('53300', isA<ServerException>()),
+        ('PGRST000', isA<ServerException>()),
+        ('PGRST001', isA<ServerException>()),
+        ('PGRST003', isA<ServerException>()),
       ];
 
-      for (final (statusCode, message, matcher) in cases) {
-        final client = _clientWithHttpClient(
-          _StatusCodeClient(statusCode, message: message),
+      for (final (code, matcher) in cases) {
+        harness.scriptError(code);
+        expect(
+          await harness.mappedError(),
+          matcher,
+          reason: 'PostgREST code $code',
         );
-        final adapter = SdkErrorAdapter(client);
-
-        try {
-          await expectLater(adapter.findAll(), throwsA(matcher));
-        } finally {
-          await client.dispose();
-        }
       }
     });
 
-    test('preserves PostgREST message, code, and numeric status in transport',
-        () async {
-      final client = _clientWithHttpClient(
-        _StatusCodeClient(409, message: 'unique key conflict'),
+    test('falls back to SQLSTATE class prefixes for unknown codes', () async {
+      final cases = <(String, Matcher)>[
+        ('08999', isA<ServerException>()),
+        ('40999', isA<ServerException>()),
+        ('53999', isA<ServerException>()),
+        ('57999', isA<ServerException>()),
+        ('22999', isA<ValidationException>()),
+        ('23999', isA<ValidationException>()),
+        ('42999', apiException400),
+      ];
+
+      for (final (code, matcher) in cases) {
+        harness.scriptError(code);
+        expect(await harness.mappedError(), matcher, reason: 'SQLSTATE $code');
+      }
+    });
+
+    test('keeps explicit codes ahead of the SQLSTATE class fallback', () async {
+      harness.scriptError('23505', statusCode: 409);
+      final error = await harness.mappedError();
+
+      expect(error, isA<ConflictException>());
+      expect(error, isNot(isA<ValidationException>()));
+    });
+
+    test('preserves PostgREST message, code, details, and hint', () async {
+      harness.scriptError(
+        '23505',
+        statusCode: 409,
+        message: 'duplicate key value violates unique constraint',
+        details: 'Key (id)=(1) already exists.',
+        hint: 'try another id',
       );
-      final transport = SupabaseSdkTransport(client);
 
-      try {
-        await expectLater(
-          transport.selectMany(
-            const SupabaseSelectRequest(
-              schema: 'public',
-              table: 'test_models',
-              selectColumns: '*',
-              idColumn: 'id',
-            ),
-          ),
-          throwsA(
-            isA<SupabaseTransportException>()
-                .having(
-                  (error) => error.message,
-                  'message',
-                  'unique key conflict',
-                )
-                .having((error) => error.code, 'code', '409')
-                .having((error) => error.statusCode, 'statusCode', 409),
-          ),
-        );
-      } finally {
-        await client.dispose();
-      }
-    });
-
-    test('maps PostgREST SQLSTATE unique violations to conflict status',
-        () async {
-      final client = _clientWithHttpClient(
-        _StatusCodeClient(
-          409,
-          message: 'duplicate key value violates unique constraint',
-          postgrestCode: '23505',
+      await expectLater(
+        harness.transport.selectMany(_selectRequest()),
+        throwsA(
+          isA<SupabaseTransportException>()
+              .having(
+                (error) => error.message,
+                'message',
+                'duplicate key value violates unique constraint',
+              )
+              .having((error) => error.code, 'code', '23505')
+              .having((error) => error.statusCode, 'statusCode', 409)
+              .having(
+                (error) => error.details,
+                'details',
+                'Key (id)=(1) already exists.',
+              )
+              .having((error) => error.hint, 'hint', 'try another id')
+              .having(
+                (error) => error.isValidationError,
+                'isValidationError',
+                isFalse,
+              ),
         ),
       );
-      final transport = SupabaseSdkTransport(client);
+    });
 
-      try {
-        await expectLater(
-          transport.selectMany(
-            const SupabaseSelectRequest(
-              schema: 'public',
-              table: 'test_models',
-              selectColumns: '*',
-              idColumn: 'id',
-            ),
-          ),
-          throwsA(
-            isA<SupabaseTransportException>()
-                .having(
-                  (error) => error.message,
-                  'message',
-                  'duplicate key value violates unique constraint',
-                )
-                .having((error) => error.code, 'code', '23505')
-                .having((error) => error.statusCode, 'statusCode', 409),
+    test(
+      'maps AuthRetryableFetchException to a retryable NetworkException',
+      () async {
+        harness.scriptTokenError(
+          AuthRetryableFetchException(message: 'token refresh failed'),
+        );
+
+        expect(
+          await harness.mappedError(),
+          isA<NetworkException>().having(
+            (error) => error.message,
+            'message',
+            contains('token refresh failed'),
           ),
         );
-      } finally {
-        await client.dispose();
+      },
+    );
+
+    test('maps AuthException statuses to Synquill exceptions', () async {
+      final cases = <(String?, Matcher)>[
+        ('401', isA<AuthenticationException>()),
+        ('403', isA<AuthorizationException>()),
+        ('503', isA<ServerException>()),
+        (null, isA<AuthenticationException>()),
+      ];
+
+      for (final (statusCode, matcher) in cases) {
+        harness.scriptTokenError(
+          AuthException('auth failure', statusCode: statusCode),
+        );
+        expect(
+          await harness.mappedError(),
+          matcher,
+          reason: 'AuthException statusCode=$statusCode',
+        );
       }
     });
+
+    test(
+      'maps AuthUnknownException network originals to NetworkException',
+      () async {
+        final cases = <Object>[
+          TimeoutException('auth timed out'),
+          const SocketException('auth socket closed'),
+          http.ClientException('auth connection closed'),
+        ];
+
+        for (final originalError in cases) {
+          harness.scriptTokenError(
+            AuthUnknownException(
+              message: 'unknown auth failure',
+              originalError: originalError,
+            ),
+          );
+          expect(
+            await harness.mappedError(),
+            isA<NetworkException>(),
+            reason: '$originalError',
+          );
+        }
+      },
+    );
 
     test('maps real SDK network errors to NetworkException', () async {
       final cases = <(Object, String)>[
@@ -452,157 +693,425 @@ void main() {
       ];
 
       for (final (error, messagePart) in cases) {
-        final client = _clientWithHttpClient(_ThrowingClient(error));
-        final adapter = SdkErrorAdapter(client);
+        harness.scriptRawError(error);
+        expect(
+          await harness.mappedError(),
+          isA<NetworkException>().having(
+            (error) => error.message,
+            'message',
+            contains(messagePart),
+          ),
+          reason: '$error',
+        );
+      }
+    });
+  });
 
-        try {
-          await expectLater(
-            adapter.createOne(TestModel(id: '1', name: 'Created', value: 1)),
-            throwsA(
-              isA<NetworkException>().having(
-                (error) => error.message,
-                'message',
-                contains(messagePart),
-              ),
-            ),
+  group('SupabaseSdkTransport retry policy classification', () {
+    test(
+      'marks table and column configuration errors dead, never discarded',
+      () async {
+        for (final code in [
+          'PGRST205',
+          '42P01',
+          'PGRST204',
+          '42703',
+          '42P10',
+        ]) {
+          harness.scriptError(code);
+          final decision = RetryPolicy.evaluate(
+            await harness.mappedError(),
+            operation: SyncOperation.delete,
           );
-        } finally {
-          await client.dispose();
+
+          expect(
+            decision.action,
+            RetryDecisionAction.markDead,
+            reason: '$code must not discard a pending delete',
+          );
         }
+      },
+    );
+
+    test('marks terminal auth, permission, conflict, and validation failures '
+        'dead', () async {
+      final cases = <(String, int)>[
+        ('PGRST301', 401),
+        ('42501', 403),
+        ('23505', 409),
+        ('23503', 400),
+        ('23514', 400),
+        ('22P02', 400),
+        ('42999', 400),
+      ];
+
+      for (final (code, statusCode) in cases) {
+        harness.scriptError(code, statusCode: statusCode);
+        expect(
+          RetryPolicy.evaluate(await harness.mappedError()).action,
+          RetryDecisionAction.markDead,
+          reason: code,
+        );
       }
     });
 
-    test('applies request headers to real SDK CRUD and select requests',
-        () async {
-      final httpClient = _RecordingSuccessClient();
-      final client = _clientWithHttpClient(httpClient);
-      final transport = SupabaseSdkTransport(client);
+    test('retries transient server and network failures', () async {
+      for (final code in [
+        '40001',
+        '40P01',
+        '57014',
+        '57P01',
+        '53300',
+        'PGRST000',
+        'PGRST001',
+        'PGRST003',
+        '08999',
+        '40999',
+        '53999',
+        '57999',
+      ]) {
+        harness.scriptError(code);
+        expect(
+          RetryPolicy.evaluate(await harness.mappedError()).action,
+          RetryDecisionAction.retry,
+          reason: code,
+        );
+      }
 
-      try {
-        await transport.selectMany(
-          const SupabaseSelectRequest(
-            schema: 'public',
-            table: 'test_models',
-            selectColumns: '*',
-            idColumn: 'id',
-            headers: {'X-Synquill-Request': 'select'},
-          ),
+      harness.scriptTokenError(AuthRetryableFetchException());
+      expect(
+        RetryPolicy.evaluate(await harness.mappedError()).action,
+        RetryDecisionAction.retry,
+      );
+    });
+
+    test('discards delete tasks only when the row is already gone', () async {
+      harness.scriptError('404', statusCode: 404);
+      final goneError = await harness.mappedError();
+      expect(goneError, isA<ApiExceptionNotFound>());
+      expect(
+        RetryPolicy.evaluate(goneError, operation: SyncOperation.delete).action,
+        RetryDecisionAction.discard,
+      );
+
+      harness.scriptError('PGRST116', statusCode: 406);
+      // A PGRST116 without "0 rows" is a 406 (multiple rows returned), so it
+      // is a configuration error rather than "the row is already gone".
+      expect(
+        RetryPolicy.evaluate(
+          await harness.mappedError(),
+          operation: SyncOperation.delete,
+        ).action,
+        RetryDecisionAction.markDead,
+      );
+    });
+  });
+
+  group('SupabaseSdkTransport PGRST116 guard', () {
+    const message = 'JSON object requested, multiple (or no) rows returned';
+
+    test(
+      'maps PGRST116 with "0 rows" details to ApiExceptionNotFound',
+      () async {
+        harness.scriptError(
+          'PGRST116',
+          statusCode: 406,
+          message: message,
+          details: 'The result contains 0 rows',
         );
-        await transport.insert(
-          const SupabaseMutationRequest(
-            schema: 'public',
-            table: 'test_models',
-            selectColumns: '*',
-            idColumn: 'id',
-            values: {'id': '1', 'name': 'Created', 'value': 1},
-            headers: {'X-Synquill-Request': 'insert'},
-          ),
-        );
-        await transport.update(
-          const SupabaseMutationRequest(
-            schema: 'public',
-            table: 'test_models',
-            selectColumns: '*',
-            idColumn: 'id',
-            id: '1',
-            values: {'name': 'Updated'},
-            headers: {'X-Synquill-Request': 'update'},
-          ),
-        );
-        await transport.delete(
-          const SupabaseDeleteRequest(
-            schema: 'public',
-            table: 'test_models',
-            idColumn: 'id',
-            id: '1',
-            headers: {'X-Synquill-Request': 'delete'},
-          ),
+
+        expect(await harness.mappedError(), isA<ApiExceptionNotFound>());
+      },
+    );
+
+    test(
+      'maps PGRST116 without "0 rows" details to ApiException(406)',
+      () async {
+        harness.scriptError(
+          'PGRST116',
+          statusCode: 406,
+          message: message,
+          details: 'The result contains 2 rows',
         );
 
         expect(
-          httpClient.requests
-              .map((request) => _headerValue(
-                    request.headers,
-                    'X-Synquill-Request',
-                  ))
-              .toList(),
-          equals(['select', 'insert', 'update', 'delete']),
+          await harness.mappedError(),
+          isA<ApiException>()
+              .having((error) => error.statusCode, 'statusCode', 406)
+              .having(
+                (error) => error.runtimeType,
+                'runtimeType',
+                ApiException,
+              ),
         );
-      } finally {
-        await client.dispose();
+      },
+    );
+
+    test('maps HTTP 406 multiple-row responses to ApiException(406)', () async {
+      harness.scriptError('PGRST116', statusCode: 406, message: message);
+
+      expect(
+        await harness.mappedError(),
+        isA<ApiException>()
+            .having((error) => error.statusCode, 'statusCode', 406)
+            .having((error) => error.runtimeType, 'runtimeType', ApiException),
+      );
+    });
+  });
+
+  group('SupabaseSdkTransport mutation row shapes', () {
+    Future<void> expectSingleRowShape(
+      Future<Map<String, dynamic>?> Function(SupabaseSdkTransport) call,
+    ) async {
+      harness.scriptRows(const []);
+      expect(await call(harness.transport), isNull);
+
+      for (final statusCode in [200, 201]) {
+        harness.scriptRows(const [
+          {'id': '1', 'name': 'Written', 'value': 2},
+        ], statusCode: statusCode);
+        expect(
+          await call(harness.transport),
+          equals({'id': '1', 'name': 'Written', 'value': 2}),
+          reason: 'HTTP $statusCode with one row',
+        );
       }
+
+      harness.scriptRows(const [
+        {'id': '1', 'name': 'One', 'value': 1},
+        {'id': '2', 'name': 'Two', 'value': 2},
+      ]);
+      await expectLater(
+        call(harness.transport),
+        throwsA(
+          isA<SupabaseTransportException>().having(
+            (error) => error.statusCode,
+            'statusCode',
+            406,
+          ),
+        ),
+      );
+    }
+
+    test('insert returns null, one row, or rejects multiple rows', () async {
+      await expectSingleRowShape((transport) => transport.insert(_mutation()));
+    });
+
+    test('upsert returns null, one row, or rejects multiple rows', () async {
+      await expectSingleRowShape(
+        (transport) => transport.upsert(_mutation(), ignoreDuplicates: true),
+      );
+    });
+
+    test('update returns null, one row, or rejects multiple rows', () async {
+      await expectSingleRowShape((transport) => transport.update(_mutation()));
+    });
+
+    test(
+      'updateOne maps an empty representation to ApiExceptionNotFound',
+      () async {
+        harness.scriptRows(const []);
+
+        await expectLater(
+          harness.adapter.updateOne(
+            TestModel(id: '1', name: 'Missing', value: 1),
+          ),
+          throwsA(isA<ApiExceptionNotFound>()),
+        );
+      },
+    );
+
+    test('maps multiple mutation rows to ApiException(406)', () async {
+      harness.scriptRows(const [
+        {'id': '1', 'name': 'One', 'value': 1},
+        {'id': '2', 'name': 'Two', 'value': 2},
+      ]);
+
+      final matcher = isA<ApiException>()
+          .having((error) => error.statusCode, 'statusCode', 406)
+          .having((error) => error.runtimeType, 'runtimeType', ApiException);
+
+      await expectLater(
+        harness.adapter.updateOne(TestModel(id: '1', name: 'One', value: 1)),
+        throwsA(matcher),
+      );
+      await expectLater(
+        harness.adapter.createOne(TestModel(id: '1', name: 'One', value: 1)),
+        throwsA(matcher),
+      );
+    });
+  });
+
+  group('SupabaseSdkTransport headers', () {
+    test(
+      'filters Accept, Content-Type, and Prefer but keeps Prefer '
+      'representation, custom headers, on_conflict, and ignore-duplicates',
+      () async {
+        harness.scriptRowsByMethod();
+
+        await harness.transport.selectMany(
+          _selectRequest(
+            headers: {
+              'Accept': 'text/csv',
+              'accept': 'text/csv',
+              'X-Synquill-Request': 'select',
+            },
+          ),
+        );
+        await harness.transport.selectOne(
+          _selectRequest(
+            id: '1',
+            headers: {
+              'Accept': 'text/csv',
+              'accept': 'text/csv',
+              'X-Synquill-Request': 'selectOne',
+            },
+          ),
+        );
+        await harness.transport.upsert(
+          _mutation(
+            headers: {
+              'Content-Type': 'text/plain',
+              'content-type': 'text/plain',
+              'Prefer': 'return=minimal',
+              'prefer': 'return=minimal',
+              'X-Synquill-Request': 'upsert',
+            },
+          ),
+          ignoreDuplicates: true,
+        );
+
+        final requests = harness.httpClient.requests;
+        final select = requests[0];
+        expect(select.method, equals('GET'));
+        expect(
+          _headerValue(select.headers, 'accept'),
+          isNull,
+          reason: 'the injected text/csv Accept must be ignored',
+        );
+        expect(_headerValue(select.headers, 'X-Synquill-Request'), 'select');
+
+        final selectOne = requests[1];
+        expect(
+          _headerValue(selectOne.headers, 'accept'),
+          equals('application/json'),
+          reason: 'maybeSingle() owns the Accept header on GET',
+        );
+        expect(
+          _headerValue(selectOne.headers, 'X-Synquill-Request'),
+          equals('selectOne'),
+        );
+
+        final upsert = requests[2];
+        expect(upsert.method, equals('POST'));
+        expect(upsert.url.queryParameters['on_conflict'], equals('id'));
+        expect(
+          _headerValue(upsert.headers, 'content-type'),
+          equals('application/json'),
+        );
+        expect(
+          _headerValue(upsert.headers, 'X-Synquill-Request'),
+          equals('upsert'),
+        );
+
+        final prefer = _headerValue(upsert.headers, 'prefer') ?? '';
+        expect(prefer, contains('resolution=ignore-duplicates'));
+        expect(prefer, contains('return=representation'));
+        expect(prefer, isNot(contains('return=minimal')));
+      },
+    );
+
+    test('forwards custom headers on insert, update, and delete', () async {
+      harness.scriptRowsByMethod();
+
+      await harness.transport.insert(
+        _mutation(headers: {'X-Synquill-Request': 'insert'}),
+      );
+      await harness.transport.update(
+        _mutation(headers: {'X-Synquill-Request': 'update'}),
+      );
+      await harness.transport.delete(
+        const SupabaseDeleteRequest(
+          schema: 'public',
+          table: 'test_models',
+          idColumn: 'id',
+          id: '1',
+          headers: {'X-Synquill-Request': 'delete'},
+        ),
+      );
+
+      final requests = harness.httpClient.requests;
+      expect(
+        requests
+            .map(
+              (request) => _headerValue(request.headers, 'X-Synquill-Request'),
+            )
+            .toList(),
+        equals(['insert', 'update', 'delete']),
+      );
+      expect(
+        _headerValue(requests[0].headers, 'prefer'),
+        contains('return=representation'),
+      );
+      expect(
+        _headerValue(requests[1].headers, 'prefer'),
+        contains('return=representation'),
+      );
     });
   });
 }
 
-SupabaseClient _clientWithHttpClient(http.Client client) {
-  return SupabaseClient(
-    'https://example.supabase.co',
-    'test-key',
-    httpClient: client,
-    accessToken: () async => 'test-key',
+SupabaseSelectRequest _selectRequest({
+  String? id,
+  Map<String, String> headers = const {},
+}) {
+  return SupabaseSelectRequest(
+    schema: 'public',
+    table: 'test_models',
+    selectColumns: '*',
+    idColumn: 'id',
+    id: id,
+    headers: headers,
   );
 }
 
-class _StatusCodeClient extends http.BaseClient {
-  _StatusCodeClient(
-    this.statusCode, {
-    required this.message,
-    String? postgrestCode,
-  }) : postgrestCode = postgrestCode ?? '$statusCode';
-
-  final int statusCode;
-  final String message;
-  final String postgrestCode;
-
-  @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    final body = jsonEncode({
-      'message': message,
-      'code': postgrestCode,
-      'details': 'details-$statusCode',
-      'hint': null,
-    });
-    return http.StreamedResponse(
-      Stream<List<int>>.value(utf8.encode(body)),
-      statusCode,
-      request: request,
-      headers: {'content-type': 'application/json'},
-      reasonPhrase: message,
-    );
-  }
+SupabaseMutationRequest _mutation({Map<String, String> headers = const {}}) {
+  return SupabaseMutationRequest(
+    schema: 'public',
+    table: 'test_models',
+    selectColumns: '*',
+    idColumn: 'id',
+    id: '1',
+    values: const {'id': '1', 'name': 'Written', 'value': 2},
+    headers: headers,
+  );
 }
 
-class _ThrowingClient extends http.BaseClient {
-  _ThrowingClient(this.error);
-
-  final Object error;
-
-  @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    throw error;
-  }
+http.StreamedResponse _jsonResponse(
+  http.BaseRequest request,
+  int statusCode,
+  Object? body, {
+  String? reasonPhrase,
+}) {
+  return http.StreamedResponse(
+    Stream<List<int>>.value(utf8.encode(jsonEncode(body))),
+    statusCode,
+    request: request,
+    headers: {'content-type': 'application/json'},
+    reasonPhrase: reasonPhrase,
+  );
 }
 
-class _RecordingSuccessClient extends http.BaseClient {
+class _MockClient extends http.BaseClient {
+  _MockClient(this.handler);
+
+  FutureOr<http.StreamedResponse> Function(http.BaseRequest) handler;
   final requests = <http.BaseRequest>[];
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     requests.add(request);
-    final body = switch (request.method) {
-      'GET' => [
-          {'id': '1', 'name': 'Selected', 'value': 1},
-        ],
-      'DELETE' => <Map<String, dynamic>>[],
-      _ => {'id': '1', 'name': 'Written', 'value': 2},
-    };
-    return http.StreamedResponse(
-      Stream<List<int>>.value(utf8.encode(jsonEncode(body))),
-      200,
-      request: request,
-      headers: {'content-type': 'application/json'},
-    );
+    return handler(request);
   }
 }
 
