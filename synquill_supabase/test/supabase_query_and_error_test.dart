@@ -4,8 +4,8 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:supabase/supabase.dart' hide SortDirection;
+import 'package:synquill/synquill.dart' show RetryDecisionAction, RetryPolicy;
 import 'package:synquill/synquill_contracts.dart';
-import 'package:synquill/src/runtime/retry_policy.dart';
 import 'package:synquill_supabase/synquill_supabase.dart';
 import 'package:test/test.dart';
 
