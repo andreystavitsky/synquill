@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:analyzer/dart/analysis/analysis_context_collection.dart';
 import 'package:analyzer/dart/analysis/results.dart';
+import 'package:analyzer/diagnostic/diagnostic.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:analyzer/src/dart/element/type.dart';
 import 'package:synquill_gen/synquill_gen.dart';
@@ -37,6 +38,20 @@ void main() {
       expect(code, contains('with TodoGraphQLAdapter'));
     });
 
+    test('uses SupabaseApiAdapter when adapter has Supabase constraint', () {
+      final code = RepositoryGenerator.generateAdapterClass(
+        _modelWithAdapters([
+          _adapter(
+            'TodoSupabaseAdapter',
+            superclassConstraints: const ['SupabaseApiAdapter'],
+          ),
+        ]),
+      );
+
+      expect(code, contains('extends SupabaseApiAdapter<Todo>'));
+      expect(code, contains('with TodoSupabaseAdapter'));
+    });
+
     test('uses GraphQLApiAdapter when one of several adapters requires it', () {
       final code = RepositoryGenerator.generateAdapterClass(
         _modelWithAdapters([
@@ -50,6 +65,30 @@ void main() {
 
       expect(code, contains('extends GraphQLApiAdapter<Todo>'));
       expect(code, contains('with AuditingAdapter, TodoGraphQLAdapter'));
+    });
+
+    test('rejects conflicting GraphQL and Supabase adapter constraints', () {
+      expect(
+        () => RepositoryGenerator.generateAdapterClass(
+          _modelWithAdapters([
+            _adapter(
+              'TodoGraphQLAdapter',
+              superclassConstraints: const ['GraphQLApiAdapter'],
+            ),
+            _adapter(
+              'TodoSupabaseAdapter',
+              superclassConstraints: const ['SupabaseApiAdapter'],
+            ),
+          ]),
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            contains('conflicting API adapter base classes'),
+          ),
+        ),
+      );
     });
 
     test('preserves generic adapter type arguments', () {
@@ -282,7 +321,7 @@ AdapterInfo _adapter(
   );
 }
 
-Future<List<AnalysisError>> _analyzeGeneratedAdapter(
+Future<List<Diagnostic>> _analyzeGeneratedAdapter(
   String adapterCode, {
   String todoClass = '''
 class Todo {
@@ -345,9 +384,10 @@ $adapterCode
         fail('Expected resolved unit, got ${result.runtimeType}.');
       }
 
-      return result.errors
+      return result.diagnostics
           .where(
-            (error) => error.errorCode.errorSeverity == ErrorSeverity.ERROR,
+            (error) =>
+                error.diagnosticCode.severity == DiagnosticSeverity.ERROR,
           )
           .toList();
     } finally {
@@ -358,8 +398,8 @@ $adapterCode
   }
 }
 
-String _formatAnalysisErrors(List<AnalysisError> errors) {
+String _formatAnalysisErrors(List<Diagnostic> errors) {
   return errors
-      .map((error) => '${error.errorCode.name}: ${error.message}')
+      .map((error) => '${error.diagnosticCode.lowerCaseName}: ${error.message}')
       .join('\n');
 }

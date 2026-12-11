@@ -68,6 +68,7 @@ mixin GraphQLErrorHandlingMixin<TModel extends SynquillDataModel<TModel>>
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:
       case DioExceptionType.receiveTimeout:
+      case DioExceptionType.transformTimeout:
         return NetworkException(
           'Connection timeout: ${error.message ?? "Unknown error"}',
           error.stackTrace,

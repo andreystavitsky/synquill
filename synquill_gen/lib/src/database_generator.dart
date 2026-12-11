@@ -4,15 +4,14 @@ import 'package:analyzer/dart/element/element.dart';
 import 'package:build/build.dart';
 import 'package:glob/glob.dart';
 import 'package:source_gen/source_gen.dart';
-import 'package:synquill_utils/synquill_utils.dart';
 
 import 'package:synquill_gen/src/model_info.dart';
 
 /// Generates the main SynquillDatabase class
 class DatabaseGenerator {
   // TypeChecker for database version annotation
-  static const _synquillDatabaseVersionChecker = TypeChecker.fromRuntime(
-    SynquillDatabaseVersion,
+  static const _synquillDatabaseVersionChecker = TypeChecker.fromUrl(
+    'package:synquill_utils/src/annotations.dart#SynquillDatabaseVersion',
   );
 
   /// Finds the database version from @SynquillDatabaseVersion annotation
@@ -61,7 +60,7 @@ class DatabaseGenerator {
         final library = await buildStep.resolver.libraryFor(asset);
 
         // Check annotations on all library-level elements
-        for (final element in library.topLevelElements) {
+        for (final element in library.children) {
           final annotation = _synquillDatabaseVersionChecker.firstAnnotationOf(
             element,
           );
@@ -89,7 +88,7 @@ class DatabaseGenerator {
           }
 
           // Check annotations on functions (like main)
-          if (element is FunctionElement) {
+          if (element is TopLevelFunctionElement) {
             final annotation =
                 _synquillDatabaseVersionChecker.firstAnnotationOf(
               element,

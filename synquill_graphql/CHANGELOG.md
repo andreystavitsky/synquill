@@ -1,3 +1,11 @@
+## 0.10.0
+
+### Changed
+- Raised minimum Dart SDK constraint to `>=3.10.0 <4.0.0` and aligned
+  dependencies (`synquill: ^0.10.0`, `dio: ^5.10.0`).
+- Added `DioExceptionType.transformTimeout` handling in
+  `GraphQLErrorHandlingMixin`.
+
 ## 0.9.0
 
 - Updated the `synquill` dependency constraint for the 0.9.x runtime.

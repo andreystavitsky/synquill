@@ -3,28 +3,102 @@
 part of 'database.generated.dart';
 
 // ignore_for_file: type=lint
-mixin _$GraphqlPostDaoMixin on DatabaseAccessor<SynquillDatabase> {
-  $GraphqlPostTableTable get graphqlPostTable =>
-      attachedDatabase.graphqlPostTable;
-}
-mixin _$PostDaoMixin on DatabaseAccessor<SynquillDatabase> {
-  $PostTableTable get postTable => attachedDatabase.postTable;
-}
-mixin _$LocalNoteDaoMixin on DatabaseAccessor<SynquillDatabase> {
-  $LocalNoteTableTable get localNoteTable => attachedDatabase.localNoteTable;
-}
-mixin _$PlainModelDaoMixin on DatabaseAccessor<SynquillDatabase> {
-  $PlainModelTableTable get plainModelTable => attachedDatabase.plainModelTable;
-}
-mixin _$UserDaoMixin on DatabaseAccessor<SynquillDatabase> {
-  $UserTableTable get userTable => attachedDatabase.userTable;
-}
-mixin _$TodoDaoMixin on DatabaseAccessor<SynquillDatabase> {
-  $TodoTableTable get todoTable => attachedDatabase.todoTable;
-}
 mixin _$FavoritePlaceDaoMixin on DatabaseAccessor<SynquillDatabase> {
   $FavoritePlaceTableTable get favoritePlaceTable =>
       attachedDatabase.favoritePlaceTable;
+  FavoritePlaceDaoManager get managers => FavoritePlaceDaoManager(this);
+}
+
+class FavoritePlaceDaoManager {
+  final _$FavoritePlaceDaoMixin _db;
+  FavoritePlaceDaoManager(this._db);
+  $$FavoritePlaceTableTableTableManager get favoritePlaceTable =>
+      $$FavoritePlaceTableTableTableManager(
+        _db.attachedDatabase,
+        _db.favoritePlaceTable,
+      );
+}
+
+mixin _$GraphqlPostDaoMixin on DatabaseAccessor<SynquillDatabase> {
+  $GraphqlPostTableTable get graphqlPostTable =>
+      attachedDatabase.graphqlPostTable;
+  GraphqlPostDaoManager get managers => GraphqlPostDaoManager(this);
+}
+
+class GraphqlPostDaoManager {
+  final _$GraphqlPostDaoMixin _db;
+  GraphqlPostDaoManager(this._db);
+  $$GraphqlPostTableTableTableManager get graphqlPostTable =>
+      $$GraphqlPostTableTableTableManager(
+        _db.attachedDatabase,
+        _db.graphqlPostTable,
+      );
+}
+
+mixin _$LocalNoteDaoMixin on DatabaseAccessor<SynquillDatabase> {
+  $LocalNoteTableTable get localNoteTable => attachedDatabase.localNoteTable;
+  LocalNoteDaoManager get managers => LocalNoteDaoManager(this);
+}
+
+class LocalNoteDaoManager {
+  final _$LocalNoteDaoMixin _db;
+  LocalNoteDaoManager(this._db);
+  $$LocalNoteTableTableTableManager get localNoteTable =>
+      $$LocalNoteTableTableTableManager(
+        _db.attachedDatabase,
+        _db.localNoteTable,
+      );
+}
+
+mixin _$PlainModelDaoMixin on DatabaseAccessor<SynquillDatabase> {
+  $PlainModelTableTable get plainModelTable => attachedDatabase.plainModelTable;
+  PlainModelDaoManager get managers => PlainModelDaoManager(this);
+}
+
+class PlainModelDaoManager {
+  final _$PlainModelDaoMixin _db;
+  PlainModelDaoManager(this._db);
+  $$PlainModelTableTableTableManager get plainModelTable =>
+      $$PlainModelTableTableTableManager(
+        _db.attachedDatabase,
+        _db.plainModelTable,
+      );
+}
+
+mixin _$PostDaoMixin on DatabaseAccessor<SynquillDatabase> {
+  $PostTableTable get postTable => attachedDatabase.postTable;
+  PostDaoManager get managers => PostDaoManager(this);
+}
+
+class PostDaoManager {
+  final _$PostDaoMixin _db;
+  PostDaoManager(this._db);
+  $$PostTableTableTableManager get postTable =>
+      $$PostTableTableTableManager(_db.attachedDatabase, _db.postTable);
+}
+
+mixin _$TodoDaoMixin on DatabaseAccessor<SynquillDatabase> {
+  $TodoTableTable get todoTable => attachedDatabase.todoTable;
+  TodoDaoManager get managers => TodoDaoManager(this);
+}
+
+class TodoDaoManager {
+  final _$TodoDaoMixin _db;
+  TodoDaoManager(this._db);
+  $$TodoTableTableTableManager get todoTable =>
+      $$TodoTableTableTableManager(_db.attachedDatabase, _db.todoTable);
+}
+
+mixin _$UserDaoMixin on DatabaseAccessor<SynquillDatabase> {
+  $UserTableTable get userTable => attachedDatabase.userTable;
+  UserDaoManager get managers => UserDaoManager(this);
+}
+
+class UserDaoManager {
+  final _$UserDaoMixin _db;
+  UserDaoManager(this._db);
+  $$UserTableTableTableManager get userTable =>
+      $$UserTableTableTableManager(_db.attachedDatabase, _db.userTable);
 }
 
 class $SyncQueueItemsTable extends SyncQueueItems
@@ -36,208 +110,311 @@ class $SyncQueueItemsTable extends SyncQueueItems
   static const VerificationMeta _idMeta = const VerificationMeta('id');
   @override
   late final GeneratedColumn<int> id = GeneratedColumn<int>(
-      'id', aliasedName, false,
-      hasAutoIncrement: true,
-      type: DriftSqlType.int,
-      requiredDuringInsert: false,
-      defaultConstraints:
-          GeneratedColumn.constraintIsAlways('PRIMARY KEY AUTOINCREMENT'));
-  static const VerificationMeta _modelTypeMeta =
-      const VerificationMeta('modelType');
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _modelTypeMeta = const VerificationMeta(
+    'modelType',
+  );
   @override
   late final GeneratedColumn<String> modelType = GeneratedColumn<String>(
-      'model_type', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _modelIdMeta =
-      const VerificationMeta('modelId');
+    'model_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _modelIdMeta = const VerificationMeta(
+    'modelId',
+  );
   @override
   late final GeneratedColumn<String> modelId = GeneratedColumn<String>(
-      'model_id', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _temporaryClientIdMeta =
-      const VerificationMeta('temporaryClientId');
+    'model_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _temporaryClientIdMeta = const VerificationMeta(
+    'temporaryClientId',
+  );
   @override
   late final GeneratedColumn<String> temporaryClientId =
-      GeneratedColumn<String>('temporary_client_id', aliasedName, true,
-          type: DriftSqlType.string, requiredDuringInsert: false);
+      GeneratedColumn<String>(
+        'temporary_client_id',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _idNegotiationStatusMeta =
       const VerificationMeta('idNegotiationStatus');
   @override
   late final GeneratedColumn<String> idNegotiationStatus =
-      GeneratedColumn<String>('id_negotiation_status', aliasedName, false,
-          type: DriftSqlType.string,
-          requiredDuringInsert: false,
-          defaultValue: const Constant('complete'));
-  static const VerificationMeta _payloadMeta =
-      const VerificationMeta('payload');
+      GeneratedColumn<String>(
+        'id_negotiation_status',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('complete'),
+      );
+  static const VerificationMeta _payloadMeta = const VerificationMeta(
+    'payload',
+  );
   @override
   late final GeneratedColumn<String> payload = GeneratedColumn<String>(
-      'payload', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _operationMeta =
-      const VerificationMeta('operation');
+    'payload',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _operationMeta = const VerificationMeta(
+    'operation',
+  );
   @override
   late final GeneratedColumn<String> operation = GeneratedColumn<String>(
-      'op', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _attemptCountMeta =
-      const VerificationMeta('attemptCount');
+    'op',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _attemptCountMeta = const VerificationMeta(
+    'attemptCount',
+  );
   @override
   late final GeneratedColumn<int> attemptCount = GeneratedColumn<int>(
-      'attempt_count', aliasedName, false,
-      type: DriftSqlType.int,
-      requiredDuringInsert: false,
-      defaultValue: const Constant(0));
-  static const VerificationMeta _lastErrorMeta =
-      const VerificationMeta('lastError');
+    'attempt_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _lastErrorMeta = const VerificationMeta(
+    'lastError',
+  );
   @override
   late final GeneratedColumn<String> lastError = GeneratedColumn<String>(
-      'last_error', aliasedName, true,
-      type: DriftSqlType.string, requiredDuringInsert: false);
-  static const VerificationMeta _nextRetryAtMeta =
-      const VerificationMeta('nextRetryAt');
+    'last_error',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _nextRetryAtMeta = const VerificationMeta(
+    'nextRetryAt',
+  );
   @override
   late final GeneratedColumn<DateTime> nextRetryAt = GeneratedColumn<DateTime>(
-      'next_retry_at', aliasedName, true,
-      type: DriftSqlType.dateTime, requiredDuringInsert: false);
-  static const VerificationMeta _createdAtMeta =
-      const VerificationMeta('createdAt');
+    'next_retry_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
   @override
   late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
-      'created_at', aliasedName, false,
-      type: DriftSqlType.dateTime,
-      requiredDuringInsert: false,
-      defaultValue: currentDateAndTime);
-  static const VerificationMeta _idempotencyKeyMeta =
-      const VerificationMeta('idempotencyKey');
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
+    'idempotencyKey',
+  );
   @override
   late final GeneratedColumn<String> idempotencyKey = GeneratedColumn<String>(
-      'idempotency_key', aliasedName, true,
-      type: DriftSqlType.string,
-      requiredDuringInsert: false,
-      defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'));
+    'idempotency_key',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'),
+  );
   static const VerificationMeta _statusMeta = const VerificationMeta('status');
   @override
   late final GeneratedColumn<String> status = GeneratedColumn<String>(
-      'status', aliasedName, false,
-      type: DriftSqlType.string,
-      requiredDuringInsert: false,
-      defaultValue: const Constant('synced'));
-  static const VerificationMeta _headersMeta =
-      const VerificationMeta('headers');
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('synced'),
+  );
+  static const VerificationMeta _headersMeta = const VerificationMeta(
+    'headers',
+  );
   @override
   late final GeneratedColumn<String> headers = GeneratedColumn<String>(
-      'headers', aliasedName, true,
-      type: DriftSqlType.string, requiredDuringInsert: false);
+    'headers',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _extraMeta = const VerificationMeta('extra');
   @override
   late final GeneratedColumn<String> extra = GeneratedColumn<String>(
-      'extra', aliasedName, true,
-      type: DriftSqlType.string, requiredDuringInsert: false);
+    'extra',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
-        id,
-        modelType,
-        modelId,
-        temporaryClientId,
-        idNegotiationStatus,
-        payload,
-        operation,
-        attemptCount,
-        lastError,
-        nextRetryAt,
-        createdAt,
-        idempotencyKey,
-        status,
-        headers,
-        extra
-      ];
+    id,
+    modelType,
+    modelId,
+    temporaryClientId,
+    idNegotiationStatus,
+    payload,
+    operation,
+    attemptCount,
+    lastError,
+    nextRetryAt,
+    createdAt,
+    idempotencyKey,
+    status,
+    headers,
+    extra,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
   String get actualTableName => $name;
   static const String $name = 'sync_queue_items';
   @override
-  VerificationContext validateIntegrity(Insertable<SyncQueueItem> instance,
-      {bool isInserting = false}) {
+  VerificationContext validateIntegrity(
+    Insertable<SyncQueueItem> instance, {
+    bool isInserting = false,
+  }) {
     final context = VerificationContext();
     final data = instance.toColumns(true);
     if (data.containsKey('id')) {
       context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
     }
     if (data.containsKey('model_type')) {
-      context.handle(_modelTypeMeta,
-          modelType.isAcceptableOrUnknown(data['model_type']!, _modelTypeMeta));
+      context.handle(
+        _modelTypeMeta,
+        modelType.isAcceptableOrUnknown(data['model_type']!, _modelTypeMeta),
+      );
     } else if (isInserting) {
       context.missing(_modelTypeMeta);
     }
     if (data.containsKey('model_id')) {
-      context.handle(_modelIdMeta,
-          modelId.isAcceptableOrUnknown(data['model_id']!, _modelIdMeta));
+      context.handle(
+        _modelIdMeta,
+        modelId.isAcceptableOrUnknown(data['model_id']!, _modelIdMeta),
+      );
     } else if (isInserting) {
       context.missing(_modelIdMeta);
     }
     if (data.containsKey('temporary_client_id')) {
       context.handle(
+        _temporaryClientIdMeta,
+        temporaryClientId.isAcceptableOrUnknown(
+          data['temporary_client_id']!,
           _temporaryClientIdMeta,
-          temporaryClientId.isAcceptableOrUnknown(
-              data['temporary_client_id']!, _temporaryClientIdMeta));
+        ),
+      );
     }
     if (data.containsKey('id_negotiation_status')) {
       context.handle(
+        _idNegotiationStatusMeta,
+        idNegotiationStatus.isAcceptableOrUnknown(
+          data['id_negotiation_status']!,
           _idNegotiationStatusMeta,
-          idNegotiationStatus.isAcceptableOrUnknown(
-              data['id_negotiation_status']!, _idNegotiationStatusMeta));
+        ),
+      );
     }
     if (data.containsKey('payload')) {
-      context.handle(_payloadMeta,
-          payload.isAcceptableOrUnknown(data['payload']!, _payloadMeta));
+      context.handle(
+        _payloadMeta,
+        payload.isAcceptableOrUnknown(data['payload']!, _payloadMeta),
+      );
     } else if (isInserting) {
       context.missing(_payloadMeta);
     }
     if (data.containsKey('op')) {
-      context.handle(_operationMeta,
-          operation.isAcceptableOrUnknown(data['op']!, _operationMeta));
+      context.handle(
+        _operationMeta,
+        operation.isAcceptableOrUnknown(data['op']!, _operationMeta),
+      );
     } else if (isInserting) {
       context.missing(_operationMeta);
     }
     if (data.containsKey('attempt_count')) {
       context.handle(
+        _attemptCountMeta,
+        attemptCount.isAcceptableOrUnknown(
+          data['attempt_count']!,
           _attemptCountMeta,
-          attemptCount.isAcceptableOrUnknown(
-              data['attempt_count']!, _attemptCountMeta));
+        ),
+      );
     }
     if (data.containsKey('last_error')) {
-      context.handle(_lastErrorMeta,
-          lastError.isAcceptableOrUnknown(data['last_error']!, _lastErrorMeta));
+      context.handle(
+        _lastErrorMeta,
+        lastError.isAcceptableOrUnknown(data['last_error']!, _lastErrorMeta),
+      );
     }
     if (data.containsKey('next_retry_at')) {
       context.handle(
+        _nextRetryAtMeta,
+        nextRetryAt.isAcceptableOrUnknown(
+          data['next_retry_at']!,
           _nextRetryAtMeta,
-          nextRetryAt.isAcceptableOrUnknown(
-              data['next_retry_at']!, _nextRetryAtMeta));
+        ),
+      );
     }
     if (data.containsKey('created_at')) {
-      context.handle(_createdAtMeta,
-          createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
     }
     if (data.containsKey('idempotency_key')) {
       context.handle(
+        _idempotencyKeyMeta,
+        idempotencyKey.isAcceptableOrUnknown(
+          data['idempotency_key']!,
           _idempotencyKeyMeta,
-          idempotencyKey.isAcceptableOrUnknown(
-              data['idempotency_key']!, _idempotencyKeyMeta));
+        ),
+      );
     }
     if (data.containsKey('status')) {
-      context.handle(_statusMeta,
-          status.isAcceptableOrUnknown(data['status']!, _statusMeta));
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
     }
     if (data.containsKey('headers')) {
-      context.handle(_headersMeta,
-          headers.isAcceptableOrUnknown(data['headers']!, _headersMeta));
+      context.handle(
+        _headersMeta,
+        headers.isAcceptableOrUnknown(data['headers']!, _headersMeta),
+      );
     }
     if (data.containsKey('extra')) {
       context.handle(
-          _extraMeta, extra.isAcceptableOrUnknown(data['extra']!, _extraMeta));
+        _extraMeta,
+        extra.isAcceptableOrUnknown(data['extra']!, _extraMeta),
+      );
     }
     return context;
   }
@@ -246,43 +423,72 @@ class $SyncQueueItemsTable extends SyncQueueItems
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   List<Set<GeneratedColumn>> get uniqueKeys => [
-        {modelId, operation},
-      ];
+    {modelId, operation},
+  ];
   @override
   SyncQueueItem map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
     return SyncQueueItem(
-      id: attachedDatabase.typeMapping
-          .read(DriftSqlType.int, data['${effectivePrefix}id'])!,
-      modelType: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}model_type'])!,
-      modelId: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}model_id'])!,
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      modelType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}model_type'],
+      )!,
+      modelId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}model_id'],
+      )!,
       temporaryClientId: attachedDatabase.typeMapping.read(
-          DriftSqlType.string, data['${effectivePrefix}temporary_client_id']),
+        DriftSqlType.string,
+        data['${effectivePrefix}temporary_client_id'],
+      ),
       idNegotiationStatus: attachedDatabase.typeMapping.read(
-          DriftSqlType.string,
-          data['${effectivePrefix}id_negotiation_status'])!,
-      payload: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}payload'])!,
-      operation: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}op'])!,
-      attemptCount: attachedDatabase.typeMapping
-          .read(DriftSqlType.int, data['${effectivePrefix}attempt_count'])!,
-      lastError: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}last_error']),
-      nextRetryAt: attachedDatabase.typeMapping
-          .read(DriftSqlType.dateTime, data['${effectivePrefix}next_retry_at']),
-      createdAt: attachedDatabase.typeMapping
-          .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at'])!,
-      idempotencyKey: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}idempotency_key']),
-      status: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}status'])!,
-      headers: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}headers']),
-      extra: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}extra']),
+        DriftSqlType.string,
+        data['${effectivePrefix}id_negotiation_status'],
+      )!,
+      payload: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload'],
+      )!,
+      operation: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}op'],
+      )!,
+      attemptCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}attempt_count'],
+      )!,
+      lastError: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_error'],
+      ),
+      nextRetryAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}next_retry_at'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      idempotencyKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}idempotency_key'],
+      ),
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      headers: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}headers'],
+      ),
+      extra: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}extra'],
+      ),
     );
   }
 
@@ -345,22 +551,23 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
   /// JSON string representation of extra parameters for the sync operation.
   /// Stored as nullable text to preserve extra data for retry operations.
   final String? extra;
-  const SyncQueueItem(
-      {required this.id,
-      required this.modelType,
-      required this.modelId,
-      this.temporaryClientId,
-      required this.idNegotiationStatus,
-      required this.payload,
-      required this.operation,
-      required this.attemptCount,
-      this.lastError,
-      this.nextRetryAt,
-      required this.createdAt,
-      this.idempotencyKey,
-      required this.status,
-      this.headers,
-      this.extra});
+  const SyncQueueItem({
+    required this.id,
+    required this.modelType,
+    required this.modelId,
+    this.temporaryClientId,
+    required this.idNegotiationStatus,
+    required this.payload,
+    required this.operation,
+    required this.attemptCount,
+    this.lastError,
+    this.nextRetryAt,
+    required this.createdAt,
+    this.idempotencyKey,
+    required this.status,
+    this.headers,
+    this.extra,
+  });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
@@ -420,22 +627,27 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
       headers: headers == null && nullToAbsent
           ? const Value.absent()
           : Value(headers),
-      extra:
-          extra == null && nullToAbsent ? const Value.absent() : Value(extra),
+      extra: extra == null && nullToAbsent
+          ? const Value.absent()
+          : Value(extra),
     );
   }
 
-  factory SyncQueueItem.fromJson(Map<String, dynamic> json,
-      {ValueSerializer? serializer}) {
+  factory SyncQueueItem.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return SyncQueueItem(
       id: serializer.fromJson<int>(json['id']),
       modelType: serializer.fromJson<String>(json['modelType']),
       modelId: serializer.fromJson<String>(json['modelId']),
-      temporaryClientId:
-          serializer.fromJson<String?>(json['temporaryClientId']),
-      idNegotiationStatus:
-          serializer.fromJson<String>(json['idNegotiationStatus']),
+      temporaryClientId: serializer.fromJson<String?>(
+        json['temporaryClientId'],
+      ),
+      idNegotiationStatus: serializer.fromJson<String>(
+        json['idNegotiationStatus'],
+      ),
       payload: serializer.fromJson<String>(json['payload']),
       operation: serializer.fromJson<String>(json['operation']),
       attemptCount: serializer.fromJson<int>(json['attemptCount']),
@@ -470,42 +682,43 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
     };
   }
 
-  SyncQueueItem copyWith(
-          {int? id,
-          String? modelType,
-          String? modelId,
-          Value<String?> temporaryClientId = const Value.absent(),
-          String? idNegotiationStatus,
-          String? payload,
-          String? operation,
-          int? attemptCount,
-          Value<String?> lastError = const Value.absent(),
-          Value<DateTime?> nextRetryAt = const Value.absent(),
-          DateTime? createdAt,
-          Value<String?> idempotencyKey = const Value.absent(),
-          String? status,
-          Value<String?> headers = const Value.absent(),
-          Value<String?> extra = const Value.absent()}) =>
-      SyncQueueItem(
-        id: id ?? this.id,
-        modelType: modelType ?? this.modelType,
-        modelId: modelId ?? this.modelId,
-        temporaryClientId: temporaryClientId.present
-            ? temporaryClientId.value
-            : this.temporaryClientId,
-        idNegotiationStatus: idNegotiationStatus ?? this.idNegotiationStatus,
-        payload: payload ?? this.payload,
-        operation: operation ?? this.operation,
-        attemptCount: attemptCount ?? this.attemptCount,
-        lastError: lastError.present ? lastError.value : this.lastError,
-        nextRetryAt: nextRetryAt.present ? nextRetryAt.value : this.nextRetryAt,
-        createdAt: createdAt ?? this.createdAt,
-        idempotencyKey:
-            idempotencyKey.present ? idempotencyKey.value : this.idempotencyKey,
-        status: status ?? this.status,
-        headers: headers.present ? headers.value : this.headers,
-        extra: extra.present ? extra.value : this.extra,
-      );
+  SyncQueueItem copyWith({
+    int? id,
+    String? modelType,
+    String? modelId,
+    Value<String?> temporaryClientId = const Value.absent(),
+    String? idNegotiationStatus,
+    String? payload,
+    String? operation,
+    int? attemptCount,
+    Value<String?> lastError = const Value.absent(),
+    Value<DateTime?> nextRetryAt = const Value.absent(),
+    DateTime? createdAt,
+    Value<String?> idempotencyKey = const Value.absent(),
+    String? status,
+    Value<String?> headers = const Value.absent(),
+    Value<String?> extra = const Value.absent(),
+  }) => SyncQueueItem(
+    id: id ?? this.id,
+    modelType: modelType ?? this.modelType,
+    modelId: modelId ?? this.modelId,
+    temporaryClientId: temporaryClientId.present
+        ? temporaryClientId.value
+        : this.temporaryClientId,
+    idNegotiationStatus: idNegotiationStatus ?? this.idNegotiationStatus,
+    payload: payload ?? this.payload,
+    operation: operation ?? this.operation,
+    attemptCount: attemptCount ?? this.attemptCount,
+    lastError: lastError.present ? lastError.value : this.lastError,
+    nextRetryAt: nextRetryAt.present ? nextRetryAt.value : this.nextRetryAt,
+    createdAt: createdAt ?? this.createdAt,
+    idempotencyKey: idempotencyKey.present
+        ? idempotencyKey.value
+        : this.idempotencyKey,
+    status: status ?? this.status,
+    headers: headers.present ? headers.value : this.headers,
+    extra: extra.present ? extra.value : this.extra,
+  );
   SyncQueueItem copyWithCompanion(SyncQueueItemsCompanion data) {
     return SyncQueueItem(
       id: data.id.present ? data.id.value : this.id,
@@ -523,8 +736,9 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
           ? data.attemptCount.value
           : this.attemptCount,
       lastError: data.lastError.present ? data.lastError.value : this.lastError,
-      nextRetryAt:
-          data.nextRetryAt.present ? data.nextRetryAt.value : this.nextRetryAt,
+      nextRetryAt: data.nextRetryAt.present
+          ? data.nextRetryAt.value
+          : this.nextRetryAt,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
@@ -559,21 +773,22 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
 
   @override
   int get hashCode => Object.hash(
-      id,
-      modelType,
-      modelId,
-      temporaryClientId,
-      idNegotiationStatus,
-      payload,
-      operation,
-      attemptCount,
-      lastError,
-      nextRetryAt,
-      createdAt,
-      idempotencyKey,
-      status,
-      headers,
-      extra);
+    id,
+    modelType,
+    modelId,
+    temporaryClientId,
+    idNegotiationStatus,
+    payload,
+    operation,
+    attemptCount,
+    lastError,
+    nextRetryAt,
+    createdAt,
+    idempotencyKey,
+    status,
+    headers,
+    extra,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -644,10 +859,10 @@ class SyncQueueItemsCompanion extends UpdateCompanion<SyncQueueItem> {
     this.status = const Value.absent(),
     this.headers = const Value.absent(),
     this.extra = const Value.absent(),
-  })  : modelType = Value(modelType),
-        modelId = Value(modelId),
-        payload = Value(payload),
-        operation = Value(operation);
+  }) : modelType = Value(modelType),
+       modelId = Value(modelId),
+       payload = Value(payload),
+       operation = Value(operation);
   static Insertable<SyncQueueItem> custom({
     Expression<int>? id,
     Expression<String>? modelType,
@@ -685,22 +900,23 @@ class SyncQueueItemsCompanion extends UpdateCompanion<SyncQueueItem> {
     });
   }
 
-  SyncQueueItemsCompanion copyWith(
-      {Value<int>? id,
-      Value<String>? modelType,
-      Value<String>? modelId,
-      Value<String?>? temporaryClientId,
-      Value<String>? idNegotiationStatus,
-      Value<String>? payload,
-      Value<String>? operation,
-      Value<int>? attemptCount,
-      Value<String?>? lastError,
-      Value<DateTime?>? nextRetryAt,
-      Value<DateTime>? createdAt,
-      Value<String?>? idempotencyKey,
-      Value<String>? status,
-      Value<String?>? headers,
-      Value<String?>? extra}) {
+  SyncQueueItemsCompanion copyWith({
+    Value<int>? id,
+    Value<String>? modelType,
+    Value<String>? modelId,
+    Value<String?>? temporaryClientId,
+    Value<String>? idNegotiationStatus,
+    Value<String>? payload,
+    Value<String>? operation,
+    Value<int>? attemptCount,
+    Value<String?>? lastError,
+    Value<DateTime?>? nextRetryAt,
+    Value<DateTime>? createdAt,
+    Value<String?>? idempotencyKey,
+    Value<String>? status,
+    Value<String?>? headers,
+    Value<String?>? extra,
+  }) {
     return SyncQueueItemsCompanion(
       id: id ?? this.id,
       modelType: modelType ?? this.modelType,
@@ -736,8 +952,9 @@ class SyncQueueItemsCompanion extends UpdateCompanion<SyncQueueItem> {
       map['temporary_client_id'] = Variable<String>(temporaryClientId.value);
     }
     if (idNegotiationStatus.present) {
-      map['id_negotiation_status'] =
-          Variable<String>(idNegotiationStatus.value);
+      map['id_negotiation_status'] = Variable<String>(
+        idNegotiationStatus.value,
+      );
     }
     if (payload.present) {
       map['payload'] = Variable<String>(payload.value);
@@ -795,69 +1012,106 @@ class SyncQueueItemsCompanion extends UpdateCompanion<SyncQueueItem> {
   }
 }
 
-class $GraphqlPostTableTable extends GraphqlPostTable
-    with TableInfo<$GraphqlPostTableTable, GraphqlPost> {
+class $FavoritePlaceTableTable extends FavoritePlaceTable
+    with TableInfo<$FavoritePlaceTableTable, FavoritePlace> {
   @override
   final GeneratedDatabase attachedDatabase;
   final String? _alias;
-  $GraphqlPostTableTable(this.attachedDatabase, [this._alias]);
+  $FavoritePlaceTableTable(this.attachedDatabase, [this._alias]);
   static const VerificationMeta _idMeta = const VerificationMeta('id');
   @override
   late final GeneratedColumn<String> id = GeneratedColumn<String>(
-      'id', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
   static const VerificationMeta _titleMeta = const VerificationMeta('title');
   @override
   late final GeneratedColumn<String> title = GeneratedColumn<String>(
-      'title', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _bodyMeta = const VerificationMeta('body');
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _addressMeta = const VerificationMeta(
+    'address',
+  );
   @override
-  late final GeneratedColumn<String> body = GeneratedColumn<String>(
-      'body', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
-  @override
-  late final GeneratedColumn<int> userId = GeneratedColumn<int>(
-      'user_id', aliasedName, false,
-      type: DriftSqlType.int, requiredDuringInsert: true);
-  static const VerificationMeta _lastSyncedAtMeta =
-      const VerificationMeta('lastSyncedAt');
+  late final GeneratedColumn<String> address = GeneratedColumn<String>(
+    'address',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lastSyncedAtMeta = const VerificationMeta(
+    'lastSyncedAt',
+  );
   @override
   late final GeneratedColumn<DateTime> lastSyncedAt = GeneratedColumn<DateTime>(
-      'last_synced_at', aliasedName, true,
-      type: DriftSqlType.dateTime, requiredDuringInsert: false);
-  static const VerificationMeta _createdAtMeta =
-      const VerificationMeta('createdAt');
+    'last_synced_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
   @override
   late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
-      'created_at', aliasedName, true,
-      type: DriftSqlType.dateTime, requiredDuringInsert: false);
-  static const VerificationMeta _updatedAtMeta =
-      const VerificationMeta('updatedAt');
+    'created_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
   @override
   late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
-      'updated_at', aliasedName, true,
-      type: DriftSqlType.dateTime, requiredDuringInsert: false);
+    'updated_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
   @override
   late final GeneratedColumnWithTypeConverter<SyncStatus?, String> syncStatus =
-      GeneratedColumn<String>('sync_status', aliasedName, true,
-              type: DriftSqlType.string,
-              requiredDuringInsert: false,
-              defaultValue: const Constant('synced'))
-          .withConverter<SyncStatus?>(
-              $GraphqlPostTableTable.$convertersyncStatus);
+      GeneratedColumn<String>(
+        'sync_status',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('synced'),
+      ).withConverter<SyncStatus?>(
+        $FavoritePlaceTableTable.$convertersyncStatus,
+      );
   @override
-  List<GeneratedColumn> get $columns =>
-      [id, title, body, userId, lastSyncedAt, createdAt, updatedAt, syncStatus];
+  List<GeneratedColumn> get $columns => [
+    id,
+    title,
+    address,
+    lastSyncedAt,
+    createdAt,
+    updatedAt,
+    syncStatus,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
   String get actualTableName => $name;
-  static const String $name = 'graphql_posts';
+  static const String $name = 'favorite_places';
   @override
-  VerificationContext validateIntegrity(Insertable<GraphqlPost> instance,
-      {bool isInserting = false}) {
+  VerificationContext validateIntegrity(
+    Insertable<FavoritePlace> instance, {
+    bool isInserting = false,
+  }) {
     final context = VerificationContext();
     final data = instance.toColumns(true);
     if (data.containsKey('id')) {
@@ -867,35 +1121,366 @@ class $GraphqlPostTableTable extends GraphqlPostTable
     }
     if (data.containsKey('title')) {
       context.handle(
-          _titleMeta, title.isAcceptableOrUnknown(data['title']!, _titleMeta));
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('address')) {
+      context.handle(
+        _addressMeta,
+        address.isAcceptableOrUnknown(data['address']!, _addressMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_addressMeta);
+    }
+    if (data.containsKey('last_synced_at')) {
+      context.handle(
+        _lastSyncedAtMeta,
+        lastSyncedAt.isAcceptableOrUnknown(
+          data['last_synced_at']!,
+          _lastSyncedAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  FavoritePlace map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return FavoritePlace.fromDb(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      address: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}address'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      ),
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      ),
+      lastSyncedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}last_synced_at'],
+      ),
+    );
+  }
+
+  @override
+  $FavoritePlaceTableTable createAlias(String alias) {
+    return $FavoritePlaceTableTable(attachedDatabase, alias);
+  }
+
+  static TypeConverter<SyncStatus?, String?> $convertersyncStatus =
+      const SyncStatusConverter();
+}
+
+class FavoritePlaceTableCompanion extends UpdateCompanion<FavoritePlace> {
+  final Value<String> id;
+  final Value<String> title;
+  final Value<String> address;
+  final Value<DateTime?> lastSyncedAt;
+  final Value<DateTime?> createdAt;
+  final Value<DateTime?> updatedAt;
+  final Value<SyncStatus?> syncStatus;
+  final Value<int> rowid;
+  const FavoritePlaceTableCompanion({
+    this.id = const Value.absent(),
+    this.title = const Value.absent(),
+    this.address = const Value.absent(),
+    this.lastSyncedAt = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.syncStatus = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  FavoritePlaceTableCompanion.insert({
+    required String id,
+    required String title,
+    required String address,
+    this.lastSyncedAt = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.syncStatus = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       title = Value(title),
+       address = Value(address);
+  static Insertable<FavoritePlace> custom({
+    Expression<String>? id,
+    Expression<String>? title,
+    Expression<String>? address,
+    Expression<DateTime>? lastSyncedAt,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<String>? syncStatus,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (title != null) 'title': title,
+      if (address != null) 'address': address,
+      if (lastSyncedAt != null) 'last_synced_at': lastSyncedAt,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (syncStatus != null) 'sync_status': syncStatus,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  FavoritePlaceTableCompanion copyWith({
+    Value<String>? id,
+    Value<String>? title,
+    Value<String>? address,
+    Value<DateTime?>? lastSyncedAt,
+    Value<DateTime?>? createdAt,
+    Value<DateTime?>? updatedAt,
+    Value<SyncStatus?>? syncStatus,
+    Value<int>? rowid,
+  }) {
+    return FavoritePlaceTableCompanion(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      address: address ?? this.address,
+      lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      syncStatus: syncStatus ?? this.syncStatus,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (address.present) {
+      map['address'] = Variable<String>(address.value);
+    }
+    if (lastSyncedAt.present) {
+      map['last_synced_at'] = Variable<DateTime>(lastSyncedAt.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (syncStatus.present) {
+      map['sync_status'] = Variable<String>(
+        $FavoritePlaceTableTable.$convertersyncStatus.toSql(syncStatus.value),
+      );
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('FavoritePlaceTableCompanion(')
+          ..write('id: $id, ')
+          ..write('title: $title, ')
+          ..write('address: $address, ')
+          ..write('lastSyncedAt: $lastSyncedAt, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $GraphqlPostTableTable extends GraphqlPostTable
+    with TableInfo<$GraphqlPostTableTable, GraphqlPost> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $GraphqlPostTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _bodyMeta = const VerificationMeta('body');
+  @override
+  late final GeneratedColumn<String> body = GeneratedColumn<String>(
+    'body',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<int> userId = GeneratedColumn<int>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lastSyncedAtMeta = const VerificationMeta(
+    'lastSyncedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> lastSyncedAt = GeneratedColumn<DateTime>(
+    'last_synced_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<SyncStatus?, String> syncStatus =
+      GeneratedColumn<String>(
+        'sync_status',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('synced'),
+      ).withConverter<SyncStatus?>($GraphqlPostTableTable.$convertersyncStatus);
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    title,
+    body,
+    userId,
+    lastSyncedAt,
+    createdAt,
+    updatedAt,
+    syncStatus,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'graphql_posts';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<GraphqlPost> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
     } else if (isInserting) {
       context.missing(_titleMeta);
     }
     if (data.containsKey('body')) {
       context.handle(
-          _bodyMeta, body.isAcceptableOrUnknown(data['body']!, _bodyMeta));
+        _bodyMeta,
+        body.isAcceptableOrUnknown(data['body']!, _bodyMeta),
+      );
     } else if (isInserting) {
       context.missing(_bodyMeta);
     }
     if (data.containsKey('user_id')) {
-      context.handle(_userIdMeta,
-          userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta));
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
     } else if (isInserting) {
       context.missing(_userIdMeta);
     }
     if (data.containsKey('last_synced_at')) {
       context.handle(
+        _lastSyncedAtMeta,
+        lastSyncedAt.isAcceptableOrUnknown(
+          data['last_synced_at']!,
           _lastSyncedAtMeta,
-          lastSyncedAt.isAcceptableOrUnknown(
-              data['last_synced_at']!, _lastSyncedAtMeta));
+        ),
+      );
     }
     if (data.containsKey('created_at')) {
-      context.handle(_createdAtMeta,
-          createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
     }
     if (data.containsKey('updated_at')) {
-      context.handle(_updatedAtMeta,
-          updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
     }
     return context;
   }
@@ -906,23 +1491,40 @@ class $GraphqlPostTableTable extends GraphqlPostTable
   GraphqlPost map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
     return GraphqlPost.fromDb(
-      id: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}id'])!,
-      title: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}title'])!,
-      body: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}body'])!,
-      userId: attachedDatabase.typeMapping
-          .read(DriftSqlType.int, data['${effectivePrefix}user_id'])!,
-      createdAt: attachedDatabase.typeMapping
-          .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at']),
-      updatedAt: attachedDatabase.typeMapping
-          .read(DriftSqlType.dateTime, data['${effectivePrefix}updated_at']),
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      body: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}body'],
+      )!,
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}user_id'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      ),
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      ),
       lastSyncedAt: attachedDatabase.typeMapping.read(
-          DriftSqlType.dateTime, data['${effectivePrefix}last_synced_at']),
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}last_synced_at'],
+      ),
       syncStatus: $GraphqlPostTableTable.$convertersyncStatus.fromSql(
-          attachedDatabase.typeMapping.read(
-              DriftSqlType.string, data['${effectivePrefix}sync_status'])),
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}sync_status'],
+        ),
+      ),
     );
   }
 
@@ -966,10 +1568,10 @@ class GraphqlPostTableCompanion extends UpdateCompanion<GraphqlPost> {
     this.updatedAt = const Value.absent(),
     this.syncStatus = const Value.absent(),
     this.rowid = const Value.absent(),
-  })  : id = Value(id),
-        title = Value(title),
-        body = Value(body),
-        userId = Value(userId);
+  }) : id = Value(id),
+       title = Value(title),
+       body = Value(body),
+       userId = Value(userId);
   static Insertable<GraphqlPost> custom({
     Expression<String>? id,
     Expression<String>? title,
@@ -994,16 +1596,17 @@ class GraphqlPostTableCompanion extends UpdateCompanion<GraphqlPost> {
     });
   }
 
-  GraphqlPostTableCompanion copyWith(
-      {Value<String>? id,
-      Value<String>? title,
-      Value<String>? body,
-      Value<int>? userId,
-      Value<DateTime?>? lastSyncedAt,
-      Value<DateTime?>? createdAt,
-      Value<DateTime?>? updatedAt,
-      Value<SyncStatus?>? syncStatus,
-      Value<int>? rowid}) {
+  GraphqlPostTableCompanion copyWith({
+    Value<String>? id,
+    Value<String>? title,
+    Value<String>? body,
+    Value<int>? userId,
+    Value<DateTime?>? lastSyncedAt,
+    Value<DateTime?>? createdAt,
+    Value<DateTime?>? updatedAt,
+    Value<SyncStatus?>? syncStatus,
+    Value<int>? rowid,
+  }) {
     return GraphqlPostTableCompanion(
       id: id ?? this.id,
       title: title ?? this.title,
@@ -1043,7 +1646,8 @@ class GraphqlPostTableCompanion extends UpdateCompanion<GraphqlPost> {
     }
     if (syncStatus.present) {
       map['sync_status'] = Variable<String>(
-          $GraphqlPostTableTable.$convertersyncStatus.toSql(syncStatus.value));
+        $GraphqlPostTableTable.$convertersyncStatus.toSql(syncStatus.value),
+      );
     }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
@@ -1068,274 +1672,6 @@ class GraphqlPostTableCompanion extends UpdateCompanion<GraphqlPost> {
   }
 }
 
-class $PostTableTable extends PostTable with TableInfo<$PostTableTable, Post> {
-  @override
-  final GeneratedDatabase attachedDatabase;
-  final String? _alias;
-  $PostTableTable(this.attachedDatabase, [this._alias]);
-  static const VerificationMeta _idMeta = const VerificationMeta('id');
-  @override
-  late final GeneratedColumn<String> id = GeneratedColumn<String>(
-      'id', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _titleMeta = const VerificationMeta('title');
-  @override
-  late final GeneratedColumn<String> title = GeneratedColumn<String>(
-      'title', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _bodyMeta = const VerificationMeta('body');
-  @override
-  late final GeneratedColumn<String> body = GeneratedColumn<String>(
-      'body', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
-  @override
-  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
-      'user_id', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _lastSyncedAtMeta =
-      const VerificationMeta('lastSyncedAt');
-  @override
-  late final GeneratedColumn<DateTime> lastSyncedAt = GeneratedColumn<DateTime>(
-      'last_synced_at', aliasedName, true,
-      type: DriftSqlType.dateTime, requiredDuringInsert: false);
-  static const VerificationMeta _createdAtMeta =
-      const VerificationMeta('createdAt');
-  @override
-  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
-      'created_at', aliasedName, true,
-      type: DriftSqlType.dateTime, requiredDuringInsert: false);
-  static const VerificationMeta _updatedAtMeta =
-      const VerificationMeta('updatedAt');
-  @override
-  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
-      'updated_at', aliasedName, true,
-      type: DriftSqlType.dateTime, requiredDuringInsert: false);
-  @override
-  late final GeneratedColumnWithTypeConverter<SyncStatus?, String> syncStatus =
-      GeneratedColumn<String>('sync_status', aliasedName, true,
-              type: DriftSqlType.string,
-              requiredDuringInsert: false,
-              defaultValue: const Constant('synced'))
-          .withConverter<SyncStatus?>($PostTableTable.$convertersyncStatus);
-  @override
-  List<GeneratedColumn> get $columns =>
-      [id, title, body, userId, lastSyncedAt, createdAt, updatedAt, syncStatus];
-  @override
-  String get aliasedName => _alias ?? actualTableName;
-  @override
-  String get actualTableName => $name;
-  static const String $name = 'posts';
-  @override
-  VerificationContext validateIntegrity(Insertable<Post> instance,
-      {bool isInserting = false}) {
-    final context = VerificationContext();
-    final data = instance.toColumns(true);
-    if (data.containsKey('id')) {
-      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
-    } else if (isInserting) {
-      context.missing(_idMeta);
-    }
-    if (data.containsKey('title')) {
-      context.handle(
-          _titleMeta, title.isAcceptableOrUnknown(data['title']!, _titleMeta));
-    } else if (isInserting) {
-      context.missing(_titleMeta);
-    }
-    if (data.containsKey('body')) {
-      context.handle(
-          _bodyMeta, body.isAcceptableOrUnknown(data['body']!, _bodyMeta));
-    } else if (isInserting) {
-      context.missing(_bodyMeta);
-    }
-    if (data.containsKey('user_id')) {
-      context.handle(_userIdMeta,
-          userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta));
-    } else if (isInserting) {
-      context.missing(_userIdMeta);
-    }
-    if (data.containsKey('last_synced_at')) {
-      context.handle(
-          _lastSyncedAtMeta,
-          lastSyncedAt.isAcceptableOrUnknown(
-              data['last_synced_at']!, _lastSyncedAtMeta));
-    }
-    if (data.containsKey('created_at')) {
-      context.handle(_createdAtMeta,
-          createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
-    }
-    if (data.containsKey('updated_at')) {
-      context.handle(_updatedAtMeta,
-          updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
-    }
-    return context;
-  }
-
-  @override
-  Set<GeneratedColumn> get $primaryKey => {id};
-  @override
-  Post map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
-    return Post.fromDb(
-      id: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}id'])!,
-      title: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}title'])!,
-      userId: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}user_id'])!,
-      body: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}body'])!,
-      createdAt: attachedDatabase.typeMapping
-          .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at']),
-      updatedAt: attachedDatabase.typeMapping
-          .read(DriftSqlType.dateTime, data['${effectivePrefix}updated_at']),
-      lastSyncedAt: attachedDatabase.typeMapping.read(
-          DriftSqlType.dateTime, data['${effectivePrefix}last_synced_at']),
-    );
-  }
-
-  @override
-  $PostTableTable createAlias(String alias) {
-    return $PostTableTable(attachedDatabase, alias);
-  }
-
-  static TypeConverter<SyncStatus?, String?> $convertersyncStatus =
-      const SyncStatusConverter();
-}
-
-class PostTableCompanion extends UpdateCompanion<Post> {
-  final Value<String> id;
-  final Value<String> title;
-  final Value<String> body;
-  final Value<String> userId;
-  final Value<DateTime?> lastSyncedAt;
-  final Value<DateTime?> createdAt;
-  final Value<DateTime?> updatedAt;
-  final Value<SyncStatus?> syncStatus;
-  final Value<int> rowid;
-  const PostTableCompanion({
-    this.id = const Value.absent(),
-    this.title = const Value.absent(),
-    this.body = const Value.absent(),
-    this.userId = const Value.absent(),
-    this.lastSyncedAt = const Value.absent(),
-    this.createdAt = const Value.absent(),
-    this.updatedAt = const Value.absent(),
-    this.syncStatus = const Value.absent(),
-    this.rowid = const Value.absent(),
-  });
-  PostTableCompanion.insert({
-    required String id,
-    required String title,
-    required String body,
-    required String userId,
-    this.lastSyncedAt = const Value.absent(),
-    this.createdAt = const Value.absent(),
-    this.updatedAt = const Value.absent(),
-    this.syncStatus = const Value.absent(),
-    this.rowid = const Value.absent(),
-  })  : id = Value(id),
-        title = Value(title),
-        body = Value(body),
-        userId = Value(userId);
-  static Insertable<Post> custom({
-    Expression<String>? id,
-    Expression<String>? title,
-    Expression<String>? body,
-    Expression<String>? userId,
-    Expression<DateTime>? lastSyncedAt,
-    Expression<DateTime>? createdAt,
-    Expression<DateTime>? updatedAt,
-    Expression<String>? syncStatus,
-    Expression<int>? rowid,
-  }) {
-    return RawValuesInsertable({
-      if (id != null) 'id': id,
-      if (title != null) 'title': title,
-      if (body != null) 'body': body,
-      if (userId != null) 'user_id': userId,
-      if (lastSyncedAt != null) 'last_synced_at': lastSyncedAt,
-      if (createdAt != null) 'created_at': createdAt,
-      if (updatedAt != null) 'updated_at': updatedAt,
-      if (syncStatus != null) 'sync_status': syncStatus,
-      if (rowid != null) 'rowid': rowid,
-    });
-  }
-
-  PostTableCompanion copyWith(
-      {Value<String>? id,
-      Value<String>? title,
-      Value<String>? body,
-      Value<String>? userId,
-      Value<DateTime?>? lastSyncedAt,
-      Value<DateTime?>? createdAt,
-      Value<DateTime?>? updatedAt,
-      Value<SyncStatus?>? syncStatus,
-      Value<int>? rowid}) {
-    return PostTableCompanion(
-      id: id ?? this.id,
-      title: title ?? this.title,
-      body: body ?? this.body,
-      userId: userId ?? this.userId,
-      lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
-      createdAt: createdAt ?? this.createdAt,
-      updatedAt: updatedAt ?? this.updatedAt,
-      syncStatus: syncStatus ?? this.syncStatus,
-      rowid: rowid ?? this.rowid,
-    );
-  }
-
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    if (id.present) {
-      map['id'] = Variable<String>(id.value);
-    }
-    if (title.present) {
-      map['title'] = Variable<String>(title.value);
-    }
-    if (body.present) {
-      map['body'] = Variable<String>(body.value);
-    }
-    if (userId.present) {
-      map['user_id'] = Variable<String>(userId.value);
-    }
-    if (lastSyncedAt.present) {
-      map['last_synced_at'] = Variable<DateTime>(lastSyncedAt.value);
-    }
-    if (createdAt.present) {
-      map['created_at'] = Variable<DateTime>(createdAt.value);
-    }
-    if (updatedAt.present) {
-      map['updated_at'] = Variable<DateTime>(updatedAt.value);
-    }
-    if (syncStatus.present) {
-      map['sync_status'] = Variable<String>(
-          $PostTableTable.$convertersyncStatus.toSql(syncStatus.value));
-    }
-    if (rowid.present) {
-      map['rowid'] = Variable<int>(rowid.value);
-    }
-    return map;
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('PostTableCompanion(')
-          ..write('id: $id, ')
-          ..write('title: $title, ')
-          ..write('body: $body, ')
-          ..write('userId: $userId, ')
-          ..write('lastSyncedAt: $lastSyncedAt, ')
-          ..write('createdAt: $createdAt, ')
-          ..write('updatedAt: $updatedAt, ')
-          ..write('syncStatus: $syncStatus, ')
-          ..write('rowid: $rowid')
-          ..write(')'))
-        .toString();
-  }
-}
-
 class $LocalNoteTableTable extends LocalNoteTable
     with TableInfo<$LocalNoteTableTable, LocalNote> {
   @override
@@ -1345,71 +1681,109 @@ class $LocalNoteTableTable extends LocalNoteTable
   static const VerificationMeta _idMeta = const VerificationMeta('id');
   @override
   late final GeneratedColumn<String> id = GeneratedColumn<String>(
-      'id', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _ownerIdMeta =
-      const VerificationMeta('ownerId');
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _ownerIdMeta = const VerificationMeta(
+    'ownerId',
+  );
   @override
   late final GeneratedColumn<String> ownerId = GeneratedColumn<String>(
-      'owner_id', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _contentMeta =
-      const VerificationMeta('content');
+    'owner_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _contentMeta = const VerificationMeta(
+    'content',
+  );
   @override
   late final GeneratedColumn<String> content = GeneratedColumn<String>(
-      'content', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _categoryMeta =
-      const VerificationMeta('category');
+    'content',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _categoryMeta = const VerificationMeta(
+    'category',
+  );
   @override
   late final GeneratedColumn<String> category = GeneratedColumn<String>(
-      'category', aliasedName, true,
-      type: DriftSqlType.string, requiredDuringInsert: false);
-  static const VerificationMeta _lastSyncedAtMeta =
-      const VerificationMeta('lastSyncedAt');
+    'category',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _lastSyncedAtMeta = const VerificationMeta(
+    'lastSyncedAt',
+  );
   @override
   late final GeneratedColumn<DateTime> lastSyncedAt = GeneratedColumn<DateTime>(
-      'last_synced_at', aliasedName, true,
-      type: DriftSqlType.dateTime, requiredDuringInsert: false);
-  static const VerificationMeta _createdAtMeta =
-      const VerificationMeta('createdAt');
+    'last_synced_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
   @override
   late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
-      'created_at', aliasedName, true,
-      type: DriftSqlType.dateTime, requiredDuringInsert: false);
-  static const VerificationMeta _updatedAtMeta =
-      const VerificationMeta('updatedAt');
+    'created_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
   @override
   late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
-      'updated_at', aliasedName, true,
-      type: DriftSqlType.dateTime, requiredDuringInsert: false);
+    'updated_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
   @override
   late final GeneratedColumnWithTypeConverter<SyncStatus?, String> syncStatus =
-      GeneratedColumn<String>('sync_status', aliasedName, true,
-              type: DriftSqlType.string,
-              requiredDuringInsert: false,
-              defaultValue: const Constant('synced'))
-          .withConverter<SyncStatus?>(
-              $LocalNoteTableTable.$convertersyncStatus);
+      GeneratedColumn<String>(
+        'sync_status',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('synced'),
+      ).withConverter<SyncStatus?>($LocalNoteTableTable.$convertersyncStatus);
   @override
   List<GeneratedColumn> get $columns => [
-        id,
-        ownerId,
-        content,
-        category,
-        lastSyncedAt,
-        createdAt,
-        updatedAt,
-        syncStatus
-      ];
+    id,
+    ownerId,
+    content,
+    category,
+    lastSyncedAt,
+    createdAt,
+    updatedAt,
+    syncStatus,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
   String get actualTableName => $name;
   static const String $name = 'local_notes';
   @override
-  VerificationContext validateIntegrity(Insertable<LocalNote> instance,
-      {bool isInserting = false}) {
+  VerificationContext validateIntegrity(
+    Insertable<LocalNote> instance, {
+    bool isInserting = false,
+  }) {
     final context = VerificationContext();
     final data = instance.toColumns(true);
     if (data.containsKey('id')) {
@@ -1418,34 +1792,47 @@ class $LocalNoteTableTable extends LocalNoteTable
       context.missing(_idMeta);
     }
     if (data.containsKey('owner_id')) {
-      context.handle(_ownerIdMeta,
-          ownerId.isAcceptableOrUnknown(data['owner_id']!, _ownerIdMeta));
+      context.handle(
+        _ownerIdMeta,
+        ownerId.isAcceptableOrUnknown(data['owner_id']!, _ownerIdMeta),
+      );
     } else if (isInserting) {
       context.missing(_ownerIdMeta);
     }
     if (data.containsKey('content')) {
-      context.handle(_contentMeta,
-          content.isAcceptableOrUnknown(data['content']!, _contentMeta));
+      context.handle(
+        _contentMeta,
+        content.isAcceptableOrUnknown(data['content']!, _contentMeta),
+      );
     } else if (isInserting) {
       context.missing(_contentMeta);
     }
     if (data.containsKey('category')) {
-      context.handle(_categoryMeta,
-          category.isAcceptableOrUnknown(data['category']!, _categoryMeta));
+      context.handle(
+        _categoryMeta,
+        category.isAcceptableOrUnknown(data['category']!, _categoryMeta),
+      );
     }
     if (data.containsKey('last_synced_at')) {
       context.handle(
+        _lastSyncedAtMeta,
+        lastSyncedAt.isAcceptableOrUnknown(
+          data['last_synced_at']!,
           _lastSyncedAtMeta,
-          lastSyncedAt.isAcceptableOrUnknown(
-              data['last_synced_at']!, _lastSyncedAtMeta));
+        ),
+      );
     }
     if (data.containsKey('created_at')) {
-      context.handle(_createdAtMeta,
-          createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
     }
     if (data.containsKey('updated_at')) {
-      context.handle(_updatedAtMeta,
-          updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
     }
     return context;
   }
@@ -1456,20 +1843,34 @@ class $LocalNoteTableTable extends LocalNoteTable
   LocalNote map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
     return LocalNote.fromDb(
-      id: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}id'])!,
-      content: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}content'])!,
-      ownerId: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}owner_id'])!,
-      category: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}category']),
-      createdAt: attachedDatabase.typeMapping
-          .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at']),
-      updatedAt: attachedDatabase.typeMapping
-          .read(DriftSqlType.dateTime, data['${effectivePrefix}updated_at']),
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      content: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}content'],
+      )!,
+      ownerId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}owner_id'],
+      )!,
+      category: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}category'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      ),
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      ),
       lastSyncedAt: attachedDatabase.typeMapping.read(
-          DriftSqlType.dateTime, data['${effectivePrefix}last_synced_at']),
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}last_synced_at'],
+      ),
     );
   }
 
@@ -1513,9 +1914,9 @@ class LocalNoteTableCompanion extends UpdateCompanion<LocalNote> {
     this.updatedAt = const Value.absent(),
     this.syncStatus = const Value.absent(),
     this.rowid = const Value.absent(),
-  })  : id = Value(id),
-        ownerId = Value(ownerId),
-        content = Value(content);
+  }) : id = Value(id),
+       ownerId = Value(ownerId),
+       content = Value(content);
   static Insertable<LocalNote> custom({
     Expression<String>? id,
     Expression<String>? ownerId,
@@ -1540,16 +1941,17 @@ class LocalNoteTableCompanion extends UpdateCompanion<LocalNote> {
     });
   }
 
-  LocalNoteTableCompanion copyWith(
-      {Value<String>? id,
-      Value<String>? ownerId,
-      Value<String>? content,
-      Value<String?>? category,
-      Value<DateTime?>? lastSyncedAt,
-      Value<DateTime?>? createdAt,
-      Value<DateTime?>? updatedAt,
-      Value<SyncStatus?>? syncStatus,
-      Value<int>? rowid}) {
+  LocalNoteTableCompanion copyWith({
+    Value<String>? id,
+    Value<String>? ownerId,
+    Value<String>? content,
+    Value<String?>? category,
+    Value<DateTime?>? lastSyncedAt,
+    Value<DateTime?>? createdAt,
+    Value<DateTime?>? updatedAt,
+    Value<SyncStatus?>? syncStatus,
+    Value<int>? rowid,
+  }) {
     return LocalNoteTableCompanion(
       id: id ?? this.id,
       ownerId: ownerId ?? this.ownerId,
@@ -1589,7 +1991,8 @@ class LocalNoteTableCompanion extends UpdateCompanion<LocalNote> {
     }
     if (syncStatus.present) {
       map['sync_status'] = Variable<String>(
-          $LocalNoteTableTable.$convertersyncStatus.toSql(syncStatus.value));
+        $LocalNoteTableTable.$convertersyncStatus.toSql(syncStatus.value),
+      );
     }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
@@ -1623,55 +2026,93 @@ class $PlainModelTableTable extends PlainModelTable
   static const VerificationMeta _idMeta = const VerificationMeta('id');
   @override
   late final GeneratedColumn<String> id = GeneratedColumn<String>(
-      'id', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
   static const VerificationMeta _nameMeta = const VerificationMeta('name');
   @override
   late final GeneratedColumn<String> name = GeneratedColumn<String>(
-      'name', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
   static const VerificationMeta _valueMeta = const VerificationMeta('value');
   @override
   late final GeneratedColumn<int> value = GeneratedColumn<int>(
-      'value', aliasedName, false,
-      type: DriftSqlType.int, requiredDuringInsert: true);
-  static const VerificationMeta _lastSyncedAtMeta =
-      const VerificationMeta('lastSyncedAt');
+    'value',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lastSyncedAtMeta = const VerificationMeta(
+    'lastSyncedAt',
+  );
   @override
   late final GeneratedColumn<DateTime> lastSyncedAt = GeneratedColumn<DateTime>(
-      'last_synced_at', aliasedName, true,
-      type: DriftSqlType.dateTime, requiredDuringInsert: false);
-  static const VerificationMeta _createdAtMeta =
-      const VerificationMeta('createdAt');
+    'last_synced_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
   @override
   late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
-      'created_at', aliasedName, true,
-      type: DriftSqlType.dateTime, requiredDuringInsert: false);
-  static const VerificationMeta _updatedAtMeta =
-      const VerificationMeta('updatedAt');
+    'created_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
   @override
   late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
-      'updated_at', aliasedName, true,
-      type: DriftSqlType.dateTime, requiredDuringInsert: false);
+    'updated_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
   @override
   late final GeneratedColumnWithTypeConverter<SyncStatus?, String> syncStatus =
-      GeneratedColumn<String>('sync_status', aliasedName, true,
-              type: DriftSqlType.string,
-              requiredDuringInsert: false,
-              defaultValue: const Constant('synced'))
-          .withConverter<SyncStatus?>(
-              $PlainModelTableTable.$convertersyncStatus);
+      GeneratedColumn<String>(
+        'sync_status',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('synced'),
+      ).withConverter<SyncStatus?>($PlainModelTableTable.$convertersyncStatus);
   @override
-  List<GeneratedColumn> get $columns =>
-      [id, name, value, lastSyncedAt, createdAt, updatedAt, syncStatus];
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    value,
+    lastSyncedAt,
+    createdAt,
+    updatedAt,
+    syncStatus,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
   String get actualTableName => $name;
   static const String $name = 'plain_models';
   @override
-  VerificationContext validateIntegrity(Insertable<PlainModel> instance,
-      {bool isInserting = false}) {
+  VerificationContext validateIntegrity(
+    Insertable<PlainModel> instance, {
+    bool isInserting = false,
+  }) {
     final context = VerificationContext();
     final data = instance.toColumns(true);
     if (data.containsKey('id')) {
@@ -1681,29 +2122,40 @@ class $PlainModelTableTable extends PlainModelTable
     }
     if (data.containsKey('name')) {
       context.handle(
-          _nameMeta, name.isAcceptableOrUnknown(data['name']!, _nameMeta));
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
     } else if (isInserting) {
       context.missing(_nameMeta);
     }
     if (data.containsKey('value')) {
       context.handle(
-          _valueMeta, value.isAcceptableOrUnknown(data['value']!, _valueMeta));
+        _valueMeta,
+        value.isAcceptableOrUnknown(data['value']!, _valueMeta),
+      );
     } else if (isInserting) {
       context.missing(_valueMeta);
     }
     if (data.containsKey('last_synced_at')) {
       context.handle(
+        _lastSyncedAtMeta,
+        lastSyncedAt.isAcceptableOrUnknown(
+          data['last_synced_at']!,
           _lastSyncedAtMeta,
-          lastSyncedAt.isAcceptableOrUnknown(
-              data['last_synced_at']!, _lastSyncedAtMeta));
+        ),
+      );
     }
     if (data.containsKey('created_at')) {
-      context.handle(_createdAtMeta,
-          createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
     }
     if (data.containsKey('updated_at')) {
-      context.handle(_updatedAtMeta,
-          updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
     }
     return context;
   }
@@ -1714,18 +2166,30 @@ class $PlainModelTableTable extends PlainModelTable
   PlainModel map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
     return PlainModel.fromDb(
-      id: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}id'])!,
-      name: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}name'])!,
-      value: attachedDatabase.typeMapping
-          .read(DriftSqlType.int, data['${effectivePrefix}value'])!,
-      createdAt: attachedDatabase.typeMapping
-          .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at']),
-      updatedAt: attachedDatabase.typeMapping
-          .read(DriftSqlType.dateTime, data['${effectivePrefix}updated_at']),
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      value: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}value'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      ),
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      ),
       lastSyncedAt: attachedDatabase.typeMapping.read(
-          DriftSqlType.dateTime, data['${effectivePrefix}last_synced_at']),
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}last_synced_at'],
+      ),
     );
   }
 
@@ -1766,9 +2230,9 @@ class PlainModelTableCompanion extends UpdateCompanion<PlainModel> {
     this.updatedAt = const Value.absent(),
     this.syncStatus = const Value.absent(),
     this.rowid = const Value.absent(),
-  })  : id = Value(id),
-        name = Value(name),
-        value = Value(value);
+  }) : id = Value(id),
+       name = Value(name),
+       value = Value(value);
   static Insertable<PlainModel> custom({
     Expression<String>? id,
     Expression<String>? name,
@@ -1791,15 +2255,16 @@ class PlainModelTableCompanion extends UpdateCompanion<PlainModel> {
     });
   }
 
-  PlainModelTableCompanion copyWith(
-      {Value<String>? id,
-      Value<String>? name,
-      Value<int>? value,
-      Value<DateTime?>? lastSyncedAt,
-      Value<DateTime?>? createdAt,
-      Value<DateTime?>? updatedAt,
-      Value<SyncStatus?>? syncStatus,
-      Value<int>? rowid}) {
+  PlainModelTableCompanion copyWith({
+    Value<String>? id,
+    Value<String>? name,
+    Value<int>? value,
+    Value<DateTime?>? lastSyncedAt,
+    Value<DateTime?>? createdAt,
+    Value<DateTime?>? updatedAt,
+    Value<SyncStatus?>? syncStatus,
+    Value<int>? rowid,
+  }) {
     return PlainModelTableCompanion(
       id: id ?? this.id,
       name: name ?? this.name,
@@ -1835,7 +2300,8 @@ class PlainModelTableCompanion extends UpdateCompanion<PlainModel> {
     }
     if (syncStatus.present) {
       map['sync_status'] = Variable<String>(
-          $PlainModelTableTable.$convertersyncStatus.toSql(syncStatus.value));
+        $PlainModelTableTable.$convertersyncStatus.toSql(syncStatus.value),
+      );
     }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
@@ -1859,57 +2325,111 @@ class PlainModelTableCompanion extends UpdateCompanion<PlainModel> {
   }
 }
 
-class $UserTableTable extends UserTable with TableInfo<$UserTableTable, User> {
+class $PostTableTable extends PostTable with TableInfo<$PostTableTable, Post> {
   @override
   final GeneratedDatabase attachedDatabase;
   final String? _alias;
-  $UserTableTable(this.attachedDatabase, [this._alias]);
+  $PostTableTable(this.attachedDatabase, [this._alias]);
   static const VerificationMeta _idMeta = const VerificationMeta('id');
   @override
   late final GeneratedColumn<String> id = GeneratedColumn<String>(
-      'id', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
   @override
-  late final GeneratedColumn<String> name = GeneratedColumn<String>(
-      'name', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _lastSyncedAtMeta =
-      const VerificationMeta('lastSyncedAt');
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _bodyMeta = const VerificationMeta('body');
+  @override
+  late final GeneratedColumn<String> body = GeneratedColumn<String>(
+    'body',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lastSyncedAtMeta = const VerificationMeta(
+    'lastSyncedAt',
+  );
   @override
   late final GeneratedColumn<DateTime> lastSyncedAt = GeneratedColumn<DateTime>(
-      'last_synced_at', aliasedName, true,
-      type: DriftSqlType.dateTime, requiredDuringInsert: false);
-  static const VerificationMeta _createdAtMeta =
-      const VerificationMeta('createdAt');
+    'last_synced_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
   @override
   late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
-      'created_at', aliasedName, true,
-      type: DriftSqlType.dateTime, requiredDuringInsert: false);
-  static const VerificationMeta _updatedAtMeta =
-      const VerificationMeta('updatedAt');
+    'created_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
   @override
   late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
-      'updated_at', aliasedName, true,
-      type: DriftSqlType.dateTime, requiredDuringInsert: false);
+    'updated_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
   @override
   late final GeneratedColumnWithTypeConverter<SyncStatus?, String> syncStatus =
-      GeneratedColumn<String>('sync_status', aliasedName, true,
-              type: DriftSqlType.string,
-              requiredDuringInsert: false,
-              defaultValue: const Constant('synced'))
-          .withConverter<SyncStatus?>($UserTableTable.$convertersyncStatus);
+      GeneratedColumn<String>(
+        'sync_status',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('synced'),
+      ).withConverter<SyncStatus?>($PostTableTable.$convertersyncStatus);
   @override
-  List<GeneratedColumn> get $columns =>
-      [id, name, lastSyncedAt, createdAt, updatedAt, syncStatus];
+  List<GeneratedColumn> get $columns => [
+    id,
+    title,
+    body,
+    userId,
+    lastSyncedAt,
+    createdAt,
+    updatedAt,
+    syncStatus,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
   String get actualTableName => $name;
-  static const String $name = 'users';
+  static const String $name = 'posts';
   @override
-  VerificationContext validateIntegrity(Insertable<User> instance,
-      {bool isInserting = false}) {
+  VerificationContext validateIntegrity(
+    Insertable<Post> instance, {
+    bool isInserting = false,
+  }) {
     final context = VerificationContext();
     final data = instance.toColumns(true);
     if (data.containsKey('id')) {
@@ -1917,25 +2437,50 @@ class $UserTableTable extends UserTable with TableInfo<$UserTableTable, User> {
     } else if (isInserting) {
       context.missing(_idMeta);
     }
-    if (data.containsKey('name')) {
+    if (data.containsKey('title')) {
       context.handle(
-          _nameMeta, name.isAcceptableOrUnknown(data['name']!, _nameMeta));
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
     } else if (isInserting) {
-      context.missing(_nameMeta);
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('body')) {
+      context.handle(
+        _bodyMeta,
+        body.isAcceptableOrUnknown(data['body']!, _bodyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bodyMeta);
+    }
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_userIdMeta);
     }
     if (data.containsKey('last_synced_at')) {
       context.handle(
+        _lastSyncedAtMeta,
+        lastSyncedAt.isAcceptableOrUnknown(
+          data['last_synced_at']!,
           _lastSyncedAtMeta,
-          lastSyncedAt.isAcceptableOrUnknown(
-              data['last_synced_at']!, _lastSyncedAtMeta));
+        ),
+      );
     }
     if (data.containsKey('created_at')) {
-      context.handle(_createdAtMeta,
-          createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
     }
     if (data.containsKey('updated_at')) {
-      context.handle(_updatedAtMeta,
-          updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
     }
     return context;
   }
@@ -1943,62 +2488,89 @@ class $UserTableTable extends UserTable with TableInfo<$UserTableTable, User> {
   @override
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
-  User map(Map<String, dynamic> data, {String? tablePrefix}) {
+  Post map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
-    return User.fromDb(
-      id: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}id'])!,
-      name: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}name'])!,
-      createdAt: attachedDatabase.typeMapping
-          .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at']),
-      updatedAt: attachedDatabase.typeMapping
-          .read(DriftSqlType.dateTime, data['${effectivePrefix}updated_at']),
-      syncStatus: $UserTableTable.$convertersyncStatus.fromSql(attachedDatabase
-          .typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}sync_status'])),
+    return Post.fromDb(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
+      )!,
+      body: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}body'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      ),
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      ),
+      lastSyncedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}last_synced_at'],
+      ),
     );
   }
 
   @override
-  $UserTableTable createAlias(String alias) {
-    return $UserTableTable(attachedDatabase, alias);
+  $PostTableTable createAlias(String alias) {
+    return $PostTableTable(attachedDatabase, alias);
   }
 
   static TypeConverter<SyncStatus?, String?> $convertersyncStatus =
       const SyncStatusConverter();
 }
 
-class UserTableCompanion extends UpdateCompanion<User> {
+class PostTableCompanion extends UpdateCompanion<Post> {
   final Value<String> id;
-  final Value<String> name;
+  final Value<String> title;
+  final Value<String> body;
+  final Value<String> userId;
   final Value<DateTime?> lastSyncedAt;
   final Value<DateTime?> createdAt;
   final Value<DateTime?> updatedAt;
   final Value<SyncStatus?> syncStatus;
   final Value<int> rowid;
-  const UserTableCompanion({
+  const PostTableCompanion({
     this.id = const Value.absent(),
-    this.name = const Value.absent(),
+    this.title = const Value.absent(),
+    this.body = const Value.absent(),
+    this.userId = const Value.absent(),
     this.lastSyncedAt = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.syncStatus = const Value.absent(),
     this.rowid = const Value.absent(),
   });
-  UserTableCompanion.insert({
+  PostTableCompanion.insert({
     required String id,
-    required String name,
+    required String title,
+    required String body,
+    required String userId,
     this.lastSyncedAt = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.syncStatus = const Value.absent(),
     this.rowid = const Value.absent(),
-  })  : id = Value(id),
-        name = Value(name);
-  static Insertable<User> custom({
+  }) : id = Value(id),
+       title = Value(title),
+       body = Value(body),
+       userId = Value(userId);
+  static Insertable<Post> custom({
     Expression<String>? id,
-    Expression<String>? name,
+    Expression<String>? title,
+    Expression<String>? body,
+    Expression<String>? userId,
     Expression<DateTime>? lastSyncedAt,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
@@ -2007,7 +2579,9 @@ class UserTableCompanion extends UpdateCompanion<User> {
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
-      if (name != null) 'name': name,
+      if (title != null) 'title': title,
+      if (body != null) 'body': body,
+      if (userId != null) 'user_id': userId,
       if (lastSyncedAt != null) 'last_synced_at': lastSyncedAt,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -2016,17 +2590,22 @@ class UserTableCompanion extends UpdateCompanion<User> {
     });
   }
 
-  UserTableCompanion copyWith(
-      {Value<String>? id,
-      Value<String>? name,
-      Value<DateTime?>? lastSyncedAt,
-      Value<DateTime?>? createdAt,
-      Value<DateTime?>? updatedAt,
-      Value<SyncStatus?>? syncStatus,
-      Value<int>? rowid}) {
-    return UserTableCompanion(
+  PostTableCompanion copyWith({
+    Value<String>? id,
+    Value<String>? title,
+    Value<String>? body,
+    Value<String>? userId,
+    Value<DateTime?>? lastSyncedAt,
+    Value<DateTime?>? createdAt,
+    Value<DateTime?>? updatedAt,
+    Value<SyncStatus?>? syncStatus,
+    Value<int>? rowid,
+  }) {
+    return PostTableCompanion(
       id: id ?? this.id,
-      name: name ?? this.name,
+      title: title ?? this.title,
+      body: body ?? this.body,
+      userId: userId ?? this.userId,
       lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -2041,8 +2620,14 @@ class UserTableCompanion extends UpdateCompanion<User> {
     if (id.present) {
       map['id'] = Variable<String>(id.value);
     }
-    if (name.present) {
-      map['name'] = Variable<String>(name.value);
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (body.present) {
+      map['body'] = Variable<String>(body.value);
+    }
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
     }
     if (lastSyncedAt.present) {
       map['last_synced_at'] = Variable<DateTime>(lastSyncedAt.value);
@@ -2055,7 +2640,8 @@ class UserTableCompanion extends UpdateCompanion<User> {
     }
     if (syncStatus.present) {
       map['sync_status'] = Variable<String>(
-          $UserTableTable.$convertersyncStatus.toSql(syncStatus.value));
+        $PostTableTable.$convertersyncStatus.toSql(syncStatus.value),
+      );
     }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
@@ -2065,9 +2651,11 @@ class UserTableCompanion extends UpdateCompanion<User> {
 
   @override
   String toString() {
-    return (StringBuffer('UserTableCompanion(')
+    return (StringBuffer('PostTableCompanion(')
           ..write('id: $id, ')
-          ..write('name: $name, ')
+          ..write('title: $title, ')
+          ..write('body: $body, ')
+          ..write('userId: $userId, ')
           ..write('lastSyncedAt: $lastSyncedAt, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
@@ -2086,131 +2674,204 @@ class $TodoTableTable extends TodoTable with TableInfo<$TodoTableTable, Todo> {
   static const VerificationMeta _titleMeta = const VerificationMeta('title');
   @override
   late final GeneratedColumn<String> title = GeneratedColumn<String>(
-      'title', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _isCompletedMeta =
-      const VerificationMeta('isCompleted');
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _isCompletedMeta = const VerificationMeta(
+    'isCompleted',
+  );
   @override
   late final GeneratedColumn<bool> isCompleted = GeneratedColumn<bool>(
-      'is_completed', aliasedName, false,
-      type: DriftSqlType.bool,
-      requiredDuringInsert: true,
-      defaultConstraints: GeneratedColumn.constraintIsAlways(
-          'CHECK ("is_completed" IN (0, 1))'));
+    'is_completed',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_completed" IN (0, 1))',
+    ),
+  );
   static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
   @override
   late final GeneratedColumn<String> userId = GeneratedColumn<String>(
-      'user_id', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
   static const VerificationMeta _idMeta = const VerificationMeta('id');
   @override
   late final GeneratedColumn<String> id = GeneratedColumn<String>(
-      'id', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _birthdayMeta =
-      const VerificationMeta('birthday');
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _birthdayMeta = const VerificationMeta(
+    'birthday',
+  );
   @override
   late final GeneratedColumn<DateTime> birthday = GeneratedColumn<DateTime>(
-      'birthday', aliasedName, true,
-      type: DriftSqlType.dateTime, requiredDuringInsert: false);
-  static const VerificationMeta _fullNameMeta =
-      const VerificationMeta('fullName');
+    'birthday',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _fullNameMeta = const VerificationMeta(
+    'fullName',
+  );
   @override
   late final GeneratedColumn<String> fullName = GeneratedColumn<String>(
-      'full_name', aliasedName, true,
-      type: DriftSqlType.string, requiredDuringInsert: false);
-  static const VerificationMeta _avatarUrlMeta =
-      const VerificationMeta('avatarUrl');
+    'full_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _avatarUrlMeta = const VerificationMeta(
+    'avatarUrl',
+  );
   @override
   late final GeneratedColumn<String> avatarUrl = GeneratedColumn<String>(
-      'avatar_url', aliasedName, true,
-      type: DriftSqlType.string, requiredDuringInsert: false);
-  static const VerificationMeta _phoneNumberMeta =
-      const VerificationMeta('phoneNumber');
+    'avatar_url',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _phoneNumberMeta = const VerificationMeta(
+    'phoneNumber',
+  );
   @override
   late final GeneratedColumn<String> phoneNumber = GeneratedColumn<String>(
-      'phone_number', aliasedName, true,
-      type: DriftSqlType.string, requiredDuringInsert: false);
+    'phone_number',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _emailMeta = const VerificationMeta('email');
   @override
   late final GeneratedColumn<String> email = GeneratedColumn<String>(
-      'email', aliasedName, true,
-      type: DriftSqlType.string, requiredDuringInsert: false);
-  static const VerificationMeta _fetchedAtMeta =
-      const VerificationMeta('fetchedAt');
+    'email',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _fetchedAtMeta = const VerificationMeta(
+    'fetchedAt',
+  );
   @override
   late final GeneratedColumn<DateTime> fetchedAt = GeneratedColumn<DateTime>(
-      'fetched_at', aliasedName, false,
-      type: DriftSqlType.dateTime, requiredDuringInsert: true);
-  static const VerificationMeta _lastSyncedAtMeta =
-      const VerificationMeta('lastSyncedAt');
+    'fetched_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lastSyncedAtMeta = const VerificationMeta(
+    'lastSyncedAt',
+  );
   @override
   late final GeneratedColumn<DateTime> lastSyncedAt = GeneratedColumn<DateTime>(
-      'last_synced_at', aliasedName, true,
-      type: DriftSqlType.dateTime, requiredDuringInsert: false);
-  static const VerificationMeta _createdAtMeta =
-      const VerificationMeta('createdAt');
+    'last_synced_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
   @override
   late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
-      'created_at', aliasedName, true,
-      type: DriftSqlType.dateTime, requiredDuringInsert: false);
-  static const VerificationMeta _updatedAtMeta =
-      const VerificationMeta('updatedAt');
+    'created_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
   @override
   late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
-      'updated_at', aliasedName, true,
-      type: DriftSqlType.dateTime, requiredDuringInsert: false);
+    'updated_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
   @override
   late final GeneratedColumnWithTypeConverter<SyncStatus?, String> syncStatus =
-      GeneratedColumn<String>('sync_status', aliasedName, true,
-              type: DriftSqlType.string,
-              requiredDuringInsert: false,
-              defaultValue: const Constant('synced'))
-          .withConverter<SyncStatus?>($TodoTableTable.$convertersyncStatus);
+      GeneratedColumn<String>(
+        'sync_status',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('synced'),
+      ).withConverter<SyncStatus?>($TodoTableTable.$convertersyncStatus);
   @override
   List<GeneratedColumn> get $columns => [
-        title,
-        isCompleted,
-        userId,
-        id,
-        birthday,
-        fullName,
-        avatarUrl,
-        phoneNumber,
-        email,
-        fetchedAt,
-        lastSyncedAt,
-        createdAt,
-        updatedAt,
-        syncStatus
-      ];
+    title,
+    isCompleted,
+    userId,
+    id,
+    birthday,
+    fullName,
+    avatarUrl,
+    phoneNumber,
+    email,
+    fetchedAt,
+    lastSyncedAt,
+    createdAt,
+    updatedAt,
+    syncStatus,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
   String get actualTableName => $name;
   static const String $name = 'todos';
   @override
-  VerificationContext validateIntegrity(Insertable<Todo> instance,
-      {bool isInserting = false}) {
+  VerificationContext validateIntegrity(
+    Insertable<Todo> instance, {
+    bool isInserting = false,
+  }) {
     final context = VerificationContext();
     final data = instance.toColumns(true);
     if (data.containsKey('title')) {
       context.handle(
-          _titleMeta, title.isAcceptableOrUnknown(data['title']!, _titleMeta));
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
     } else if (isInserting) {
       context.missing(_titleMeta);
     }
     if (data.containsKey('is_completed')) {
       context.handle(
+        _isCompletedMeta,
+        isCompleted.isAcceptableOrUnknown(
+          data['is_completed']!,
           _isCompletedMeta,
-          isCompleted.isAcceptableOrUnknown(
-              data['is_completed']!, _isCompletedMeta));
+        ),
+      );
     } else if (isInserting) {
       context.missing(_isCompletedMeta);
     }
     if (data.containsKey('user_id')) {
-      context.handle(_userIdMeta,
-          userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta));
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
     } else if (isInserting) {
       context.missing(_userIdMeta);
     }
@@ -2220,46 +2881,66 @@ class $TodoTableTable extends TodoTable with TableInfo<$TodoTableTable, Todo> {
       context.missing(_idMeta);
     }
     if (data.containsKey('birthday')) {
-      context.handle(_birthdayMeta,
-          birthday.isAcceptableOrUnknown(data['birthday']!, _birthdayMeta));
+      context.handle(
+        _birthdayMeta,
+        birthday.isAcceptableOrUnknown(data['birthday']!, _birthdayMeta),
+      );
     }
     if (data.containsKey('full_name')) {
-      context.handle(_fullNameMeta,
-          fullName.isAcceptableOrUnknown(data['full_name']!, _fullNameMeta));
+      context.handle(
+        _fullNameMeta,
+        fullName.isAcceptableOrUnknown(data['full_name']!, _fullNameMeta),
+      );
     }
     if (data.containsKey('avatar_url')) {
-      context.handle(_avatarUrlMeta,
-          avatarUrl.isAcceptableOrUnknown(data['avatar_url']!, _avatarUrlMeta));
+      context.handle(
+        _avatarUrlMeta,
+        avatarUrl.isAcceptableOrUnknown(data['avatar_url']!, _avatarUrlMeta),
+      );
     }
     if (data.containsKey('phone_number')) {
       context.handle(
+        _phoneNumberMeta,
+        phoneNumber.isAcceptableOrUnknown(
+          data['phone_number']!,
           _phoneNumberMeta,
-          phoneNumber.isAcceptableOrUnknown(
-              data['phone_number']!, _phoneNumberMeta));
+        ),
+      );
     }
     if (data.containsKey('email')) {
       context.handle(
-          _emailMeta, email.isAcceptableOrUnknown(data['email']!, _emailMeta));
+        _emailMeta,
+        email.isAcceptableOrUnknown(data['email']!, _emailMeta),
+      );
     }
     if (data.containsKey('fetched_at')) {
-      context.handle(_fetchedAtMeta,
-          fetchedAt.isAcceptableOrUnknown(data['fetched_at']!, _fetchedAtMeta));
+      context.handle(
+        _fetchedAtMeta,
+        fetchedAt.isAcceptableOrUnknown(data['fetched_at']!, _fetchedAtMeta),
+      );
     } else if (isInserting) {
       context.missing(_fetchedAtMeta);
     }
     if (data.containsKey('last_synced_at')) {
       context.handle(
+        _lastSyncedAtMeta,
+        lastSyncedAt.isAcceptableOrUnknown(
+          data['last_synced_at']!,
           _lastSyncedAtMeta,
-          lastSyncedAt.isAcceptableOrUnknown(
-              data['last_synced_at']!, _lastSyncedAtMeta));
+        ),
+      );
     }
     if (data.containsKey('created_at')) {
-      context.handle(_createdAtMeta,
-          createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
     }
     if (data.containsKey('updated_at')) {
-      context.handle(_updatedAtMeta,
-          updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
     }
     return context;
   }
@@ -2270,20 +2951,34 @@ class $TodoTableTable extends TodoTable with TableInfo<$TodoTableTable, Todo> {
   Todo map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
     return Todo.fromDb(
-      id: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}id'])!,
-      title: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}title'])!,
-      userId: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}user_id'])!,
-      isCompleted: attachedDatabase.typeMapping
-          .read(DriftSqlType.bool, data['${effectivePrefix}is_completed'])!,
-      createdAt: attachedDatabase.typeMapping
-          .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at']),
-      updatedAt: attachedDatabase.typeMapping
-          .read(DriftSqlType.dateTime, data['${effectivePrefix}updated_at']),
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
+      )!,
+      isCompleted: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_completed'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      ),
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      ),
       lastSyncedAt: attachedDatabase.typeMapping.read(
-          DriftSqlType.dateTime, data['${effectivePrefix}last_synced_at']),
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}last_synced_at'],
+      ),
     );
   }
 
@@ -2345,11 +3040,11 @@ class TodoTableCompanion extends UpdateCompanion<Todo> {
     this.updatedAt = const Value.absent(),
     this.syncStatus = const Value.absent(),
     this.rowid = const Value.absent(),
-  })  : title = Value(title),
-        isCompleted = Value(isCompleted),
-        userId = Value(userId),
-        id = Value(id),
-        fetchedAt = Value(fetchedAt);
+  }) : title = Value(title),
+       isCompleted = Value(isCompleted),
+       userId = Value(userId),
+       id = Value(id),
+       fetchedAt = Value(fetchedAt);
   static Insertable<Todo> custom({
     Expression<String>? title,
     Expression<bool>? isCompleted,
@@ -2386,22 +3081,23 @@ class TodoTableCompanion extends UpdateCompanion<Todo> {
     });
   }
 
-  TodoTableCompanion copyWith(
-      {Value<String>? title,
-      Value<bool>? isCompleted,
-      Value<String>? userId,
-      Value<String>? id,
-      Value<DateTime?>? birthday,
-      Value<String?>? fullName,
-      Value<String?>? avatarUrl,
-      Value<String?>? phoneNumber,
-      Value<String?>? email,
-      Value<DateTime>? fetchedAt,
-      Value<DateTime?>? lastSyncedAt,
-      Value<DateTime?>? createdAt,
-      Value<DateTime?>? updatedAt,
-      Value<SyncStatus?>? syncStatus,
-      Value<int>? rowid}) {
+  TodoTableCompanion copyWith({
+    Value<String>? title,
+    Value<bool>? isCompleted,
+    Value<String>? userId,
+    Value<String>? id,
+    Value<DateTime?>? birthday,
+    Value<String?>? fullName,
+    Value<String?>? avatarUrl,
+    Value<String?>? phoneNumber,
+    Value<String?>? email,
+    Value<DateTime>? fetchedAt,
+    Value<DateTime?>? lastSyncedAt,
+    Value<DateTime?>? createdAt,
+    Value<DateTime?>? updatedAt,
+    Value<SyncStatus?>? syncStatus,
+    Value<int>? rowid,
+  }) {
     return TodoTableCompanion(
       title: title ?? this.title,
       isCompleted: isCompleted ?? this.isCompleted,
@@ -2465,7 +3161,8 @@ class TodoTableCompanion extends UpdateCompanion<Todo> {
     }
     if (syncStatus.present) {
       map['sync_status'] = Variable<String>(
-          $TodoTableTable.$convertersyncStatus.toSql(syncStatus.value));
+        $TodoTableTable.$convertersyncStatus.toSql(syncStatus.value),
+      );
     }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
@@ -2496,65 +3193,91 @@ class TodoTableCompanion extends UpdateCompanion<Todo> {
   }
 }
 
-class $FavoritePlaceTableTable extends FavoritePlaceTable
-    with TableInfo<$FavoritePlaceTableTable, FavoritePlace> {
+class $UserTableTable extends UserTable with TableInfo<$UserTableTable, User> {
   @override
   final GeneratedDatabase attachedDatabase;
   final String? _alias;
-  $FavoritePlaceTableTable(this.attachedDatabase, [this._alias]);
+  $UserTableTable(this.attachedDatabase, [this._alias]);
   static const VerificationMeta _idMeta = const VerificationMeta('id');
   @override
   late final GeneratedColumn<String> id = GeneratedColumn<String>(
-      'id', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
   @override
-  late final GeneratedColumn<String> title = GeneratedColumn<String>(
-      'title', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _addressMeta =
-      const VerificationMeta('address');
-  @override
-  late final GeneratedColumn<String> address = GeneratedColumn<String>(
-      'address', aliasedName, false,
-      type: DriftSqlType.string, requiredDuringInsert: true);
-  static const VerificationMeta _lastSyncedAtMeta =
-      const VerificationMeta('lastSyncedAt');
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lastSyncedAtMeta = const VerificationMeta(
+    'lastSyncedAt',
+  );
   @override
   late final GeneratedColumn<DateTime> lastSyncedAt = GeneratedColumn<DateTime>(
-      'last_synced_at', aliasedName, true,
-      type: DriftSqlType.dateTime, requiredDuringInsert: false);
-  static const VerificationMeta _createdAtMeta =
-      const VerificationMeta('createdAt');
+    'last_synced_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
   @override
   late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
-      'created_at', aliasedName, true,
-      type: DriftSqlType.dateTime, requiredDuringInsert: false);
-  static const VerificationMeta _updatedAtMeta =
-      const VerificationMeta('updatedAt');
+    'created_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
   @override
   late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
-      'updated_at', aliasedName, true,
-      type: DriftSqlType.dateTime, requiredDuringInsert: false);
+    'updated_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
   @override
   late final GeneratedColumnWithTypeConverter<SyncStatus?, String> syncStatus =
-      GeneratedColumn<String>('sync_status', aliasedName, true,
-              type: DriftSqlType.string,
-              requiredDuringInsert: false,
-              defaultValue: const Constant('synced'))
-          .withConverter<SyncStatus?>(
-              $FavoritePlaceTableTable.$convertersyncStatus);
+      GeneratedColumn<String>(
+        'sync_status',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('synced'),
+      ).withConverter<SyncStatus?>($UserTableTable.$convertersyncStatus);
   @override
-  List<GeneratedColumn> get $columns =>
-      [id, title, address, lastSyncedAt, createdAt, updatedAt, syncStatus];
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    lastSyncedAt,
+    createdAt,
+    updatedAt,
+    syncStatus,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
   String get actualTableName => $name;
-  static const String $name = 'favorite_places';
+  static const String $name = 'users';
   @override
-  VerificationContext validateIntegrity(Insertable<FavoritePlace> instance,
-      {bool isInserting = false}) {
+  VerificationContext validateIntegrity(
+    Insertable<User> instance, {
+    bool isInserting = false,
+  }) {
     final context = VerificationContext();
     final data = instance.toColumns(true);
     if (data.containsKey('id')) {
@@ -2562,31 +3285,34 @@ class $FavoritePlaceTableTable extends FavoritePlaceTable
     } else if (isInserting) {
       context.missing(_idMeta);
     }
-    if (data.containsKey('title')) {
+    if (data.containsKey('name')) {
       context.handle(
-          _titleMeta, title.isAcceptableOrUnknown(data['title']!, _titleMeta));
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
     } else if (isInserting) {
-      context.missing(_titleMeta);
-    }
-    if (data.containsKey('address')) {
-      context.handle(_addressMeta,
-          address.isAcceptableOrUnknown(data['address']!, _addressMeta));
-    } else if (isInserting) {
-      context.missing(_addressMeta);
+      context.missing(_nameMeta);
     }
     if (data.containsKey('last_synced_at')) {
       context.handle(
+        _lastSyncedAtMeta,
+        lastSyncedAt.isAcceptableOrUnknown(
+          data['last_synced_at']!,
           _lastSyncedAtMeta,
-          lastSyncedAt.isAcceptableOrUnknown(
-              data['last_synced_at']!, _lastSyncedAtMeta));
+        ),
+      );
     }
     if (data.containsKey('created_at')) {
-      context.handle(_createdAtMeta,
-          createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
     }
     if (data.containsKey('updated_at')) {
-      context.handle(_updatedAtMeta,
-          updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
     }
     return context;
   }
@@ -2594,68 +3320,73 @@ class $FavoritePlaceTableTable extends FavoritePlaceTable
   @override
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
-  FavoritePlace map(Map<String, dynamic> data, {String? tablePrefix}) {
+  User map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
-    return FavoritePlace.fromDb(
-      id: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}id'])!,
-      title: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}title'])!,
-      address: attachedDatabase.typeMapping
-          .read(DriftSqlType.string, data['${effectivePrefix}address'])!,
-      createdAt: attachedDatabase.typeMapping
-          .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at']),
-      updatedAt: attachedDatabase.typeMapping
-          .read(DriftSqlType.dateTime, data['${effectivePrefix}updated_at']),
-      lastSyncedAt: attachedDatabase.typeMapping.read(
-          DriftSqlType.dateTime, data['${effectivePrefix}last_synced_at']),
+    return User.fromDb(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      ),
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      ),
+      syncStatus: $UserTableTable.$convertersyncStatus.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}sync_status'],
+        ),
+      ),
     );
   }
 
   @override
-  $FavoritePlaceTableTable createAlias(String alias) {
-    return $FavoritePlaceTableTable(attachedDatabase, alias);
+  $UserTableTable createAlias(String alias) {
+    return $UserTableTable(attachedDatabase, alias);
   }
 
   static TypeConverter<SyncStatus?, String?> $convertersyncStatus =
       const SyncStatusConverter();
 }
 
-class FavoritePlaceTableCompanion extends UpdateCompanion<FavoritePlace> {
+class UserTableCompanion extends UpdateCompanion<User> {
   final Value<String> id;
-  final Value<String> title;
-  final Value<String> address;
+  final Value<String> name;
   final Value<DateTime?> lastSyncedAt;
   final Value<DateTime?> createdAt;
   final Value<DateTime?> updatedAt;
   final Value<SyncStatus?> syncStatus;
   final Value<int> rowid;
-  const FavoritePlaceTableCompanion({
+  const UserTableCompanion({
     this.id = const Value.absent(),
-    this.title = const Value.absent(),
-    this.address = const Value.absent(),
+    this.name = const Value.absent(),
     this.lastSyncedAt = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.syncStatus = const Value.absent(),
     this.rowid = const Value.absent(),
   });
-  FavoritePlaceTableCompanion.insert({
+  UserTableCompanion.insert({
     required String id,
-    required String title,
-    required String address,
+    required String name,
     this.lastSyncedAt = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.syncStatus = const Value.absent(),
     this.rowid = const Value.absent(),
-  })  : id = Value(id),
-        title = Value(title),
-        address = Value(address);
-  static Insertable<FavoritePlace> custom({
+  }) : id = Value(id),
+       name = Value(name);
+  static Insertable<User> custom({
     Expression<String>? id,
-    Expression<String>? title,
-    Expression<String>? address,
+    Expression<String>? name,
     Expression<DateTime>? lastSyncedAt,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
@@ -2664,8 +3395,7 @@ class FavoritePlaceTableCompanion extends UpdateCompanion<FavoritePlace> {
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
-      if (title != null) 'title': title,
-      if (address != null) 'address': address,
+      if (name != null) 'name': name,
       if (lastSyncedAt != null) 'last_synced_at': lastSyncedAt,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -2674,19 +3404,18 @@ class FavoritePlaceTableCompanion extends UpdateCompanion<FavoritePlace> {
     });
   }
 
-  FavoritePlaceTableCompanion copyWith(
-      {Value<String>? id,
-      Value<String>? title,
-      Value<String>? address,
-      Value<DateTime?>? lastSyncedAt,
-      Value<DateTime?>? createdAt,
-      Value<DateTime?>? updatedAt,
-      Value<SyncStatus?>? syncStatus,
-      Value<int>? rowid}) {
-    return FavoritePlaceTableCompanion(
+  UserTableCompanion copyWith({
+    Value<String>? id,
+    Value<String>? name,
+    Value<DateTime?>? lastSyncedAt,
+    Value<DateTime?>? createdAt,
+    Value<DateTime?>? updatedAt,
+    Value<SyncStatus?>? syncStatus,
+    Value<int>? rowid,
+  }) {
+    return UserTableCompanion(
       id: id ?? this.id,
-      title: title ?? this.title,
-      address: address ?? this.address,
+      name: name ?? this.name,
       lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -2701,11 +3430,8 @@ class FavoritePlaceTableCompanion extends UpdateCompanion<FavoritePlace> {
     if (id.present) {
       map['id'] = Variable<String>(id.value);
     }
-    if (title.present) {
-      map['title'] = Variable<String>(title.value);
-    }
-    if (address.present) {
-      map['address'] = Variable<String>(address.value);
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
     }
     if (lastSyncedAt.present) {
       map['last_synced_at'] = Variable<DateTime>(lastSyncedAt.value);
@@ -2717,9 +3443,9 @@ class FavoritePlaceTableCompanion extends UpdateCompanion<FavoritePlace> {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
     if (syncStatus.present) {
-      map['sync_status'] = Variable<String>($FavoritePlaceTableTable
-          .$convertersyncStatus
-          .toSql(syncStatus.value));
+      map['sync_status'] = Variable<String>(
+        $UserTableTable.$convertersyncStatus.toSql(syncStatus.value),
+      );
     }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
@@ -2729,10 +3455,9 @@ class FavoritePlaceTableCompanion extends UpdateCompanion<FavoritePlace> {
 
   @override
   String toString() {
-    return (StringBuffer('FavoritePlaceTableCompanion(')
+    return (StringBuffer('UserTableCompanion(')
           ..write('id: $id, ')
-          ..write('title: $title, ')
-          ..write('address: $address, ')
+          ..write('name: $name, ')
           ..write('lastSyncedAt: $lastSyncedAt, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
@@ -2747,111 +3472,138 @@ abstract class _$SynquillDatabase extends GeneratedDatabase {
   _$SynquillDatabase(QueryExecutor e) : super(e);
   $SynquillDatabaseManager get managers => $SynquillDatabaseManager(this);
   late final $SyncQueueItemsTable syncQueueItems = $SyncQueueItemsTable(this);
-  late final $GraphqlPostTableTable graphqlPostTable =
-      $GraphqlPostTableTable(this);
-  late final $PostTableTable postTable = $PostTableTable(this);
-  late final $LocalNoteTableTable localNoteTable = $LocalNoteTableTable(this);
-  late final $PlainModelTableTable plainModelTable =
-      $PlainModelTableTable(this);
-  late final $UserTableTable userTable = $UserTableTable(this);
-  late final $TodoTableTable todoTable = $TodoTableTable(this);
   late final $FavoritePlaceTableTable favoritePlaceTable =
       $FavoritePlaceTableTable(this);
-  late final Index idxModelId = Index('idx_model_id',
-      'CREATE INDEX idx_model_id ON sync_queue_items (model_id)');
-  late final Index idxModelType = Index('idx_model_type',
-      'CREATE INDEX idx_model_type ON sync_queue_items (model_type)');
+  late final $GraphqlPostTableTable graphqlPostTable = $GraphqlPostTableTable(
+    this,
+  );
+  late final $LocalNoteTableTable localNoteTable = $LocalNoteTableTable(this);
+  late final $PlainModelTableTable plainModelTable = $PlainModelTableTable(
+    this,
+  );
+  late final $PostTableTable postTable = $PostTableTable(this);
+  late final $TodoTableTable todoTable = $TodoTableTable(this);
+  late final $UserTableTable userTable = $UserTableTable(this);
+  late final Index idxModelId = Index(
+    'idx_model_id',
+    'CREATE INDEX idx_model_id ON sync_queue_items (model_id)',
+  );
+  late final Index idxModelType = Index(
+    'idx_model_type',
+    'CREATE INDEX idx_model_type ON sync_queue_items (model_type)',
+  );
   late final Index idxOperation = Index(
-      'idx_operation', 'CREATE INDEX idx_operation ON sync_queue_items (op)');
+    'idx_operation',
+    'CREATE INDEX idx_operation ON sync_queue_items (op)',
+  );
   late final Index idxStatus = Index(
-      'idx_status', 'CREATE INDEX idx_status ON sync_queue_items (status)');
-  late final Index idxNextRetryAt = Index('idx_next_retry_at',
-      'CREATE INDEX idx_next_retry_at ON sync_queue_items (next_retry_at)');
-  late final Index idxCreatedAt = Index('idx_created_at',
-      'CREATE INDEX idx_created_at ON sync_queue_items (created_at)');
-  late final Index idxTemporaryClientId = Index('idx_temporary_client_id',
-      'CREATE UNIQUE INDEX idx_temporary_client_id ON sync_queue_items (temporary_client_id)');
-  late final Index idxIdNegotiationStatus = Index('idx_id_negotiation_status',
-      'CREATE INDEX idx_id_negotiation_status ON sync_queue_items (id_negotiation_status)');
+    'idx_status',
+    'CREATE INDEX idx_status ON sync_queue_items (status)',
+  );
+  late final Index idxNextRetryAt = Index(
+    'idx_next_retry_at',
+    'CREATE INDEX idx_next_retry_at ON sync_queue_items (next_retry_at)',
+  );
+  late final Index idxCreatedAt = Index(
+    'idx_created_at',
+    'CREATE INDEX idx_created_at ON sync_queue_items (created_at)',
+  );
+  late final Index idxTemporaryClientId = Index(
+    'idx_temporary_client_id',
+    'CREATE UNIQUE INDEX idx_temporary_client_id ON sync_queue_items (temporary_client_id)',
+  );
+  late final Index idxIdNegotiationStatus = Index(
+    'idx_id_negotiation_status',
+    'CREATE INDEX idx_id_negotiation_status ON sync_queue_items (id_negotiation_status)',
+  );
+  late final Index idxLocalNotesOwnerId = Index(
+    'idx_local_notes_ownerId',
+    'CREATE INDEX idx_local_notes_ownerId ON local_notes (owner_id)',
+  );
   late final Index idxPostsUserId = Index(
-      'idx_posts_userId', 'CREATE INDEX idx_posts_userId ON posts (user_id)');
-  late final Index idxLocalNotesOwnerId = Index('idx_local_notes_ownerId',
-      'CREATE INDEX idx_local_notes_ownerId ON local_notes (owner_id)');
+    'idx_posts_userId',
+    'CREATE INDEX idx_posts_userId ON posts (user_id)',
+  );
   late final Index idxTodosUserId = Index(
-      'idx_todos_userId', 'CREATE INDEX idx_todos_userId ON todos (user_id)');
-  late final GraphqlPostDao graphqlPostDao =
-      GraphqlPostDao(this as SynquillDatabase);
-  late final PostDao postDao = PostDao(this as SynquillDatabase);
+    'idx_todos_userId',
+    'CREATE INDEX idx_todos_userId ON todos (user_id)',
+  );
+  late final FavoritePlaceDao favoritePlaceDao = FavoritePlaceDao(
+    this as SynquillDatabase,
+  );
+  late final GraphqlPostDao graphqlPostDao = GraphqlPostDao(
+    this as SynquillDatabase,
+  );
   late final LocalNoteDao localNoteDao = LocalNoteDao(this as SynquillDatabase);
-  late final PlainModelDao plainModelDao =
-      PlainModelDao(this as SynquillDatabase);
-  late final UserDao userDao = UserDao(this as SynquillDatabase);
+  late final PlainModelDao plainModelDao = PlainModelDao(
+    this as SynquillDatabase,
+  );
+  late final PostDao postDao = PostDao(this as SynquillDatabase);
   late final TodoDao todoDao = TodoDao(this as SynquillDatabase);
-  late final FavoritePlaceDao favoritePlaceDao =
-      FavoritePlaceDao(this as SynquillDatabase);
+  late final UserDao userDao = UserDao(this as SynquillDatabase);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
   @override
   List<DatabaseSchemaEntity> get allSchemaEntities => [
-        syncQueueItems,
-        graphqlPostTable,
-        postTable,
-        localNoteTable,
-        plainModelTable,
-        userTable,
-        todoTable,
-        favoritePlaceTable,
-        idxModelId,
-        idxModelType,
-        idxOperation,
-        idxStatus,
-        idxNextRetryAt,
-        idxCreatedAt,
-        idxTemporaryClientId,
-        idxIdNegotiationStatus,
-        idxPostsUserId,
-        idxLocalNotesOwnerId,
-        idxTodosUserId
-      ];
+    syncQueueItems,
+    favoritePlaceTable,
+    graphqlPostTable,
+    localNoteTable,
+    plainModelTable,
+    postTable,
+    todoTable,
+    userTable,
+    idxModelId,
+    idxModelType,
+    idxOperation,
+    idxStatus,
+    idxNextRetryAt,
+    idxCreatedAt,
+    idxTemporaryClientId,
+    idxIdNegotiationStatus,
+    idxLocalNotesOwnerId,
+    idxPostsUserId,
+    idxTodosUserId,
+  ];
 }
 
-typedef $$SyncQueueItemsTableCreateCompanionBuilder = SyncQueueItemsCompanion
-    Function({
-  Value<int> id,
-  required String modelType,
-  required String modelId,
-  Value<String?> temporaryClientId,
-  Value<String> idNegotiationStatus,
-  required String payload,
-  required String operation,
-  Value<int> attemptCount,
-  Value<String?> lastError,
-  Value<DateTime?> nextRetryAt,
-  Value<DateTime> createdAt,
-  Value<String?> idempotencyKey,
-  Value<String> status,
-  Value<String?> headers,
-  Value<String?> extra,
-});
-typedef $$SyncQueueItemsTableUpdateCompanionBuilder = SyncQueueItemsCompanion
-    Function({
-  Value<int> id,
-  Value<String> modelType,
-  Value<String> modelId,
-  Value<String?> temporaryClientId,
-  Value<String> idNegotiationStatus,
-  Value<String> payload,
-  Value<String> operation,
-  Value<int> attemptCount,
-  Value<String?> lastError,
-  Value<DateTime?> nextRetryAt,
-  Value<DateTime> createdAt,
-  Value<String?> idempotencyKey,
-  Value<String> status,
-  Value<String?> headers,
-  Value<String?> extra,
-});
+typedef $$SyncQueueItemsTableCreateCompanionBuilder =
+    SyncQueueItemsCompanion Function({
+      Value<int> id,
+      required String modelType,
+      required String modelId,
+      Value<String?> temporaryClientId,
+      Value<String> idNegotiationStatus,
+      required String payload,
+      required String operation,
+      Value<int> attemptCount,
+      Value<String?> lastError,
+      Value<DateTime?> nextRetryAt,
+      Value<DateTime> createdAt,
+      Value<String?> idempotencyKey,
+      Value<String> status,
+      Value<String?> headers,
+      Value<String?> extra,
+    });
+typedef $$SyncQueueItemsTableUpdateCompanionBuilder =
+    SyncQueueItemsCompanion Function({
+      Value<int> id,
+      Value<String> modelType,
+      Value<String> modelId,
+      Value<String?> temporaryClientId,
+      Value<String> idNegotiationStatus,
+      Value<String> payload,
+      Value<String> operation,
+      Value<int> attemptCount,
+      Value<String?> lastError,
+      Value<DateTime?> nextRetryAt,
+      Value<DateTime> createdAt,
+      Value<String?> idempotencyKey,
+      Value<String> status,
+      Value<String?> headers,
+      Value<String?> extra,
+    });
 
 class $$SyncQueueItemsTableFilterComposer
     extends Composer<_$SynquillDatabase, $SyncQueueItemsTable> {
@@ -2863,52 +3615,79 @@ class $$SyncQueueItemsTableFilterComposer
     super.$removeJoinBuilderFromRootComposer,
   });
   ColumnFilters<int> get id => $composableBuilder(
-      column: $table.id, builder: (column) => ColumnFilters(column));
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<String> get modelType => $composableBuilder(
-      column: $table.modelType, builder: (column) => ColumnFilters(column));
+    column: $table.modelType,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<String> get modelId => $composableBuilder(
-      column: $table.modelId, builder: (column) => ColumnFilters(column));
+    column: $table.modelId,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<String> get temporaryClientId => $composableBuilder(
-      column: $table.temporaryClientId,
-      builder: (column) => ColumnFilters(column));
+    column: $table.temporaryClientId,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<String> get idNegotiationStatus => $composableBuilder(
-      column: $table.idNegotiationStatus,
-      builder: (column) => ColumnFilters(column));
+    column: $table.idNegotiationStatus,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<String> get payload => $composableBuilder(
-      column: $table.payload, builder: (column) => ColumnFilters(column));
+    column: $table.payload,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<String> get operation => $composableBuilder(
-      column: $table.operation, builder: (column) => ColumnFilters(column));
+    column: $table.operation,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<int> get attemptCount => $composableBuilder(
-      column: $table.attemptCount, builder: (column) => ColumnFilters(column));
+    column: $table.attemptCount,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<String> get lastError => $composableBuilder(
-      column: $table.lastError, builder: (column) => ColumnFilters(column));
+    column: $table.lastError,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<DateTime> get nextRetryAt => $composableBuilder(
-      column: $table.nextRetryAt, builder: (column) => ColumnFilters(column));
+    column: $table.nextRetryAt,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
-      column: $table.createdAt, builder: (column) => ColumnFilters(column));
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<String> get idempotencyKey => $composableBuilder(
-      column: $table.idempotencyKey,
-      builder: (column) => ColumnFilters(column));
+    column: $table.idempotencyKey,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<String> get status => $composableBuilder(
-      column: $table.status, builder: (column) => ColumnFilters(column));
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<String> get headers => $composableBuilder(
-      column: $table.headers, builder: (column) => ColumnFilters(column));
+    column: $table.headers,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<String> get extra => $composableBuilder(
-      column: $table.extra, builder: (column) => ColumnFilters(column));
+    column: $table.extra,
+    builder: (column) => ColumnFilters(column),
+  );
 }
 
 class $$SyncQueueItemsTableOrderingComposer
@@ -2921,53 +3700,79 @@ class $$SyncQueueItemsTableOrderingComposer
     super.$removeJoinBuilderFromRootComposer,
   });
   ColumnOrderings<int> get id => $composableBuilder(
-      column: $table.id, builder: (column) => ColumnOrderings(column));
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<String> get modelType => $composableBuilder(
-      column: $table.modelType, builder: (column) => ColumnOrderings(column));
+    column: $table.modelType,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<String> get modelId => $composableBuilder(
-      column: $table.modelId, builder: (column) => ColumnOrderings(column));
+    column: $table.modelId,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<String> get temporaryClientId => $composableBuilder(
-      column: $table.temporaryClientId,
-      builder: (column) => ColumnOrderings(column));
+    column: $table.temporaryClientId,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<String> get idNegotiationStatus => $composableBuilder(
-      column: $table.idNegotiationStatus,
-      builder: (column) => ColumnOrderings(column));
+    column: $table.idNegotiationStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<String> get payload => $composableBuilder(
-      column: $table.payload, builder: (column) => ColumnOrderings(column));
+    column: $table.payload,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<String> get operation => $composableBuilder(
-      column: $table.operation, builder: (column) => ColumnOrderings(column));
+    column: $table.operation,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<int> get attemptCount => $composableBuilder(
-      column: $table.attemptCount,
-      builder: (column) => ColumnOrderings(column));
+    column: $table.attemptCount,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<String> get lastError => $composableBuilder(
-      column: $table.lastError, builder: (column) => ColumnOrderings(column));
+    column: $table.lastError,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<DateTime> get nextRetryAt => $composableBuilder(
-      column: $table.nextRetryAt, builder: (column) => ColumnOrderings(column));
+    column: $table.nextRetryAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
-      column: $table.createdAt, builder: (column) => ColumnOrderings(column));
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
-      column: $table.idempotencyKey,
-      builder: (column) => ColumnOrderings(column));
+    column: $table.idempotencyKey,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<String> get status => $composableBuilder(
-      column: $table.status, builder: (column) => ColumnOrderings(column));
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<String> get headers => $composableBuilder(
-      column: $table.headers, builder: (column) => ColumnOrderings(column));
+    column: $table.headers,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<String> get extra => $composableBuilder(
-      column: $table.extra, builder: (column) => ColumnOrderings(column));
+    column: $table.extra,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$SyncQueueItemsTableAnnotationComposer
@@ -2989,10 +3794,14 @@ class $$SyncQueueItemsTableAnnotationComposer
       $composableBuilder(column: $table.modelId, builder: (column) => column);
 
   GeneratedColumn<String> get temporaryClientId => $composableBuilder(
-      column: $table.temporaryClientId, builder: (column) => column);
+    column: $table.temporaryClientId,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get idNegotiationStatus => $composableBuilder(
-      column: $table.idNegotiationStatus, builder: (column) => column);
+    column: $table.idNegotiationStatus,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get payload =>
       $composableBuilder(column: $table.payload, builder: (column) => column);
@@ -3001,19 +3810,25 @@ class $$SyncQueueItemsTableAnnotationComposer
       $composableBuilder(column: $table.operation, builder: (column) => column);
 
   GeneratedColumn<int> get attemptCount => $composableBuilder(
-      column: $table.attemptCount, builder: (column) => column);
+    column: $table.attemptCount,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get lastError =>
       $composableBuilder(column: $table.lastError, builder: (column) => column);
 
   GeneratedColumn<DateTime> get nextRetryAt => $composableBuilder(
-      column: $table.nextRetryAt, builder: (column) => column);
+    column: $table.nextRetryAt,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
 
   GeneratedColumn<String> get idempotencyKey => $composableBuilder(
-      column: $table.idempotencyKey, builder: (column) => column);
+    column: $table.idempotencyKey,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get status =>
       $composableBuilder(column: $table.status, builder: (column) => column);
@@ -3025,24 +3840,33 @@ class $$SyncQueueItemsTableAnnotationComposer
       $composableBuilder(column: $table.extra, builder: (column) => column);
 }
 
-class $$SyncQueueItemsTableTableManager extends RootTableManager<
-    _$SynquillDatabase,
-    $SyncQueueItemsTable,
-    SyncQueueItem,
-    $$SyncQueueItemsTableFilterComposer,
-    $$SyncQueueItemsTableOrderingComposer,
-    $$SyncQueueItemsTableAnnotationComposer,
-    $$SyncQueueItemsTableCreateCompanionBuilder,
-    $$SyncQueueItemsTableUpdateCompanionBuilder,
-    (
-      SyncQueueItem,
-      BaseReferences<_$SynquillDatabase, $SyncQueueItemsTable, SyncQueueItem>
-    ),
-    SyncQueueItem,
-    PrefetchHooks Function()> {
+class $$SyncQueueItemsTableTableManager
+    extends
+        RootTableManager<
+          _$SynquillDatabase,
+          $SyncQueueItemsTable,
+          SyncQueueItem,
+          $$SyncQueueItemsTableFilterComposer,
+          $$SyncQueueItemsTableOrderingComposer,
+          $$SyncQueueItemsTableAnnotationComposer,
+          $$SyncQueueItemsTableCreateCompanionBuilder,
+          $$SyncQueueItemsTableUpdateCompanionBuilder,
+          (
+            SyncQueueItem,
+            BaseReferences<
+              _$SynquillDatabase,
+              $SyncQueueItemsTable,
+              SyncQueueItem
+            >,
+          ),
+          SyncQueueItem,
+          PrefetchHooks Function()
+        > {
   $$SyncQueueItemsTableTableManager(
-      _$SynquillDatabase db, $SyncQueueItemsTable table)
-      : super(TableManagerState(
+    _$SynquillDatabase db,
+    $SyncQueueItemsTable table,
+  ) : super(
+        TableManagerState(
           db: db,
           table: table,
           createFilteringComposer: () =>
@@ -3051,120 +3875,398 @@ class $$SyncQueueItemsTableTableManager extends RootTableManager<
               $$SyncQueueItemsTableOrderingComposer($db: db, $table: table),
           createComputedFieldComposer: () =>
               $$SyncQueueItemsTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback: ({
-            Value<int> id = const Value.absent(),
-            Value<String> modelType = const Value.absent(),
-            Value<String> modelId = const Value.absent(),
-            Value<String?> temporaryClientId = const Value.absent(),
-            Value<String> idNegotiationStatus = const Value.absent(),
-            Value<String> payload = const Value.absent(),
-            Value<String> operation = const Value.absent(),
-            Value<int> attemptCount = const Value.absent(),
-            Value<String?> lastError = const Value.absent(),
-            Value<DateTime?> nextRetryAt = const Value.absent(),
-            Value<DateTime> createdAt = const Value.absent(),
-            Value<String?> idempotencyKey = const Value.absent(),
-            Value<String> status = const Value.absent(),
-            Value<String?> headers = const Value.absent(),
-            Value<String?> extra = const Value.absent(),
-          }) =>
-              SyncQueueItemsCompanion(
-            id: id,
-            modelType: modelType,
-            modelId: modelId,
-            temporaryClientId: temporaryClientId,
-            idNegotiationStatus: idNegotiationStatus,
-            payload: payload,
-            operation: operation,
-            attemptCount: attemptCount,
-            lastError: lastError,
-            nextRetryAt: nextRetryAt,
-            createdAt: createdAt,
-            idempotencyKey: idempotencyKey,
-            status: status,
-            headers: headers,
-            extra: extra,
-          ),
-          createCompanionCallback: ({
-            Value<int> id = const Value.absent(),
-            required String modelType,
-            required String modelId,
-            Value<String?> temporaryClientId = const Value.absent(),
-            Value<String> idNegotiationStatus = const Value.absent(),
-            required String payload,
-            required String operation,
-            Value<int> attemptCount = const Value.absent(),
-            Value<String?> lastError = const Value.absent(),
-            Value<DateTime?> nextRetryAt = const Value.absent(),
-            Value<DateTime> createdAt = const Value.absent(),
-            Value<String?> idempotencyKey = const Value.absent(),
-            Value<String> status = const Value.absent(),
-            Value<String?> headers = const Value.absent(),
-            Value<String?> extra = const Value.absent(),
-          }) =>
-              SyncQueueItemsCompanion.insert(
-            id: id,
-            modelType: modelType,
-            modelId: modelId,
-            temporaryClientId: temporaryClientId,
-            idNegotiationStatus: idNegotiationStatus,
-            payload: payload,
-            operation: operation,
-            attemptCount: attemptCount,
-            lastError: lastError,
-            nextRetryAt: nextRetryAt,
-            createdAt: createdAt,
-            idempotencyKey: idempotencyKey,
-            status: status,
-            headers: headers,
-            extra: extra,
-          ),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> modelType = const Value.absent(),
+                Value<String> modelId = const Value.absent(),
+                Value<String?> temporaryClientId = const Value.absent(),
+                Value<String> idNegotiationStatus = const Value.absent(),
+                Value<String> payload = const Value.absent(),
+                Value<String> operation = const Value.absent(),
+                Value<int> attemptCount = const Value.absent(),
+                Value<String?> lastError = const Value.absent(),
+                Value<DateTime?> nextRetryAt = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<String?> idempotencyKey = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<String?> headers = const Value.absent(),
+                Value<String?> extra = const Value.absent(),
+              }) => SyncQueueItemsCompanion(
+                id: id,
+                modelType: modelType,
+                modelId: modelId,
+                temporaryClientId: temporaryClientId,
+                idNegotiationStatus: idNegotiationStatus,
+                payload: payload,
+                operation: operation,
+                attemptCount: attemptCount,
+                lastError: lastError,
+                nextRetryAt: nextRetryAt,
+                createdAt: createdAt,
+                idempotencyKey: idempotencyKey,
+                status: status,
+                headers: headers,
+                extra: extra,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String modelType,
+                required String modelId,
+                Value<String?> temporaryClientId = const Value.absent(),
+                Value<String> idNegotiationStatus = const Value.absent(),
+                required String payload,
+                required String operation,
+                Value<int> attemptCount = const Value.absent(),
+                Value<String?> lastError = const Value.absent(),
+                Value<DateTime?> nextRetryAt = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<String?> idempotencyKey = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<String?> headers = const Value.absent(),
+                Value<String?> extra = const Value.absent(),
+              }) => SyncQueueItemsCompanion.insert(
+                id: id,
+                modelType: modelType,
+                modelId: modelId,
+                temporaryClientId: temporaryClientId,
+                idNegotiationStatus: idNegotiationStatus,
+                payload: payload,
+                operation: operation,
+                attemptCount: attemptCount,
+                lastError: lastError,
+                nextRetryAt: nextRetryAt,
+                createdAt: createdAt,
+                idempotencyKey: idempotencyKey,
+                status: status,
+                headers: headers,
+                extra: extra,
+              ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$SyncQueueItemsTable, SyncQueueItem>(table),
+                  BaseReferences<
+                    _$SynquillDatabase,
+                    $SyncQueueItemsTable,
+                    SyncQueueItem
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
-        ));
+        ),
+      );
 }
 
-typedef $$SyncQueueItemsTableProcessedTableManager = ProcessedTableManager<
-    _$SynquillDatabase,
-    $SyncQueueItemsTable,
-    SyncQueueItem,
-    $$SyncQueueItemsTableFilterComposer,
-    $$SyncQueueItemsTableOrderingComposer,
-    $$SyncQueueItemsTableAnnotationComposer,
-    $$SyncQueueItemsTableCreateCompanionBuilder,
-    $$SyncQueueItemsTableUpdateCompanionBuilder,
-    (
+typedef $$SyncQueueItemsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$SynquillDatabase,
+      $SyncQueueItemsTable,
       SyncQueueItem,
-      BaseReferences<_$SynquillDatabase, $SyncQueueItemsTable, SyncQueueItem>
-    ),
-    SyncQueueItem,
-    PrefetchHooks Function()>;
-typedef $$GraphqlPostTableTableCreateCompanionBuilder
-    = GraphqlPostTableCompanion Function({
-  required String id,
-  required String title,
-  required String body,
-  required int userId,
-  Value<DateTime?> lastSyncedAt,
-  Value<DateTime?> createdAt,
-  Value<DateTime?> updatedAt,
-  Value<SyncStatus?> syncStatus,
-  Value<int> rowid,
-});
-typedef $$GraphqlPostTableTableUpdateCompanionBuilder
-    = GraphqlPostTableCompanion Function({
-  Value<String> id,
-  Value<String> title,
-  Value<String> body,
-  Value<int> userId,
-  Value<DateTime?> lastSyncedAt,
-  Value<DateTime?> createdAt,
-  Value<DateTime?> updatedAt,
-  Value<SyncStatus?> syncStatus,
-  Value<int> rowid,
-});
+      $$SyncQueueItemsTableFilterComposer,
+      $$SyncQueueItemsTableOrderingComposer,
+      $$SyncQueueItemsTableAnnotationComposer,
+      $$SyncQueueItemsTableCreateCompanionBuilder,
+      $$SyncQueueItemsTableUpdateCompanionBuilder,
+      (
+        SyncQueueItem,
+        BaseReferences<_$SynquillDatabase, $SyncQueueItemsTable, SyncQueueItem>,
+      ),
+      SyncQueueItem,
+      PrefetchHooks Function()
+    >;
+typedef $$FavoritePlaceTableTableCreateCompanionBuilder =
+    FavoritePlaceTableCompanion Function({
+      required String id,
+      required String title,
+      required String address,
+      Value<DateTime?> lastSyncedAt,
+      Value<DateTime?> createdAt,
+      Value<DateTime?> updatedAt,
+      Value<SyncStatus?> syncStatus,
+      Value<int> rowid,
+    });
+typedef $$FavoritePlaceTableTableUpdateCompanionBuilder =
+    FavoritePlaceTableCompanion Function({
+      Value<String> id,
+      Value<String> title,
+      Value<String> address,
+      Value<DateTime?> lastSyncedAt,
+      Value<DateTime?> createdAt,
+      Value<DateTime?> updatedAt,
+      Value<SyncStatus?> syncStatus,
+      Value<int> rowid,
+    });
+
+class $$FavoritePlaceTableTableFilterComposer
+    extends Composer<_$SynquillDatabase, $FavoritePlaceTableTable> {
+  $$FavoritePlaceTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get address => $composableBuilder(
+    column: $table.address,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get lastSyncedAt => $composableBuilder(
+    column: $table.lastSyncedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<SyncStatus?, SyncStatus, String>
+  get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+}
+
+class $$FavoritePlaceTableTableOrderingComposer
+    extends Composer<_$SynquillDatabase, $FavoritePlaceTableTable> {
+  $$FavoritePlaceTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get address => $composableBuilder(
+    column: $table.address,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get lastSyncedAt => $composableBuilder(
+    column: $table.lastSyncedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$FavoritePlaceTableTableAnnotationComposer
+    extends Composer<_$SynquillDatabase, $FavoritePlaceTableTable> {
+  $$FavoritePlaceTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get address =>
+      $composableBuilder(column: $table.address, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get lastSyncedAt => $composableBuilder(
+    column: $table.lastSyncedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<SyncStatus?, String> get syncStatus =>
+      $composableBuilder(
+        column: $table.syncStatus,
+        builder: (column) => column,
+      );
+}
+
+class $$FavoritePlaceTableTableTableManager
+    extends
+        RootTableManager<
+          _$SynquillDatabase,
+          $FavoritePlaceTableTable,
+          FavoritePlace,
+          $$FavoritePlaceTableTableFilterComposer,
+          $$FavoritePlaceTableTableOrderingComposer,
+          $$FavoritePlaceTableTableAnnotationComposer,
+          $$FavoritePlaceTableTableCreateCompanionBuilder,
+          $$FavoritePlaceTableTableUpdateCompanionBuilder,
+          (
+            FavoritePlace,
+            BaseReferences<
+              _$SynquillDatabase,
+              $FavoritePlaceTableTable,
+              FavoritePlace
+            >,
+          ),
+          FavoritePlace,
+          PrefetchHooks Function()
+        > {
+  $$FavoritePlaceTableTableTableManager(
+    _$SynquillDatabase db,
+    $FavoritePlaceTableTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$FavoritePlaceTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$FavoritePlaceTableTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$FavoritePlaceTableTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String> address = const Value.absent(),
+                Value<DateTime?> lastSyncedAt = const Value.absent(),
+                Value<DateTime?> createdAt = const Value.absent(),
+                Value<DateTime?> updatedAt = const Value.absent(),
+                Value<SyncStatus?> syncStatus = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => FavoritePlaceTableCompanion(
+                id: id,
+                title: title,
+                address: address,
+                lastSyncedAt: lastSyncedAt,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                syncStatus: syncStatus,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String title,
+                required String address,
+                Value<DateTime?> lastSyncedAt = const Value.absent(),
+                Value<DateTime?> createdAt = const Value.absent(),
+                Value<DateTime?> updatedAt = const Value.absent(),
+                Value<SyncStatus?> syncStatus = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => FavoritePlaceTableCompanion.insert(
+                id: id,
+                title: title,
+                address: address,
+                lastSyncedAt: lastSyncedAt,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                syncStatus: syncStatus,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$FavoritePlaceTableTable, FavoritePlace>(table),
+                  BaseReferences<
+                    _$SynquillDatabase,
+                    $FavoritePlaceTableTable,
+                    FavoritePlace
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$FavoritePlaceTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$SynquillDatabase,
+      $FavoritePlaceTableTable,
+      FavoritePlace,
+      $$FavoritePlaceTableTableFilterComposer,
+      $$FavoritePlaceTableTableOrderingComposer,
+      $$FavoritePlaceTableTableAnnotationComposer,
+      $$FavoritePlaceTableTableCreateCompanionBuilder,
+      $$FavoritePlaceTableTableUpdateCompanionBuilder,
+      (
+        FavoritePlace,
+        BaseReferences<
+          _$SynquillDatabase,
+          $FavoritePlaceTableTable,
+          FavoritePlace
+        >,
+      ),
+      FavoritePlace,
+      PrefetchHooks Function()
+    >;
+typedef $$GraphqlPostTableTableCreateCompanionBuilder =
+    GraphqlPostTableCompanion Function({
+      required String id,
+      required String title,
+      required String body,
+      required int userId,
+      Value<DateTime?> lastSyncedAt,
+      Value<DateTime?> createdAt,
+      Value<DateTime?> updatedAt,
+      Value<SyncStatus?> syncStatus,
+      Value<int> rowid,
+    });
+typedef $$GraphqlPostTableTableUpdateCompanionBuilder =
+    GraphqlPostTableCompanion Function({
+      Value<String> id,
+      Value<String> title,
+      Value<String> body,
+      Value<int> userId,
+      Value<DateTime?> lastSyncedAt,
+      Value<DateTime?> createdAt,
+      Value<DateTime?> updatedAt,
+      Value<SyncStatus?> syncStatus,
+      Value<int> rowid,
+    });
 
 class $$GraphqlPostTableTableFilterComposer
     extends Composer<_$SynquillDatabase, $GraphqlPostTableTable> {
@@ -3176,30 +4278,45 @@ class $$GraphqlPostTableTableFilterComposer
     super.$removeJoinBuilderFromRootComposer,
   });
   ColumnFilters<String> get id => $composableBuilder(
-      column: $table.id, builder: (column) => ColumnFilters(column));
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<String> get title => $composableBuilder(
-      column: $table.title, builder: (column) => ColumnFilters(column));
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<String> get body => $composableBuilder(
-      column: $table.body, builder: (column) => ColumnFilters(column));
+    column: $table.body,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<int> get userId => $composableBuilder(
-      column: $table.userId, builder: (column) => ColumnFilters(column));
+    column: $table.userId,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<DateTime> get lastSyncedAt => $composableBuilder(
-      column: $table.lastSyncedAt, builder: (column) => ColumnFilters(column));
+    column: $table.lastSyncedAt,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
-      column: $table.createdAt, builder: (column) => ColumnFilters(column));
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<DateTime> get updatedAt => $composableBuilder(
-      column: $table.updatedAt, builder: (column) => ColumnFilters(column));
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnWithTypeConverterFilters<SyncStatus?, SyncStatus, String>
-      get syncStatus => $composableBuilder(
-          column: $table.syncStatus,
-          builder: (column) => ColumnWithTypeConverterFilters(column));
+  get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
 }
 
 class $$GraphqlPostTableTableOrderingComposer
@@ -3212,29 +4329,44 @@ class $$GraphqlPostTableTableOrderingComposer
     super.$removeJoinBuilderFromRootComposer,
   });
   ColumnOrderings<String> get id => $composableBuilder(
-      column: $table.id, builder: (column) => ColumnOrderings(column));
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<String> get title => $composableBuilder(
-      column: $table.title, builder: (column) => ColumnOrderings(column));
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<String> get body => $composableBuilder(
-      column: $table.body, builder: (column) => ColumnOrderings(column));
+    column: $table.body,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<int> get userId => $composableBuilder(
-      column: $table.userId, builder: (column) => ColumnOrderings(column));
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<DateTime> get lastSyncedAt => $composableBuilder(
-      column: $table.lastSyncedAt,
-      builder: (column) => ColumnOrderings(column));
+    column: $table.lastSyncedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
-      column: $table.createdAt, builder: (column) => ColumnOrderings(column));
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
-      column: $table.updatedAt, builder: (column) => ColumnOrderings(column));
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<String> get syncStatus => $composableBuilder(
-      column: $table.syncStatus, builder: (column) => ColumnOrderings(column));
+    column: $table.syncStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$GraphqlPostTableTableAnnotationComposer
@@ -3259,7 +4391,9 @@ class $$GraphqlPostTableTableAnnotationComposer
       $composableBuilder(column: $table.userId, builder: (column) => column);
 
   GeneratedColumn<DateTime> get lastSyncedAt => $composableBuilder(
-      column: $table.lastSyncedAt, builder: (column) => column);
+    column: $table.lastSyncedAt,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -3269,27 +4403,38 @@ class $$GraphqlPostTableTableAnnotationComposer
 
   GeneratedColumnWithTypeConverter<SyncStatus?, String> get syncStatus =>
       $composableBuilder(
-          column: $table.syncStatus, builder: (column) => column);
+        column: $table.syncStatus,
+        builder: (column) => column,
+      );
 }
 
-class $$GraphqlPostTableTableTableManager extends RootTableManager<
-    _$SynquillDatabase,
-    $GraphqlPostTableTable,
-    GraphqlPost,
-    $$GraphqlPostTableTableFilterComposer,
-    $$GraphqlPostTableTableOrderingComposer,
-    $$GraphqlPostTableTableAnnotationComposer,
-    $$GraphqlPostTableTableCreateCompanionBuilder,
-    $$GraphqlPostTableTableUpdateCompanionBuilder,
-    (
-      GraphqlPost,
-      BaseReferences<_$SynquillDatabase, $GraphqlPostTableTable, GraphqlPost>
-    ),
-    GraphqlPost,
-    PrefetchHooks Function()> {
+class $$GraphqlPostTableTableTableManager
+    extends
+        RootTableManager<
+          _$SynquillDatabase,
+          $GraphqlPostTableTable,
+          GraphqlPost,
+          $$GraphqlPostTableTableFilterComposer,
+          $$GraphqlPostTableTableOrderingComposer,
+          $$GraphqlPostTableTableAnnotationComposer,
+          $$GraphqlPostTableTableCreateCompanionBuilder,
+          $$GraphqlPostTableTableUpdateCompanionBuilder,
+          (
+            GraphqlPost,
+            BaseReferences<
+              _$SynquillDatabase,
+              $GraphqlPostTableTable,
+              GraphqlPost
+            >,
+          ),
+          GraphqlPost,
+          PrefetchHooks Function()
+        > {
   $$GraphqlPostTableTableTableManager(
-      _$SynquillDatabase db, $GraphqlPostTableTable table)
-      : super(TableManagerState(
+    _$SynquillDatabase db,
+    $GraphqlPostTableTable table,
+  ) : super(
+        TableManagerState(
           db: db,
           table: table,
           createFilteringComposer: () =>
@@ -3298,310 +4443,108 @@ class $$GraphqlPostTableTableTableManager extends RootTableManager<
               $$GraphqlPostTableTableOrderingComposer($db: db, $table: table),
           createComputedFieldComposer: () =>
               $$GraphqlPostTableTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback: ({
-            Value<String> id = const Value.absent(),
-            Value<String> title = const Value.absent(),
-            Value<String> body = const Value.absent(),
-            Value<int> userId = const Value.absent(),
-            Value<DateTime?> lastSyncedAt = const Value.absent(),
-            Value<DateTime?> createdAt = const Value.absent(),
-            Value<DateTime?> updatedAt = const Value.absent(),
-            Value<SyncStatus?> syncStatus = const Value.absent(),
-            Value<int> rowid = const Value.absent(),
-          }) =>
-              GraphqlPostTableCompanion(
-            id: id,
-            title: title,
-            body: body,
-            userId: userId,
-            lastSyncedAt: lastSyncedAt,
-            createdAt: createdAt,
-            updatedAt: updatedAt,
-            syncStatus: syncStatus,
-            rowid: rowid,
-          ),
-          createCompanionCallback: ({
-            required String id,
-            required String title,
-            required String body,
-            required int userId,
-            Value<DateTime?> lastSyncedAt = const Value.absent(),
-            Value<DateTime?> createdAt = const Value.absent(),
-            Value<DateTime?> updatedAt = const Value.absent(),
-            Value<SyncStatus?> syncStatus = const Value.absent(),
-            Value<int> rowid = const Value.absent(),
-          }) =>
-              GraphqlPostTableCompanion.insert(
-            id: id,
-            title: title,
-            body: body,
-            userId: userId,
-            lastSyncedAt: lastSyncedAt,
-            createdAt: createdAt,
-            updatedAt: updatedAt,
-            syncStatus: syncStatus,
-            rowid: rowid,
-          ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String> body = const Value.absent(),
+                Value<int> userId = const Value.absent(),
+                Value<DateTime?> lastSyncedAt = const Value.absent(),
+                Value<DateTime?> createdAt = const Value.absent(),
+                Value<DateTime?> updatedAt = const Value.absent(),
+                Value<SyncStatus?> syncStatus = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => GraphqlPostTableCompanion(
+                id: id,
+                title: title,
+                body: body,
+                userId: userId,
+                lastSyncedAt: lastSyncedAt,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                syncStatus: syncStatus,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String title,
+                required String body,
+                required int userId,
+                Value<DateTime?> lastSyncedAt = const Value.absent(),
+                Value<DateTime?> createdAt = const Value.absent(),
+                Value<DateTime?> updatedAt = const Value.absent(),
+                Value<SyncStatus?> syncStatus = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => GraphqlPostTableCompanion.insert(
+                id: id,
+                title: title,
+                body: body,
+                userId: userId,
+                lastSyncedAt: lastSyncedAt,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                syncStatus: syncStatus,
+                rowid: rowid,
+              ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$GraphqlPostTableTable, GraphqlPost>(table),
+                  BaseReferences<
+                    _$SynquillDatabase,
+                    $GraphqlPostTableTable,
+                    GraphqlPost
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
-        ));
+        ),
+      );
 }
 
-typedef $$GraphqlPostTableTableProcessedTableManager = ProcessedTableManager<
-    _$SynquillDatabase,
-    $GraphqlPostTableTable,
-    GraphqlPost,
-    $$GraphqlPostTableTableFilterComposer,
-    $$GraphqlPostTableTableOrderingComposer,
-    $$GraphqlPostTableTableAnnotationComposer,
-    $$GraphqlPostTableTableCreateCompanionBuilder,
-    $$GraphqlPostTableTableUpdateCompanionBuilder,
-    (
+typedef $$GraphqlPostTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$SynquillDatabase,
+      $GraphqlPostTableTable,
       GraphqlPost,
-      BaseReferences<_$SynquillDatabase, $GraphqlPostTableTable, GraphqlPost>
-    ),
-    GraphqlPost,
-    PrefetchHooks Function()>;
-typedef $$PostTableTableCreateCompanionBuilder = PostTableCompanion Function({
-  required String id,
-  required String title,
-  required String body,
-  required String userId,
-  Value<DateTime?> lastSyncedAt,
-  Value<DateTime?> createdAt,
-  Value<DateTime?> updatedAt,
-  Value<SyncStatus?> syncStatus,
-  Value<int> rowid,
-});
-typedef $$PostTableTableUpdateCompanionBuilder = PostTableCompanion Function({
-  Value<String> id,
-  Value<String> title,
-  Value<String> body,
-  Value<String> userId,
-  Value<DateTime?> lastSyncedAt,
-  Value<DateTime?> createdAt,
-  Value<DateTime?> updatedAt,
-  Value<SyncStatus?> syncStatus,
-  Value<int> rowid,
-});
-
-class $$PostTableTableFilterComposer
-    extends Composer<_$SynquillDatabase, $PostTableTable> {
-  $$PostTableTableFilterComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnFilters<String> get id => $composableBuilder(
-      column: $table.id, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get title => $composableBuilder(
-      column: $table.title, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get body => $composableBuilder(
-      column: $table.body, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get userId => $composableBuilder(
-      column: $table.userId, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<DateTime> get lastSyncedAt => $composableBuilder(
-      column: $table.lastSyncedAt, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<DateTime> get createdAt => $composableBuilder(
-      column: $table.createdAt, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
-      column: $table.updatedAt, builder: (column) => ColumnFilters(column));
-
-  ColumnWithTypeConverterFilters<SyncStatus?, SyncStatus, String>
-      get syncStatus => $composableBuilder(
-          column: $table.syncStatus,
-          builder: (column) => ColumnWithTypeConverterFilters(column));
-}
-
-class $$PostTableTableOrderingComposer
-    extends Composer<_$SynquillDatabase, $PostTableTable> {
-  $$PostTableTableOrderingComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnOrderings<String> get id => $composableBuilder(
-      column: $table.id, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get title => $composableBuilder(
-      column: $table.title, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get body => $composableBuilder(
-      column: $table.body, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get userId => $composableBuilder(
-      column: $table.userId, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<DateTime> get lastSyncedAt => $composableBuilder(
-      column: $table.lastSyncedAt,
-      builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
-      column: $table.createdAt, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
-      column: $table.updatedAt, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get syncStatus => $composableBuilder(
-      column: $table.syncStatus, builder: (column) => ColumnOrderings(column));
-}
-
-class $$PostTableTableAnnotationComposer
-    extends Composer<_$SynquillDatabase, $PostTableTable> {
-  $$PostTableTableAnnotationComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  GeneratedColumn<String> get id =>
-      $composableBuilder(column: $table.id, builder: (column) => column);
-
-  GeneratedColumn<String> get title =>
-      $composableBuilder(column: $table.title, builder: (column) => column);
-
-  GeneratedColumn<String> get body =>
-      $composableBuilder(column: $table.body, builder: (column) => column);
-
-  GeneratedColumn<String> get userId =>
-      $composableBuilder(column: $table.userId, builder: (column) => column);
-
-  GeneratedColumn<DateTime> get lastSyncedAt => $composableBuilder(
-      column: $table.lastSyncedAt, builder: (column) => column);
-
-  GeneratedColumn<DateTime> get createdAt =>
-      $composableBuilder(column: $table.createdAt, builder: (column) => column);
-
-  GeneratedColumn<DateTime> get updatedAt =>
-      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
-
-  GeneratedColumnWithTypeConverter<SyncStatus?, String> get syncStatus =>
-      $composableBuilder(
-          column: $table.syncStatus, builder: (column) => column);
-}
-
-class $$PostTableTableTableManager extends RootTableManager<
-    _$SynquillDatabase,
-    $PostTableTable,
-    Post,
-    $$PostTableTableFilterComposer,
-    $$PostTableTableOrderingComposer,
-    $$PostTableTableAnnotationComposer,
-    $$PostTableTableCreateCompanionBuilder,
-    $$PostTableTableUpdateCompanionBuilder,
-    (Post, BaseReferences<_$SynquillDatabase, $PostTableTable, Post>),
-    Post,
-    PrefetchHooks Function()> {
-  $$PostTableTableTableManager(_$SynquillDatabase db, $PostTableTable table)
-      : super(TableManagerState(
-          db: db,
-          table: table,
-          createFilteringComposer: () =>
-              $$PostTableTableFilterComposer($db: db, $table: table),
-          createOrderingComposer: () =>
-              $$PostTableTableOrderingComposer($db: db, $table: table),
-          createComputedFieldComposer: () =>
-              $$PostTableTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback: ({
-            Value<String> id = const Value.absent(),
-            Value<String> title = const Value.absent(),
-            Value<String> body = const Value.absent(),
-            Value<String> userId = const Value.absent(),
-            Value<DateTime?> lastSyncedAt = const Value.absent(),
-            Value<DateTime?> createdAt = const Value.absent(),
-            Value<DateTime?> updatedAt = const Value.absent(),
-            Value<SyncStatus?> syncStatus = const Value.absent(),
-            Value<int> rowid = const Value.absent(),
-          }) =>
-              PostTableCompanion(
-            id: id,
-            title: title,
-            body: body,
-            userId: userId,
-            lastSyncedAt: lastSyncedAt,
-            createdAt: createdAt,
-            updatedAt: updatedAt,
-            syncStatus: syncStatus,
-            rowid: rowid,
-          ),
-          createCompanionCallback: ({
-            required String id,
-            required String title,
-            required String body,
-            required String userId,
-            Value<DateTime?> lastSyncedAt = const Value.absent(),
-            Value<DateTime?> createdAt = const Value.absent(),
-            Value<DateTime?> updatedAt = const Value.absent(),
-            Value<SyncStatus?> syncStatus = const Value.absent(),
-            Value<int> rowid = const Value.absent(),
-          }) =>
-              PostTableCompanion.insert(
-            id: id,
-            title: title,
-            body: body,
-            userId: userId,
-            lastSyncedAt: lastSyncedAt,
-            createdAt: createdAt,
-            updatedAt: updatedAt,
-            syncStatus: syncStatus,
-            rowid: rowid,
-          ),
-          withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
-              .toList(),
-          prefetchHooksCallback: null,
-        ));
-}
-
-typedef $$PostTableTableProcessedTableManager = ProcessedTableManager<
-    _$SynquillDatabase,
-    $PostTableTable,
-    Post,
-    $$PostTableTableFilterComposer,
-    $$PostTableTableOrderingComposer,
-    $$PostTableTableAnnotationComposer,
-    $$PostTableTableCreateCompanionBuilder,
-    $$PostTableTableUpdateCompanionBuilder,
-    (Post, BaseReferences<_$SynquillDatabase, $PostTableTable, Post>),
-    Post,
-    PrefetchHooks Function()>;
-typedef $$LocalNoteTableTableCreateCompanionBuilder = LocalNoteTableCompanion
-    Function({
-  required String id,
-  required String ownerId,
-  required String content,
-  Value<String?> category,
-  Value<DateTime?> lastSyncedAt,
-  Value<DateTime?> createdAt,
-  Value<DateTime?> updatedAt,
-  Value<SyncStatus?> syncStatus,
-  Value<int> rowid,
-});
-typedef $$LocalNoteTableTableUpdateCompanionBuilder = LocalNoteTableCompanion
-    Function({
-  Value<String> id,
-  Value<String> ownerId,
-  Value<String> content,
-  Value<String?> category,
-  Value<DateTime?> lastSyncedAt,
-  Value<DateTime?> createdAt,
-  Value<DateTime?> updatedAt,
-  Value<SyncStatus?> syncStatus,
-  Value<int> rowid,
-});
+      $$GraphqlPostTableTableFilterComposer,
+      $$GraphqlPostTableTableOrderingComposer,
+      $$GraphqlPostTableTableAnnotationComposer,
+      $$GraphqlPostTableTableCreateCompanionBuilder,
+      $$GraphqlPostTableTableUpdateCompanionBuilder,
+      (
+        GraphqlPost,
+        BaseReferences<_$SynquillDatabase, $GraphqlPostTableTable, GraphqlPost>,
+      ),
+      GraphqlPost,
+      PrefetchHooks Function()
+    >;
+typedef $$LocalNoteTableTableCreateCompanionBuilder =
+    LocalNoteTableCompanion Function({
+      required String id,
+      required String ownerId,
+      required String content,
+      Value<String?> category,
+      Value<DateTime?> lastSyncedAt,
+      Value<DateTime?> createdAt,
+      Value<DateTime?> updatedAt,
+      Value<SyncStatus?> syncStatus,
+      Value<int> rowid,
+    });
+typedef $$LocalNoteTableTableUpdateCompanionBuilder =
+    LocalNoteTableCompanion Function({
+      Value<String> id,
+      Value<String> ownerId,
+      Value<String> content,
+      Value<String?> category,
+      Value<DateTime?> lastSyncedAt,
+      Value<DateTime?> createdAt,
+      Value<DateTime?> updatedAt,
+      Value<SyncStatus?> syncStatus,
+      Value<int> rowid,
+    });
 
 class $$LocalNoteTableTableFilterComposer
     extends Composer<_$SynquillDatabase, $LocalNoteTableTable> {
@@ -3613,30 +4556,45 @@ class $$LocalNoteTableTableFilterComposer
     super.$removeJoinBuilderFromRootComposer,
   });
   ColumnFilters<String> get id => $composableBuilder(
-      column: $table.id, builder: (column) => ColumnFilters(column));
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<String> get ownerId => $composableBuilder(
-      column: $table.ownerId, builder: (column) => ColumnFilters(column));
+    column: $table.ownerId,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<String> get content => $composableBuilder(
-      column: $table.content, builder: (column) => ColumnFilters(column));
+    column: $table.content,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<String> get category => $composableBuilder(
-      column: $table.category, builder: (column) => ColumnFilters(column));
+    column: $table.category,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<DateTime> get lastSyncedAt => $composableBuilder(
-      column: $table.lastSyncedAt, builder: (column) => ColumnFilters(column));
+    column: $table.lastSyncedAt,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
-      column: $table.createdAt, builder: (column) => ColumnFilters(column));
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<DateTime> get updatedAt => $composableBuilder(
-      column: $table.updatedAt, builder: (column) => ColumnFilters(column));
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnWithTypeConverterFilters<SyncStatus?, SyncStatus, String>
-      get syncStatus => $composableBuilder(
-          column: $table.syncStatus,
-          builder: (column) => ColumnWithTypeConverterFilters(column));
+  get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
 }
 
 class $$LocalNoteTableTableOrderingComposer
@@ -3649,29 +4607,44 @@ class $$LocalNoteTableTableOrderingComposer
     super.$removeJoinBuilderFromRootComposer,
   });
   ColumnOrderings<String> get id => $composableBuilder(
-      column: $table.id, builder: (column) => ColumnOrderings(column));
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<String> get ownerId => $composableBuilder(
-      column: $table.ownerId, builder: (column) => ColumnOrderings(column));
+    column: $table.ownerId,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<String> get content => $composableBuilder(
-      column: $table.content, builder: (column) => ColumnOrderings(column));
+    column: $table.content,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<String> get category => $composableBuilder(
-      column: $table.category, builder: (column) => ColumnOrderings(column));
+    column: $table.category,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<DateTime> get lastSyncedAt => $composableBuilder(
-      column: $table.lastSyncedAt,
-      builder: (column) => ColumnOrderings(column));
+    column: $table.lastSyncedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
-      column: $table.createdAt, builder: (column) => ColumnOrderings(column));
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
-      column: $table.updatedAt, builder: (column) => ColumnOrderings(column));
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<String> get syncStatus => $composableBuilder(
-      column: $table.syncStatus, builder: (column) => ColumnOrderings(column));
+    column: $table.syncStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$LocalNoteTableTableAnnotationComposer
@@ -3696,7 +4669,9 @@ class $$LocalNoteTableTableAnnotationComposer
       $composableBuilder(column: $table.category, builder: (column) => column);
 
   GeneratedColumn<DateTime> get lastSyncedAt => $composableBuilder(
-      column: $table.lastSyncedAt, builder: (column) => column);
+    column: $table.lastSyncedAt,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -3706,27 +4681,34 @@ class $$LocalNoteTableTableAnnotationComposer
 
   GeneratedColumnWithTypeConverter<SyncStatus?, String> get syncStatus =>
       $composableBuilder(
-          column: $table.syncStatus, builder: (column) => column);
+        column: $table.syncStatus,
+        builder: (column) => column,
+      );
 }
 
-class $$LocalNoteTableTableTableManager extends RootTableManager<
-    _$SynquillDatabase,
-    $LocalNoteTableTable,
-    LocalNote,
-    $$LocalNoteTableTableFilterComposer,
-    $$LocalNoteTableTableOrderingComposer,
-    $$LocalNoteTableTableAnnotationComposer,
-    $$LocalNoteTableTableCreateCompanionBuilder,
-    $$LocalNoteTableTableUpdateCompanionBuilder,
-    (
-      LocalNote,
-      BaseReferences<_$SynquillDatabase, $LocalNoteTableTable, LocalNote>
-    ),
-    LocalNote,
-    PrefetchHooks Function()> {
+class $$LocalNoteTableTableTableManager
+    extends
+        RootTableManager<
+          _$SynquillDatabase,
+          $LocalNoteTableTable,
+          LocalNote,
+          $$LocalNoteTableTableFilterComposer,
+          $$LocalNoteTableTableOrderingComposer,
+          $$LocalNoteTableTableAnnotationComposer,
+          $$LocalNoteTableTableCreateCompanionBuilder,
+          $$LocalNoteTableTableUpdateCompanionBuilder,
+          (
+            LocalNote,
+            BaseReferences<_$SynquillDatabase, $LocalNoteTableTable, LocalNote>,
+          ),
+          LocalNote,
+          PrefetchHooks Function()
+        > {
   $$LocalNoteTableTableTableManager(
-      _$SynquillDatabase db, $LocalNoteTableTable table)
-      : super(TableManagerState(
+    _$SynquillDatabase db,
+    $LocalNoteTableTable table,
+  ) : super(
+        TableManagerState(
           db: db,
           table: table,
           createFilteringComposer: () =>
@@ -3735,94 +4717,106 @@ class $$LocalNoteTableTableTableManager extends RootTableManager<
               $$LocalNoteTableTableOrderingComposer($db: db, $table: table),
           createComputedFieldComposer: () =>
               $$LocalNoteTableTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback: ({
-            Value<String> id = const Value.absent(),
-            Value<String> ownerId = const Value.absent(),
-            Value<String> content = const Value.absent(),
-            Value<String?> category = const Value.absent(),
-            Value<DateTime?> lastSyncedAt = const Value.absent(),
-            Value<DateTime?> createdAt = const Value.absent(),
-            Value<DateTime?> updatedAt = const Value.absent(),
-            Value<SyncStatus?> syncStatus = const Value.absent(),
-            Value<int> rowid = const Value.absent(),
-          }) =>
-              LocalNoteTableCompanion(
-            id: id,
-            ownerId: ownerId,
-            content: content,
-            category: category,
-            lastSyncedAt: lastSyncedAt,
-            createdAt: createdAt,
-            updatedAt: updatedAt,
-            syncStatus: syncStatus,
-            rowid: rowid,
-          ),
-          createCompanionCallback: ({
-            required String id,
-            required String ownerId,
-            required String content,
-            Value<String?> category = const Value.absent(),
-            Value<DateTime?> lastSyncedAt = const Value.absent(),
-            Value<DateTime?> createdAt = const Value.absent(),
-            Value<DateTime?> updatedAt = const Value.absent(),
-            Value<SyncStatus?> syncStatus = const Value.absent(),
-            Value<int> rowid = const Value.absent(),
-          }) =>
-              LocalNoteTableCompanion.insert(
-            id: id,
-            ownerId: ownerId,
-            content: content,
-            category: category,
-            lastSyncedAt: lastSyncedAt,
-            createdAt: createdAt,
-            updatedAt: updatedAt,
-            syncStatus: syncStatus,
-            rowid: rowid,
-          ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> ownerId = const Value.absent(),
+                Value<String> content = const Value.absent(),
+                Value<String?> category = const Value.absent(),
+                Value<DateTime?> lastSyncedAt = const Value.absent(),
+                Value<DateTime?> createdAt = const Value.absent(),
+                Value<DateTime?> updatedAt = const Value.absent(),
+                Value<SyncStatus?> syncStatus = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => LocalNoteTableCompanion(
+                id: id,
+                ownerId: ownerId,
+                content: content,
+                category: category,
+                lastSyncedAt: lastSyncedAt,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                syncStatus: syncStatus,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String ownerId,
+                required String content,
+                Value<String?> category = const Value.absent(),
+                Value<DateTime?> lastSyncedAt = const Value.absent(),
+                Value<DateTime?> createdAt = const Value.absent(),
+                Value<DateTime?> updatedAt = const Value.absent(),
+                Value<SyncStatus?> syncStatus = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => LocalNoteTableCompanion.insert(
+                id: id,
+                ownerId: ownerId,
+                content: content,
+                category: category,
+                lastSyncedAt: lastSyncedAt,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                syncStatus: syncStatus,
+                rowid: rowid,
+              ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$LocalNoteTableTable, LocalNote>(table),
+                  BaseReferences<
+                    _$SynquillDatabase,
+                    $LocalNoteTableTable,
+                    LocalNote
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
-        ));
+        ),
+      );
 }
 
-typedef $$LocalNoteTableTableProcessedTableManager = ProcessedTableManager<
-    _$SynquillDatabase,
-    $LocalNoteTableTable,
-    LocalNote,
-    $$LocalNoteTableTableFilterComposer,
-    $$LocalNoteTableTableOrderingComposer,
-    $$LocalNoteTableTableAnnotationComposer,
-    $$LocalNoteTableTableCreateCompanionBuilder,
-    $$LocalNoteTableTableUpdateCompanionBuilder,
-    (
+typedef $$LocalNoteTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$SynquillDatabase,
+      $LocalNoteTableTable,
       LocalNote,
-      BaseReferences<_$SynquillDatabase, $LocalNoteTableTable, LocalNote>
-    ),
-    LocalNote,
-    PrefetchHooks Function()>;
-typedef $$PlainModelTableTableCreateCompanionBuilder = PlainModelTableCompanion
-    Function({
-  required String id,
-  required String name,
-  required int value,
-  Value<DateTime?> lastSyncedAt,
-  Value<DateTime?> createdAt,
-  Value<DateTime?> updatedAt,
-  Value<SyncStatus?> syncStatus,
-  Value<int> rowid,
-});
-typedef $$PlainModelTableTableUpdateCompanionBuilder = PlainModelTableCompanion
-    Function({
-  Value<String> id,
-  Value<String> name,
-  Value<int> value,
-  Value<DateTime?> lastSyncedAt,
-  Value<DateTime?> createdAt,
-  Value<DateTime?> updatedAt,
-  Value<SyncStatus?> syncStatus,
-  Value<int> rowid,
-});
+      $$LocalNoteTableTableFilterComposer,
+      $$LocalNoteTableTableOrderingComposer,
+      $$LocalNoteTableTableAnnotationComposer,
+      $$LocalNoteTableTableCreateCompanionBuilder,
+      $$LocalNoteTableTableUpdateCompanionBuilder,
+      (
+        LocalNote,
+        BaseReferences<_$SynquillDatabase, $LocalNoteTableTable, LocalNote>,
+      ),
+      LocalNote,
+      PrefetchHooks Function()
+    >;
+typedef $$PlainModelTableTableCreateCompanionBuilder =
+    PlainModelTableCompanion Function({
+      required String id,
+      required String name,
+      required int value,
+      Value<DateTime?> lastSyncedAt,
+      Value<DateTime?> createdAt,
+      Value<DateTime?> updatedAt,
+      Value<SyncStatus?> syncStatus,
+      Value<int> rowid,
+    });
+typedef $$PlainModelTableTableUpdateCompanionBuilder =
+    PlainModelTableCompanion Function({
+      Value<String> id,
+      Value<String> name,
+      Value<int> value,
+      Value<DateTime?> lastSyncedAt,
+      Value<DateTime?> createdAt,
+      Value<DateTime?> updatedAt,
+      Value<SyncStatus?> syncStatus,
+      Value<int> rowid,
+    });
 
 class $$PlainModelTableTableFilterComposer
     extends Composer<_$SynquillDatabase, $PlainModelTableTable> {
@@ -3834,27 +4828,40 @@ class $$PlainModelTableTableFilterComposer
     super.$removeJoinBuilderFromRootComposer,
   });
   ColumnFilters<String> get id => $composableBuilder(
-      column: $table.id, builder: (column) => ColumnFilters(column));
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<String> get name => $composableBuilder(
-      column: $table.name, builder: (column) => ColumnFilters(column));
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<int> get value => $composableBuilder(
-      column: $table.value, builder: (column) => ColumnFilters(column));
+    column: $table.value,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<DateTime> get lastSyncedAt => $composableBuilder(
-      column: $table.lastSyncedAt, builder: (column) => ColumnFilters(column));
+    column: $table.lastSyncedAt,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
-      column: $table.createdAt, builder: (column) => ColumnFilters(column));
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<DateTime> get updatedAt => $composableBuilder(
-      column: $table.updatedAt, builder: (column) => ColumnFilters(column));
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnWithTypeConverterFilters<SyncStatus?, SyncStatus, String>
-      get syncStatus => $composableBuilder(
-          column: $table.syncStatus,
-          builder: (column) => ColumnWithTypeConverterFilters(column));
+  get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
 }
 
 class $$PlainModelTableTableOrderingComposer
@@ -3867,26 +4874,39 @@ class $$PlainModelTableTableOrderingComposer
     super.$removeJoinBuilderFromRootComposer,
   });
   ColumnOrderings<String> get id => $composableBuilder(
-      column: $table.id, builder: (column) => ColumnOrderings(column));
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<String> get name => $composableBuilder(
-      column: $table.name, builder: (column) => ColumnOrderings(column));
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<int> get value => $composableBuilder(
-      column: $table.value, builder: (column) => ColumnOrderings(column));
+    column: $table.value,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<DateTime> get lastSyncedAt => $composableBuilder(
-      column: $table.lastSyncedAt,
-      builder: (column) => ColumnOrderings(column));
+    column: $table.lastSyncedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
-      column: $table.createdAt, builder: (column) => ColumnOrderings(column));
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
-      column: $table.updatedAt, builder: (column) => ColumnOrderings(column));
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<String> get syncStatus => $composableBuilder(
-      column: $table.syncStatus, builder: (column) => ColumnOrderings(column));
+    column: $table.syncStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$PlainModelTableTableAnnotationComposer
@@ -3908,7 +4928,9 @@ class $$PlainModelTableTableAnnotationComposer
       $composableBuilder(column: $table.value, builder: (column) => column);
 
   GeneratedColumn<DateTime> get lastSyncedAt => $composableBuilder(
-      column: $table.lastSyncedAt, builder: (column) => column);
+    column: $table.lastSyncedAt,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -3918,27 +4940,38 @@ class $$PlainModelTableTableAnnotationComposer
 
   GeneratedColumnWithTypeConverter<SyncStatus?, String> get syncStatus =>
       $composableBuilder(
-          column: $table.syncStatus, builder: (column) => column);
+        column: $table.syncStatus,
+        builder: (column) => column,
+      );
 }
 
-class $$PlainModelTableTableTableManager extends RootTableManager<
-    _$SynquillDatabase,
-    $PlainModelTableTable,
-    PlainModel,
-    $$PlainModelTableTableFilterComposer,
-    $$PlainModelTableTableOrderingComposer,
-    $$PlainModelTableTableAnnotationComposer,
-    $$PlainModelTableTableCreateCompanionBuilder,
-    $$PlainModelTableTableUpdateCompanionBuilder,
-    (
-      PlainModel,
-      BaseReferences<_$SynquillDatabase, $PlainModelTableTable, PlainModel>
-    ),
-    PlainModel,
-    PrefetchHooks Function()> {
+class $$PlainModelTableTableTableManager
+    extends
+        RootTableManager<
+          _$SynquillDatabase,
+          $PlainModelTableTable,
+          PlainModel,
+          $$PlainModelTableTableFilterComposer,
+          $$PlainModelTableTableOrderingComposer,
+          $$PlainModelTableTableAnnotationComposer,
+          $$PlainModelTableTableCreateCompanionBuilder,
+          $$PlainModelTableTableUpdateCompanionBuilder,
+          (
+            PlainModel,
+            BaseReferences<
+              _$SynquillDatabase,
+              $PlainModelTableTable,
+              PlainModel
+            >,
+          ),
+          PlainModel,
+          PrefetchHooks Function()
+        > {
   $$PlainModelTableTableTableManager(
-      _$SynquillDatabase db, $PlainModelTableTable table)
-      : super(TableManagerState(
+    _$SynquillDatabase db,
+    $PlainModelTableTable table,
+  ) : super(
+        TableManagerState(
           db: db,
           table: table,
           createFilteringComposer: () =>
@@ -3947,86 +4980,750 @@ class $$PlainModelTableTableTableManager extends RootTableManager<
               $$PlainModelTableTableOrderingComposer($db: db, $table: table),
           createComputedFieldComposer: () =>
               $$PlainModelTableTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback: ({
-            Value<String> id = const Value.absent(),
-            Value<String> name = const Value.absent(),
-            Value<int> value = const Value.absent(),
-            Value<DateTime?> lastSyncedAt = const Value.absent(),
-            Value<DateTime?> createdAt = const Value.absent(),
-            Value<DateTime?> updatedAt = const Value.absent(),
-            Value<SyncStatus?> syncStatus = const Value.absent(),
-            Value<int> rowid = const Value.absent(),
-          }) =>
-              PlainModelTableCompanion(
-            id: id,
-            name: name,
-            value: value,
-            lastSyncedAt: lastSyncedAt,
-            createdAt: createdAt,
-            updatedAt: updatedAt,
-            syncStatus: syncStatus,
-            rowid: rowid,
-          ),
-          createCompanionCallback: ({
-            required String id,
-            required String name,
-            required int value,
-            Value<DateTime?> lastSyncedAt = const Value.absent(),
-            Value<DateTime?> createdAt = const Value.absent(),
-            Value<DateTime?> updatedAt = const Value.absent(),
-            Value<SyncStatus?> syncStatus = const Value.absent(),
-            Value<int> rowid = const Value.absent(),
-          }) =>
-              PlainModelTableCompanion.insert(
-            id: id,
-            name: name,
-            value: value,
-            lastSyncedAt: lastSyncedAt,
-            createdAt: createdAt,
-            updatedAt: updatedAt,
-            syncStatus: syncStatus,
-            rowid: rowid,
-          ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<int> value = const Value.absent(),
+                Value<DateTime?> lastSyncedAt = const Value.absent(),
+                Value<DateTime?> createdAt = const Value.absent(),
+                Value<DateTime?> updatedAt = const Value.absent(),
+                Value<SyncStatus?> syncStatus = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => PlainModelTableCompanion(
+                id: id,
+                name: name,
+                value: value,
+                lastSyncedAt: lastSyncedAt,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                syncStatus: syncStatus,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String name,
+                required int value,
+                Value<DateTime?> lastSyncedAt = const Value.absent(),
+                Value<DateTime?> createdAt = const Value.absent(),
+                Value<DateTime?> updatedAt = const Value.absent(),
+                Value<SyncStatus?> syncStatus = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => PlainModelTableCompanion.insert(
+                id: id,
+                name: name,
+                value: value,
+                lastSyncedAt: lastSyncedAt,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                syncStatus: syncStatus,
+                rowid: rowid,
+              ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$PlainModelTableTable, PlainModel>(table),
+                  BaseReferences<
+                    _$SynquillDatabase,
+                    $PlainModelTableTable,
+                    PlainModel
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
-        ));
+        ),
+      );
 }
 
-typedef $$PlainModelTableTableProcessedTableManager = ProcessedTableManager<
-    _$SynquillDatabase,
-    $PlainModelTableTable,
-    PlainModel,
-    $$PlainModelTableTableFilterComposer,
-    $$PlainModelTableTableOrderingComposer,
-    $$PlainModelTableTableAnnotationComposer,
-    $$PlainModelTableTableCreateCompanionBuilder,
-    $$PlainModelTableTableUpdateCompanionBuilder,
-    (
+typedef $$PlainModelTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$SynquillDatabase,
+      $PlainModelTableTable,
       PlainModel,
-      BaseReferences<_$SynquillDatabase, $PlainModelTableTable, PlainModel>
-    ),
-    PlainModel,
-    PrefetchHooks Function()>;
-typedef $$UserTableTableCreateCompanionBuilder = UserTableCompanion Function({
-  required String id,
-  required String name,
-  Value<DateTime?> lastSyncedAt,
-  Value<DateTime?> createdAt,
-  Value<DateTime?> updatedAt,
-  Value<SyncStatus?> syncStatus,
-  Value<int> rowid,
-});
-typedef $$UserTableTableUpdateCompanionBuilder = UserTableCompanion Function({
-  Value<String> id,
-  Value<String> name,
-  Value<DateTime?> lastSyncedAt,
-  Value<DateTime?> createdAt,
-  Value<DateTime?> updatedAt,
-  Value<SyncStatus?> syncStatus,
-  Value<int> rowid,
-});
+      $$PlainModelTableTableFilterComposer,
+      $$PlainModelTableTableOrderingComposer,
+      $$PlainModelTableTableAnnotationComposer,
+      $$PlainModelTableTableCreateCompanionBuilder,
+      $$PlainModelTableTableUpdateCompanionBuilder,
+      (
+        PlainModel,
+        BaseReferences<_$SynquillDatabase, $PlainModelTableTable, PlainModel>,
+      ),
+      PlainModel,
+      PrefetchHooks Function()
+    >;
+typedef $$PostTableTableCreateCompanionBuilder =
+    PostTableCompanion Function({
+      required String id,
+      required String title,
+      required String body,
+      required String userId,
+      Value<DateTime?> lastSyncedAt,
+      Value<DateTime?> createdAt,
+      Value<DateTime?> updatedAt,
+      Value<SyncStatus?> syncStatus,
+      Value<int> rowid,
+    });
+typedef $$PostTableTableUpdateCompanionBuilder =
+    PostTableCompanion Function({
+      Value<String> id,
+      Value<String> title,
+      Value<String> body,
+      Value<String> userId,
+      Value<DateTime?> lastSyncedAt,
+      Value<DateTime?> createdAt,
+      Value<DateTime?> updatedAt,
+      Value<SyncStatus?> syncStatus,
+      Value<int> rowid,
+    });
+
+class $$PostTableTableFilterComposer
+    extends Composer<_$SynquillDatabase, $PostTableTable> {
+  $$PostTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get lastSyncedAt => $composableBuilder(
+    column: $table.lastSyncedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<SyncStatus?, SyncStatus, String>
+  get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+}
+
+class $$PostTableTableOrderingComposer
+    extends Composer<_$SynquillDatabase, $PostTableTable> {
+  $$PostTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get lastSyncedAt => $composableBuilder(
+    column: $table.lastSyncedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$PostTableTableAnnotationComposer
+    extends Composer<_$SynquillDatabase, $PostTableTable> {
+  $$PostTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get body =>
+      $composableBuilder(column: $table.body, builder: (column) => column);
+
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get lastSyncedAt => $composableBuilder(
+    column: $table.lastSyncedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<SyncStatus?, String> get syncStatus =>
+      $composableBuilder(
+        column: $table.syncStatus,
+        builder: (column) => column,
+      );
+}
+
+class $$PostTableTableTableManager
+    extends
+        RootTableManager<
+          _$SynquillDatabase,
+          $PostTableTable,
+          Post,
+          $$PostTableTableFilterComposer,
+          $$PostTableTableOrderingComposer,
+          $$PostTableTableAnnotationComposer,
+          $$PostTableTableCreateCompanionBuilder,
+          $$PostTableTableUpdateCompanionBuilder,
+          (Post, BaseReferences<_$SynquillDatabase, $PostTableTable, Post>),
+          Post,
+          PrefetchHooks Function()
+        > {
+  $$PostTableTableTableManager(_$SynquillDatabase db, $PostTableTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$PostTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$PostTableTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$PostTableTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String> body = const Value.absent(),
+                Value<String> userId = const Value.absent(),
+                Value<DateTime?> lastSyncedAt = const Value.absent(),
+                Value<DateTime?> createdAt = const Value.absent(),
+                Value<DateTime?> updatedAt = const Value.absent(),
+                Value<SyncStatus?> syncStatus = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => PostTableCompanion(
+                id: id,
+                title: title,
+                body: body,
+                userId: userId,
+                lastSyncedAt: lastSyncedAt,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                syncStatus: syncStatus,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String title,
+                required String body,
+                required String userId,
+                Value<DateTime?> lastSyncedAt = const Value.absent(),
+                Value<DateTime?> createdAt = const Value.absent(),
+                Value<DateTime?> updatedAt = const Value.absent(),
+                Value<SyncStatus?> syncStatus = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => PostTableCompanion.insert(
+                id: id,
+                title: title,
+                body: body,
+                userId: userId,
+                lastSyncedAt: lastSyncedAt,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                syncStatus: syncStatus,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$PostTableTable, Post>(table),
+                  BaseReferences<_$SynquillDatabase, $PostTableTable, Post>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$PostTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$SynquillDatabase,
+      $PostTableTable,
+      Post,
+      $$PostTableTableFilterComposer,
+      $$PostTableTableOrderingComposer,
+      $$PostTableTableAnnotationComposer,
+      $$PostTableTableCreateCompanionBuilder,
+      $$PostTableTableUpdateCompanionBuilder,
+      (Post, BaseReferences<_$SynquillDatabase, $PostTableTable, Post>),
+      Post,
+      PrefetchHooks Function()
+    >;
+typedef $$TodoTableTableCreateCompanionBuilder =
+    TodoTableCompanion Function({
+      required String title,
+      required bool isCompleted,
+      required String userId,
+      required String id,
+      Value<DateTime?> birthday,
+      Value<String?> fullName,
+      Value<String?> avatarUrl,
+      Value<String?> phoneNumber,
+      Value<String?> email,
+      required DateTime fetchedAt,
+      Value<DateTime?> lastSyncedAt,
+      Value<DateTime?> createdAt,
+      Value<DateTime?> updatedAt,
+      Value<SyncStatus?> syncStatus,
+      Value<int> rowid,
+    });
+typedef $$TodoTableTableUpdateCompanionBuilder =
+    TodoTableCompanion Function({
+      Value<String> title,
+      Value<bool> isCompleted,
+      Value<String> userId,
+      Value<String> id,
+      Value<DateTime?> birthday,
+      Value<String?> fullName,
+      Value<String?> avatarUrl,
+      Value<String?> phoneNumber,
+      Value<String?> email,
+      Value<DateTime> fetchedAt,
+      Value<DateTime?> lastSyncedAt,
+      Value<DateTime?> createdAt,
+      Value<DateTime?> updatedAt,
+      Value<SyncStatus?> syncStatus,
+      Value<int> rowid,
+    });
+
+class $$TodoTableTableFilterComposer
+    extends Composer<_$SynquillDatabase, $TodoTableTable> {
+  $$TodoTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isCompleted => $composableBuilder(
+    column: $table.isCompleted,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get birthday => $composableBuilder(
+    column: $table.birthday,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get fullName => $composableBuilder(
+    column: $table.fullName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get avatarUrl => $composableBuilder(
+    column: $table.avatarUrl,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get phoneNumber => $composableBuilder(
+    column: $table.phoneNumber,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get email => $composableBuilder(
+    column: $table.email,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get fetchedAt => $composableBuilder(
+    column: $table.fetchedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get lastSyncedAt => $composableBuilder(
+    column: $table.lastSyncedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<SyncStatus?, SyncStatus, String>
+  get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+}
+
+class $$TodoTableTableOrderingComposer
+    extends Composer<_$SynquillDatabase, $TodoTableTable> {
+  $$TodoTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isCompleted => $composableBuilder(
+    column: $table.isCompleted,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get birthday => $composableBuilder(
+    column: $table.birthday,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get fullName => $composableBuilder(
+    column: $table.fullName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get avatarUrl => $composableBuilder(
+    column: $table.avatarUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get phoneNumber => $composableBuilder(
+    column: $table.phoneNumber,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get email => $composableBuilder(
+    column: $table.email,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get fetchedAt => $composableBuilder(
+    column: $table.fetchedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get lastSyncedAt => $composableBuilder(
+    column: $table.lastSyncedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$TodoTableTableAnnotationComposer
+    extends Composer<_$SynquillDatabase, $TodoTableTable> {
+  $$TodoTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<bool> get isCompleted => $composableBuilder(
+    column: $table.isCompleted,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
+
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get birthday =>
+      $composableBuilder(column: $table.birthday, builder: (column) => column);
+
+  GeneratedColumn<String> get fullName =>
+      $composableBuilder(column: $table.fullName, builder: (column) => column);
+
+  GeneratedColumn<String> get avatarUrl =>
+      $composableBuilder(column: $table.avatarUrl, builder: (column) => column);
+
+  GeneratedColumn<String> get phoneNumber => $composableBuilder(
+    column: $table.phoneNumber,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get email =>
+      $composableBuilder(column: $table.email, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get fetchedAt =>
+      $composableBuilder(column: $table.fetchedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get lastSyncedAt => $composableBuilder(
+    column: $table.lastSyncedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<SyncStatus?, String> get syncStatus =>
+      $composableBuilder(
+        column: $table.syncStatus,
+        builder: (column) => column,
+      );
+}
+
+class $$TodoTableTableTableManager
+    extends
+        RootTableManager<
+          _$SynquillDatabase,
+          $TodoTableTable,
+          Todo,
+          $$TodoTableTableFilterComposer,
+          $$TodoTableTableOrderingComposer,
+          $$TodoTableTableAnnotationComposer,
+          $$TodoTableTableCreateCompanionBuilder,
+          $$TodoTableTableUpdateCompanionBuilder,
+          (Todo, BaseReferences<_$SynquillDatabase, $TodoTableTable, Todo>),
+          Todo,
+          PrefetchHooks Function()
+        > {
+  $$TodoTableTableTableManager(_$SynquillDatabase db, $TodoTableTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$TodoTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$TodoTableTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$TodoTableTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> title = const Value.absent(),
+                Value<bool> isCompleted = const Value.absent(),
+                Value<String> userId = const Value.absent(),
+                Value<String> id = const Value.absent(),
+                Value<DateTime?> birthday = const Value.absent(),
+                Value<String?> fullName = const Value.absent(),
+                Value<String?> avatarUrl = const Value.absent(),
+                Value<String?> phoneNumber = const Value.absent(),
+                Value<String?> email = const Value.absent(),
+                Value<DateTime> fetchedAt = const Value.absent(),
+                Value<DateTime?> lastSyncedAt = const Value.absent(),
+                Value<DateTime?> createdAt = const Value.absent(),
+                Value<DateTime?> updatedAt = const Value.absent(),
+                Value<SyncStatus?> syncStatus = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TodoTableCompanion(
+                title: title,
+                isCompleted: isCompleted,
+                userId: userId,
+                id: id,
+                birthday: birthday,
+                fullName: fullName,
+                avatarUrl: avatarUrl,
+                phoneNumber: phoneNumber,
+                email: email,
+                fetchedAt: fetchedAt,
+                lastSyncedAt: lastSyncedAt,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                syncStatus: syncStatus,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String title,
+                required bool isCompleted,
+                required String userId,
+                required String id,
+                Value<DateTime?> birthday = const Value.absent(),
+                Value<String?> fullName = const Value.absent(),
+                Value<String?> avatarUrl = const Value.absent(),
+                Value<String?> phoneNumber = const Value.absent(),
+                Value<String?> email = const Value.absent(),
+                required DateTime fetchedAt,
+                Value<DateTime?> lastSyncedAt = const Value.absent(),
+                Value<DateTime?> createdAt = const Value.absent(),
+                Value<DateTime?> updatedAt = const Value.absent(),
+                Value<SyncStatus?> syncStatus = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TodoTableCompanion.insert(
+                title: title,
+                isCompleted: isCompleted,
+                userId: userId,
+                id: id,
+                birthday: birthday,
+                fullName: fullName,
+                avatarUrl: avatarUrl,
+                phoneNumber: phoneNumber,
+                email: email,
+                fetchedAt: fetchedAt,
+                lastSyncedAt: lastSyncedAt,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                syncStatus: syncStatus,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$TodoTableTable, Todo>(table),
+                  BaseReferences<_$SynquillDatabase, $TodoTableTable, Todo>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$TodoTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$SynquillDatabase,
+      $TodoTableTable,
+      Todo,
+      $$TodoTableTableFilterComposer,
+      $$TodoTableTableOrderingComposer,
+      $$TodoTableTableAnnotationComposer,
+      $$TodoTableTableCreateCompanionBuilder,
+      $$TodoTableTableUpdateCompanionBuilder,
+      (Todo, BaseReferences<_$SynquillDatabase, $TodoTableTable, Todo>),
+      Todo,
+      PrefetchHooks Function()
+    >;
+typedef $$UserTableTableCreateCompanionBuilder =
+    UserTableCompanion Function({
+      required String id,
+      required String name,
+      Value<DateTime?> lastSyncedAt,
+      Value<DateTime?> createdAt,
+      Value<DateTime?> updatedAt,
+      Value<SyncStatus?> syncStatus,
+      Value<int> rowid,
+    });
+typedef $$UserTableTableUpdateCompanionBuilder =
+    UserTableCompanion Function({
+      Value<String> id,
+      Value<String> name,
+      Value<DateTime?> lastSyncedAt,
+      Value<DateTime?> createdAt,
+      Value<DateTime?> updatedAt,
+      Value<SyncStatus?> syncStatus,
+      Value<int> rowid,
+    });
 
 class $$UserTableTableFilterComposer
     extends Composer<_$SynquillDatabase, $UserTableTable> {
@@ -4038,24 +5735,35 @@ class $$UserTableTableFilterComposer
     super.$removeJoinBuilderFromRootComposer,
   });
   ColumnFilters<String> get id => $composableBuilder(
-      column: $table.id, builder: (column) => ColumnFilters(column));
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<String> get name => $composableBuilder(
-      column: $table.name, builder: (column) => ColumnFilters(column));
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<DateTime> get lastSyncedAt => $composableBuilder(
-      column: $table.lastSyncedAt, builder: (column) => ColumnFilters(column));
+    column: $table.lastSyncedAt,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
-      column: $table.createdAt, builder: (column) => ColumnFilters(column));
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnFilters<DateTime> get updatedAt => $composableBuilder(
-      column: $table.updatedAt, builder: (column) => ColumnFilters(column));
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
 
   ColumnWithTypeConverterFilters<SyncStatus?, SyncStatus, String>
-      get syncStatus => $composableBuilder(
-          column: $table.syncStatus,
-          builder: (column) => ColumnWithTypeConverterFilters(column));
+  get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
 }
 
 class $$UserTableTableOrderingComposer
@@ -4068,23 +5776,34 @@ class $$UserTableTableOrderingComposer
     super.$removeJoinBuilderFromRootComposer,
   });
   ColumnOrderings<String> get id => $composableBuilder(
-      column: $table.id, builder: (column) => ColumnOrderings(column));
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<String> get name => $composableBuilder(
-      column: $table.name, builder: (column) => ColumnOrderings(column));
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<DateTime> get lastSyncedAt => $composableBuilder(
-      column: $table.lastSyncedAt,
-      builder: (column) => ColumnOrderings(column));
+    column: $table.lastSyncedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
-      column: $table.createdAt, builder: (column) => ColumnOrderings(column));
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
-      column: $table.updatedAt, builder: (column) => ColumnOrderings(column));
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 
   ColumnOrderings<String> get syncStatus => $composableBuilder(
-      column: $table.syncStatus, builder: (column) => ColumnOrderings(column));
+    column: $table.syncStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$UserTableTableAnnotationComposer
@@ -4103,7 +5822,9 @@ class $$UserTableTableAnnotationComposer
       $composableBuilder(column: $table.name, builder: (column) => column);
 
   GeneratedColumn<DateTime> get lastSyncedAt => $composableBuilder(
-      column: $table.lastSyncedAt, builder: (column) => column);
+    column: $table.lastSyncedAt,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -4113,23 +5834,29 @@ class $$UserTableTableAnnotationComposer
 
   GeneratedColumnWithTypeConverter<SyncStatus?, String> get syncStatus =>
       $composableBuilder(
-          column: $table.syncStatus, builder: (column) => column);
+        column: $table.syncStatus,
+        builder: (column) => column,
+      );
 }
 
-class $$UserTableTableTableManager extends RootTableManager<
-    _$SynquillDatabase,
-    $UserTableTable,
-    User,
-    $$UserTableTableFilterComposer,
-    $$UserTableTableOrderingComposer,
-    $$UserTableTableAnnotationComposer,
-    $$UserTableTableCreateCompanionBuilder,
-    $$UserTableTableUpdateCompanionBuilder,
-    (User, BaseReferences<_$SynquillDatabase, $UserTableTable, User>),
-    User,
-    PrefetchHooks Function()> {
+class $$UserTableTableTableManager
+    extends
+        RootTableManager<
+          _$SynquillDatabase,
+          $UserTableTable,
+          User,
+          $$UserTableTableFilterComposer,
+          $$UserTableTableOrderingComposer,
+          $$UserTableTableAnnotationComposer,
+          $$UserTableTableCreateCompanionBuilder,
+          $$UserTableTableUpdateCompanionBuilder,
+          (User, BaseReferences<_$SynquillDatabase, $UserTableTable, User>),
+          User,
+          PrefetchHooks Function()
+        > {
   $$UserTableTableTableManager(_$SynquillDatabase db, $UserTableTable table)
-      : super(TableManagerState(
+    : super(
+        TableManagerState(
           db: db,
           table: table,
           createFilteringComposer: () =>
@@ -4138,594 +5865,91 @@ class $$UserTableTableTableManager extends RootTableManager<
               $$UserTableTableOrderingComposer($db: db, $table: table),
           createComputedFieldComposer: () =>
               $$UserTableTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback: ({
-            Value<String> id = const Value.absent(),
-            Value<String> name = const Value.absent(),
-            Value<DateTime?> lastSyncedAt = const Value.absent(),
-            Value<DateTime?> createdAt = const Value.absent(),
-            Value<DateTime?> updatedAt = const Value.absent(),
-            Value<SyncStatus?> syncStatus = const Value.absent(),
-            Value<int> rowid = const Value.absent(),
-          }) =>
-              UserTableCompanion(
-            id: id,
-            name: name,
-            lastSyncedAt: lastSyncedAt,
-            createdAt: createdAt,
-            updatedAt: updatedAt,
-            syncStatus: syncStatus,
-            rowid: rowid,
-          ),
-          createCompanionCallback: ({
-            required String id,
-            required String name,
-            Value<DateTime?> lastSyncedAt = const Value.absent(),
-            Value<DateTime?> createdAt = const Value.absent(),
-            Value<DateTime?> updatedAt = const Value.absent(),
-            Value<SyncStatus?> syncStatus = const Value.absent(),
-            Value<int> rowid = const Value.absent(),
-          }) =>
-              UserTableCompanion.insert(
-            id: id,
-            name: name,
-            lastSyncedAt: lastSyncedAt,
-            createdAt: createdAt,
-            updatedAt: updatedAt,
-            syncStatus: syncStatus,
-            rowid: rowid,
-          ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<DateTime?> lastSyncedAt = const Value.absent(),
+                Value<DateTime?> createdAt = const Value.absent(),
+                Value<DateTime?> updatedAt = const Value.absent(),
+                Value<SyncStatus?> syncStatus = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => UserTableCompanion(
+                id: id,
+                name: name,
+                lastSyncedAt: lastSyncedAt,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                syncStatus: syncStatus,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String name,
+                Value<DateTime?> lastSyncedAt = const Value.absent(),
+                Value<DateTime?> createdAt = const Value.absent(),
+                Value<DateTime?> updatedAt = const Value.absent(),
+                Value<SyncStatus?> syncStatus = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => UserTableCompanion.insert(
+                id: id,
+                name: name,
+                lastSyncedAt: lastSyncedAt,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                syncStatus: syncStatus,
+                rowid: rowid,
+              ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$UserTableTable, User>(table),
+                  BaseReferences<_$SynquillDatabase, $UserTableTable, User>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
-        ));
+        ),
+      );
 }
 
-typedef $$UserTableTableProcessedTableManager = ProcessedTableManager<
-    _$SynquillDatabase,
-    $UserTableTable,
-    User,
-    $$UserTableTableFilterComposer,
-    $$UserTableTableOrderingComposer,
-    $$UserTableTableAnnotationComposer,
-    $$UserTableTableCreateCompanionBuilder,
-    $$UserTableTableUpdateCompanionBuilder,
-    (User, BaseReferences<_$SynquillDatabase, $UserTableTable, User>),
-    User,
-    PrefetchHooks Function()>;
-typedef $$TodoTableTableCreateCompanionBuilder = TodoTableCompanion Function({
-  required String title,
-  required bool isCompleted,
-  required String userId,
-  required String id,
-  Value<DateTime?> birthday,
-  Value<String?> fullName,
-  Value<String?> avatarUrl,
-  Value<String?> phoneNumber,
-  Value<String?> email,
-  required DateTime fetchedAt,
-  Value<DateTime?> lastSyncedAt,
-  Value<DateTime?> createdAt,
-  Value<DateTime?> updatedAt,
-  Value<SyncStatus?> syncStatus,
-  Value<int> rowid,
-});
-typedef $$TodoTableTableUpdateCompanionBuilder = TodoTableCompanion Function({
-  Value<String> title,
-  Value<bool> isCompleted,
-  Value<String> userId,
-  Value<String> id,
-  Value<DateTime?> birthday,
-  Value<String?> fullName,
-  Value<String?> avatarUrl,
-  Value<String?> phoneNumber,
-  Value<String?> email,
-  Value<DateTime> fetchedAt,
-  Value<DateTime?> lastSyncedAt,
-  Value<DateTime?> createdAt,
-  Value<DateTime?> updatedAt,
-  Value<SyncStatus?> syncStatus,
-  Value<int> rowid,
-});
-
-class $$TodoTableTableFilterComposer
-    extends Composer<_$SynquillDatabase, $TodoTableTable> {
-  $$TodoTableTableFilterComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnFilters<String> get title => $composableBuilder(
-      column: $table.title, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<bool> get isCompleted => $composableBuilder(
-      column: $table.isCompleted, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get userId => $composableBuilder(
-      column: $table.userId, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get id => $composableBuilder(
-      column: $table.id, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<DateTime> get birthday => $composableBuilder(
-      column: $table.birthday, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get fullName => $composableBuilder(
-      column: $table.fullName, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get avatarUrl => $composableBuilder(
-      column: $table.avatarUrl, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get phoneNumber => $composableBuilder(
-      column: $table.phoneNumber, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get email => $composableBuilder(
-      column: $table.email, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<DateTime> get fetchedAt => $composableBuilder(
-      column: $table.fetchedAt, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<DateTime> get lastSyncedAt => $composableBuilder(
-      column: $table.lastSyncedAt, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<DateTime> get createdAt => $composableBuilder(
-      column: $table.createdAt, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
-      column: $table.updatedAt, builder: (column) => ColumnFilters(column));
-
-  ColumnWithTypeConverterFilters<SyncStatus?, SyncStatus, String>
-      get syncStatus => $composableBuilder(
-          column: $table.syncStatus,
-          builder: (column) => ColumnWithTypeConverterFilters(column));
-}
-
-class $$TodoTableTableOrderingComposer
-    extends Composer<_$SynquillDatabase, $TodoTableTable> {
-  $$TodoTableTableOrderingComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnOrderings<String> get title => $composableBuilder(
-      column: $table.title, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<bool> get isCompleted => $composableBuilder(
-      column: $table.isCompleted, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get userId => $composableBuilder(
-      column: $table.userId, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get id => $composableBuilder(
-      column: $table.id, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<DateTime> get birthday => $composableBuilder(
-      column: $table.birthday, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get fullName => $composableBuilder(
-      column: $table.fullName, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get avatarUrl => $composableBuilder(
-      column: $table.avatarUrl, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get phoneNumber => $composableBuilder(
-      column: $table.phoneNumber, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get email => $composableBuilder(
-      column: $table.email, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<DateTime> get fetchedAt => $composableBuilder(
-      column: $table.fetchedAt, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<DateTime> get lastSyncedAt => $composableBuilder(
-      column: $table.lastSyncedAt,
-      builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
-      column: $table.createdAt, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
-      column: $table.updatedAt, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get syncStatus => $composableBuilder(
-      column: $table.syncStatus, builder: (column) => ColumnOrderings(column));
-}
-
-class $$TodoTableTableAnnotationComposer
-    extends Composer<_$SynquillDatabase, $TodoTableTable> {
-  $$TodoTableTableAnnotationComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  GeneratedColumn<String> get title =>
-      $composableBuilder(column: $table.title, builder: (column) => column);
-
-  GeneratedColumn<bool> get isCompleted => $composableBuilder(
-      column: $table.isCompleted, builder: (column) => column);
-
-  GeneratedColumn<String> get userId =>
-      $composableBuilder(column: $table.userId, builder: (column) => column);
-
-  GeneratedColumn<String> get id =>
-      $composableBuilder(column: $table.id, builder: (column) => column);
-
-  GeneratedColumn<DateTime> get birthday =>
-      $composableBuilder(column: $table.birthday, builder: (column) => column);
-
-  GeneratedColumn<String> get fullName =>
-      $composableBuilder(column: $table.fullName, builder: (column) => column);
-
-  GeneratedColumn<String> get avatarUrl =>
-      $composableBuilder(column: $table.avatarUrl, builder: (column) => column);
-
-  GeneratedColumn<String> get phoneNumber => $composableBuilder(
-      column: $table.phoneNumber, builder: (column) => column);
-
-  GeneratedColumn<String> get email =>
-      $composableBuilder(column: $table.email, builder: (column) => column);
-
-  GeneratedColumn<DateTime> get fetchedAt =>
-      $composableBuilder(column: $table.fetchedAt, builder: (column) => column);
-
-  GeneratedColumn<DateTime> get lastSyncedAt => $composableBuilder(
-      column: $table.lastSyncedAt, builder: (column) => column);
-
-  GeneratedColumn<DateTime> get createdAt =>
-      $composableBuilder(column: $table.createdAt, builder: (column) => column);
-
-  GeneratedColumn<DateTime> get updatedAt =>
-      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
-
-  GeneratedColumnWithTypeConverter<SyncStatus?, String> get syncStatus =>
-      $composableBuilder(
-          column: $table.syncStatus, builder: (column) => column);
-}
-
-class $$TodoTableTableTableManager extends RootTableManager<
-    _$SynquillDatabase,
-    $TodoTableTable,
-    Todo,
-    $$TodoTableTableFilterComposer,
-    $$TodoTableTableOrderingComposer,
-    $$TodoTableTableAnnotationComposer,
-    $$TodoTableTableCreateCompanionBuilder,
-    $$TodoTableTableUpdateCompanionBuilder,
-    (Todo, BaseReferences<_$SynquillDatabase, $TodoTableTable, Todo>),
-    Todo,
-    PrefetchHooks Function()> {
-  $$TodoTableTableTableManager(_$SynquillDatabase db, $TodoTableTable table)
-      : super(TableManagerState(
-          db: db,
-          table: table,
-          createFilteringComposer: () =>
-              $$TodoTableTableFilterComposer($db: db, $table: table),
-          createOrderingComposer: () =>
-              $$TodoTableTableOrderingComposer($db: db, $table: table),
-          createComputedFieldComposer: () =>
-              $$TodoTableTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback: ({
-            Value<String> title = const Value.absent(),
-            Value<bool> isCompleted = const Value.absent(),
-            Value<String> userId = const Value.absent(),
-            Value<String> id = const Value.absent(),
-            Value<DateTime?> birthday = const Value.absent(),
-            Value<String?> fullName = const Value.absent(),
-            Value<String?> avatarUrl = const Value.absent(),
-            Value<String?> phoneNumber = const Value.absent(),
-            Value<String?> email = const Value.absent(),
-            Value<DateTime> fetchedAt = const Value.absent(),
-            Value<DateTime?> lastSyncedAt = const Value.absent(),
-            Value<DateTime?> createdAt = const Value.absent(),
-            Value<DateTime?> updatedAt = const Value.absent(),
-            Value<SyncStatus?> syncStatus = const Value.absent(),
-            Value<int> rowid = const Value.absent(),
-          }) =>
-              TodoTableCompanion(
-            title: title,
-            isCompleted: isCompleted,
-            userId: userId,
-            id: id,
-            birthday: birthday,
-            fullName: fullName,
-            avatarUrl: avatarUrl,
-            phoneNumber: phoneNumber,
-            email: email,
-            fetchedAt: fetchedAt,
-            lastSyncedAt: lastSyncedAt,
-            createdAt: createdAt,
-            updatedAt: updatedAt,
-            syncStatus: syncStatus,
-            rowid: rowid,
-          ),
-          createCompanionCallback: ({
-            required String title,
-            required bool isCompleted,
-            required String userId,
-            required String id,
-            Value<DateTime?> birthday = const Value.absent(),
-            Value<String?> fullName = const Value.absent(),
-            Value<String?> avatarUrl = const Value.absent(),
-            Value<String?> phoneNumber = const Value.absent(),
-            Value<String?> email = const Value.absent(),
-            required DateTime fetchedAt,
-            Value<DateTime?> lastSyncedAt = const Value.absent(),
-            Value<DateTime?> createdAt = const Value.absent(),
-            Value<DateTime?> updatedAt = const Value.absent(),
-            Value<SyncStatus?> syncStatus = const Value.absent(),
-            Value<int> rowid = const Value.absent(),
-          }) =>
-              TodoTableCompanion.insert(
-            title: title,
-            isCompleted: isCompleted,
-            userId: userId,
-            id: id,
-            birthday: birthday,
-            fullName: fullName,
-            avatarUrl: avatarUrl,
-            phoneNumber: phoneNumber,
-            email: email,
-            fetchedAt: fetchedAt,
-            lastSyncedAt: lastSyncedAt,
-            createdAt: createdAt,
-            updatedAt: updatedAt,
-            syncStatus: syncStatus,
-            rowid: rowid,
-          ),
-          withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
-              .toList(),
-          prefetchHooksCallback: null,
-        ));
-}
-
-typedef $$TodoTableTableProcessedTableManager = ProcessedTableManager<
-    _$SynquillDatabase,
-    $TodoTableTable,
-    Todo,
-    $$TodoTableTableFilterComposer,
-    $$TodoTableTableOrderingComposer,
-    $$TodoTableTableAnnotationComposer,
-    $$TodoTableTableCreateCompanionBuilder,
-    $$TodoTableTableUpdateCompanionBuilder,
-    (Todo, BaseReferences<_$SynquillDatabase, $TodoTableTable, Todo>),
-    Todo,
-    PrefetchHooks Function()>;
-typedef $$FavoritePlaceTableTableCreateCompanionBuilder
-    = FavoritePlaceTableCompanion Function({
-  required String id,
-  required String title,
-  required String address,
-  Value<DateTime?> lastSyncedAt,
-  Value<DateTime?> createdAt,
-  Value<DateTime?> updatedAt,
-  Value<SyncStatus?> syncStatus,
-  Value<int> rowid,
-});
-typedef $$FavoritePlaceTableTableUpdateCompanionBuilder
-    = FavoritePlaceTableCompanion Function({
-  Value<String> id,
-  Value<String> title,
-  Value<String> address,
-  Value<DateTime?> lastSyncedAt,
-  Value<DateTime?> createdAt,
-  Value<DateTime?> updatedAt,
-  Value<SyncStatus?> syncStatus,
-  Value<int> rowid,
-});
-
-class $$FavoritePlaceTableTableFilterComposer
-    extends Composer<_$SynquillDatabase, $FavoritePlaceTableTable> {
-  $$FavoritePlaceTableTableFilterComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnFilters<String> get id => $composableBuilder(
-      column: $table.id, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get title => $composableBuilder(
-      column: $table.title, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<String> get address => $composableBuilder(
-      column: $table.address, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<DateTime> get lastSyncedAt => $composableBuilder(
-      column: $table.lastSyncedAt, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<DateTime> get createdAt => $composableBuilder(
-      column: $table.createdAt, builder: (column) => ColumnFilters(column));
-
-  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
-      column: $table.updatedAt, builder: (column) => ColumnFilters(column));
-
-  ColumnWithTypeConverterFilters<SyncStatus?, SyncStatus, String>
-      get syncStatus => $composableBuilder(
-          column: $table.syncStatus,
-          builder: (column) => ColumnWithTypeConverterFilters(column));
-}
-
-class $$FavoritePlaceTableTableOrderingComposer
-    extends Composer<_$SynquillDatabase, $FavoritePlaceTableTable> {
-  $$FavoritePlaceTableTableOrderingComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnOrderings<String> get id => $composableBuilder(
-      column: $table.id, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get title => $composableBuilder(
-      column: $table.title, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get address => $composableBuilder(
-      column: $table.address, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<DateTime> get lastSyncedAt => $composableBuilder(
-      column: $table.lastSyncedAt,
-      builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
-      column: $table.createdAt, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
-      column: $table.updatedAt, builder: (column) => ColumnOrderings(column));
-
-  ColumnOrderings<String> get syncStatus => $composableBuilder(
-      column: $table.syncStatus, builder: (column) => ColumnOrderings(column));
-}
-
-class $$FavoritePlaceTableTableAnnotationComposer
-    extends Composer<_$SynquillDatabase, $FavoritePlaceTableTable> {
-  $$FavoritePlaceTableTableAnnotationComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  GeneratedColumn<String> get id =>
-      $composableBuilder(column: $table.id, builder: (column) => column);
-
-  GeneratedColumn<String> get title =>
-      $composableBuilder(column: $table.title, builder: (column) => column);
-
-  GeneratedColumn<String> get address =>
-      $composableBuilder(column: $table.address, builder: (column) => column);
-
-  GeneratedColumn<DateTime> get lastSyncedAt => $composableBuilder(
-      column: $table.lastSyncedAt, builder: (column) => column);
-
-  GeneratedColumn<DateTime> get createdAt =>
-      $composableBuilder(column: $table.createdAt, builder: (column) => column);
-
-  GeneratedColumn<DateTime> get updatedAt =>
-      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
-
-  GeneratedColumnWithTypeConverter<SyncStatus?, String> get syncStatus =>
-      $composableBuilder(
-          column: $table.syncStatus, builder: (column) => column);
-}
-
-class $$FavoritePlaceTableTableTableManager extends RootTableManager<
-    _$SynquillDatabase,
-    $FavoritePlaceTableTable,
-    FavoritePlace,
-    $$FavoritePlaceTableTableFilterComposer,
-    $$FavoritePlaceTableTableOrderingComposer,
-    $$FavoritePlaceTableTableAnnotationComposer,
-    $$FavoritePlaceTableTableCreateCompanionBuilder,
-    $$FavoritePlaceTableTableUpdateCompanionBuilder,
-    (
-      FavoritePlace,
-      BaseReferences<_$SynquillDatabase, $FavoritePlaceTableTable,
-          FavoritePlace>
-    ),
-    FavoritePlace,
-    PrefetchHooks Function()> {
-  $$FavoritePlaceTableTableTableManager(
-      _$SynquillDatabase db, $FavoritePlaceTableTable table)
-      : super(TableManagerState(
-          db: db,
-          table: table,
-          createFilteringComposer: () =>
-              $$FavoritePlaceTableTableFilterComposer($db: db, $table: table),
-          createOrderingComposer: () =>
-              $$FavoritePlaceTableTableOrderingComposer($db: db, $table: table),
-          createComputedFieldComposer: () =>
-              $$FavoritePlaceTableTableAnnotationComposer(
-                  $db: db, $table: table),
-          updateCompanionCallback: ({
-            Value<String> id = const Value.absent(),
-            Value<String> title = const Value.absent(),
-            Value<String> address = const Value.absent(),
-            Value<DateTime?> lastSyncedAt = const Value.absent(),
-            Value<DateTime?> createdAt = const Value.absent(),
-            Value<DateTime?> updatedAt = const Value.absent(),
-            Value<SyncStatus?> syncStatus = const Value.absent(),
-            Value<int> rowid = const Value.absent(),
-          }) =>
-              FavoritePlaceTableCompanion(
-            id: id,
-            title: title,
-            address: address,
-            lastSyncedAt: lastSyncedAt,
-            createdAt: createdAt,
-            updatedAt: updatedAt,
-            syncStatus: syncStatus,
-            rowid: rowid,
-          ),
-          createCompanionCallback: ({
-            required String id,
-            required String title,
-            required String address,
-            Value<DateTime?> lastSyncedAt = const Value.absent(),
-            Value<DateTime?> createdAt = const Value.absent(),
-            Value<DateTime?> updatedAt = const Value.absent(),
-            Value<SyncStatus?> syncStatus = const Value.absent(),
-            Value<int> rowid = const Value.absent(),
-          }) =>
-              FavoritePlaceTableCompanion.insert(
-            id: id,
-            title: title,
-            address: address,
-            lastSyncedAt: lastSyncedAt,
-            createdAt: createdAt,
-            updatedAt: updatedAt,
-            syncStatus: syncStatus,
-            rowid: rowid,
-          ),
-          withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
-              .toList(),
-          prefetchHooksCallback: null,
-        ));
-}
-
-typedef $$FavoritePlaceTableTableProcessedTableManager = ProcessedTableManager<
-    _$SynquillDatabase,
-    $FavoritePlaceTableTable,
-    FavoritePlace,
-    $$FavoritePlaceTableTableFilterComposer,
-    $$FavoritePlaceTableTableOrderingComposer,
-    $$FavoritePlaceTableTableAnnotationComposer,
-    $$FavoritePlaceTableTableCreateCompanionBuilder,
-    $$FavoritePlaceTableTableUpdateCompanionBuilder,
-    (
-      FavoritePlace,
-      BaseReferences<_$SynquillDatabase, $FavoritePlaceTableTable,
-          FavoritePlace>
-    ),
-    FavoritePlace,
-    PrefetchHooks Function()>;
+typedef $$UserTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$SynquillDatabase,
+      $UserTableTable,
+      User,
+      $$UserTableTableFilterComposer,
+      $$UserTableTableOrderingComposer,
+      $$UserTableTableAnnotationComposer,
+      $$UserTableTableCreateCompanionBuilder,
+      $$UserTableTableUpdateCompanionBuilder,
+      (User, BaseReferences<_$SynquillDatabase, $UserTableTable, User>),
+      User,
+      PrefetchHooks Function()
+    >;
 
 class $SynquillDatabaseManager {
   final _$SynquillDatabase _db;
   $SynquillDatabaseManager(this._db);
   $$SyncQueueItemsTableTableManager get syncQueueItems =>
       $$SyncQueueItemsTableTableManager(_db, _db.syncQueueItems);
+  $$FavoritePlaceTableTableTableManager get favoritePlaceTable =>
+      $$FavoritePlaceTableTableTableManager(_db, _db.favoritePlaceTable);
   $$GraphqlPostTableTableTableManager get graphqlPostTable =>
       $$GraphqlPostTableTableTableManager(_db, _db.graphqlPostTable);
-  $$PostTableTableTableManager get postTable =>
-      $$PostTableTableTableManager(_db, _db.postTable);
   $$LocalNoteTableTableTableManager get localNoteTable =>
       $$LocalNoteTableTableTableManager(_db, _db.localNoteTable);
   $$PlainModelTableTableTableManager get plainModelTable =>
       $$PlainModelTableTableTableManager(_db, _db.plainModelTable);
-  $$UserTableTableTableManager get userTable =>
-      $$UserTableTableTableManager(_db, _db.userTable);
+  $$PostTableTableTableManager get postTable =>
+      $$PostTableTableTableManager(_db, _db.postTable);
   $$TodoTableTableTableManager get todoTable =>
       $$TodoTableTableTableManager(_db, _db.todoTable);
-  $$FavoritePlaceTableTableTableManager get favoritePlaceTable =>
-      $$FavoritePlaceTableTableTableManager(_db, _db.favoritePlaceTable);
+  $$UserTableTableTableManager get userTable =>
+      $$UserTableTableTableManager(_db, _db.userTable);
 }

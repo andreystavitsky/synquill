@@ -515,7 +515,7 @@ class _ActiveRealtimeSubscription<T extends SynquillDataModel<T>> {
       (_) {
         _inFlightWork.remove(work);
       },
-      onError: (Object _, StackTrace __) {
+      onError: (Object _, StackTrace _) {
         _inFlightWork.remove(work);
       },
     );

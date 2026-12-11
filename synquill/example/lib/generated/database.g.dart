@@ -90,22 +90,22 @@ class SyncQueueItems extends Table {
 @DriftDatabase(
   tables: [
     SyncQueueItems,
+    FavoritePlaceTable,
     GraphqlPostTable,
-    PostTable,
     LocalNoteTable,
     PlainModelTable,
-    UserTable,
+    PostTable,
     TodoTable,
-    FavoritePlaceTable,
+    UserTable,
   ],
   daos: [
+    FavoritePlaceDao,
     GraphqlPostDao,
-    PostDao,
     LocalNoteDao,
     PlainModelDao,
-    UserDao,
+    PostDao,
     TodoDao,
-    FavoritePlaceDao,
+    UserDao,
   ],
 )
 /// Main database class for synced data storage
@@ -204,24 +204,24 @@ class SynquillDatabase extends _$SynquillDatabase {
 
   /// Returns user-defined table types
   List<Type> get userDefinedTables => [
+    FavoritePlaceTable,
     GraphqlPostTable,
-    PostTable,
     LocalNoteTable,
     PlainModelTable,
-    UserTable,
+    PostTable,
     TodoTable,
-    FavoritePlaceTable,
+    UserTable,
   ];
 
   /// Returns user-defined DAO types
   List<Type> get userDefinedDaos => [
+    FavoritePlaceDao,
     GraphqlPostDao,
-    PostDao,
     LocalNoteDao,
     PlainModelDao,
-    UserDao,
+    PostDao,
     TodoDao,
-    FavoritePlaceDao,
+    UserDao,
   ];
 
   /// Closes the database connection.

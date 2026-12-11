@@ -3,6 +3,32 @@
 
 part of '../synquill.generated.dart';
 
+/// Generated ID management extension for FavoritePlace
+extension FavoritePlaceIdManagement on FavoritePlace {
+  /// Whether this model uses server-generated IDs
+  bool get $usesServerGeneratedId => 
+      false;
+
+  /// Create a new model instance with a different ID
+  /// This is used during ID negotiation when server assigns a different ID
+  FavoritePlace $replaceIdEverywhere(String newId) {
+    final json = toJson();
+    json['id'] = newId;
+    return fromJson(json);
+  }
+
+  /// Whether this model currently has a temporary ID 
+  /// (always false for client-generated IDs)
+  bool get $hasTemporaryId => false;
+
+  /// Get temporary client ID for this model 
+  /// (always null for client-generated IDs)
+  String? get $temporaryClientId => null;
+}
+
+
+
+
 /// Generated ID management extension for GraphqlPost
 extension GraphqlPostIdManagement on GraphqlPost {
   /// Whether this model uses server-generated IDs
@@ -27,141 +53,6 @@ extension GraphqlPostIdManagement on GraphqlPost {
 }
 
 
-
-
-/// Generated ID management extension for Post
-extension PostIdManagement on Post {
-  /// Whether this model uses server-generated IDs
-  bool get $usesServerGeneratedId => 
-      false;
-
-  /// Create a new model instance with a different ID
-  /// This is used during ID negotiation when server assigns a different ID
-  Post $replaceIdEverywhere(String newId) {
-    final json = toJson();
-    json['id'] = newId;
-    return fromJson(json);
-  }
-
-  /// Whether this model currently has a temporary ID 
-  /// (always false for client-generated IDs)
-  bool get $hasTemporaryId => false;
-
-  /// Get temporary client ID for this model 
-  /// (always null for client-generated IDs)
-  String? get $temporaryClientId => null;
-}
-
-
-/// Generated extension methods for loading 
-/// related objects for Post
-extension PostRelationExtensions on Post {
-  /// Logger for the Post relation extensions.
-  static Logger get _log {
-    try {
-      return SynquillStorage.logger;
-    } catch (_) {
-      return Logger('PostRelationExtensions');
-    }
-  }
-
-  /// Load related User object
-  /// Uses foreign key field 'userId'
-  Future<User?> loadUser({
-    DataLoadPolicy? loadPolicy,
-    Map<String, String>? headers,
-    Map<String, dynamic>? extra,
-  }) async {
-    try {
-      final foreignKey = userId;
-      if (foreignKey == null) return null;
-      final database = DatabaseProvider.instance;
-      final repository = SynquillRepositoryProvider
-          .getFrom<User>(database);
-      return await repository.findOne(
-        foreignKey.toString(),
-        loadPolicy: loadPolicy ?? DataLoadPolicy.localOnly,
-        headers: headers,
-        extra: extra,
-      );
-    } catch (e, stackTrace) {
-      _log.severe(
-        'Failed to load User for $runtimeType[$id]',
-        e,
-        stackTrace,
-      );
-      rethrow;
-    }
-  }
-
-  /// Watch related User object as a stream
-  /// Uses foreign key field 'userId'
-  /// Automatically switches to new target when foreign key changes
-  ///
-  /// WARNING: Enabling [watchRemote] on relationships can lead to a high volume 
-  /// of concurrent WebSocket subscriptions if used inside list item views (N+1 subscriptions).
-  Stream<User?> watchUser({
-    DataLoadPolicy? loadPolicy,
-    bool watchRemote = false,
-    bool retryOnFail = true,
-    Map<String, String>? headers,
-    Map<String, dynamic>? extra,
-  }) {
-    try {
-      final database = DatabaseProvider.instance;
-      final sourceRepository = SynquillRepositoryProvider
-          .getFrom<Post>(database);
-      final targetRepository = SynquillRepositoryProvider
-          .getFrom<User>(database);
-
-      // Watch the source object for changes in foreign key
-      return sourceRepository.watchOne(
-        id,
-        loadPolicy: DataLoadPolicy.localOnly,
-        watchRemote: watchRemote,
-        retryOnFail: retryOnFail,
-        headers: headers,
-        extra: extra,
-      )
-          .map((sourceObject) {
-        if (sourceObject == null) {
-          return null;
-        }
-
-        final foreignKey = sourceObject.userId;
-        if (foreignKey == null) {
-          return null;
-        }
-
-        return sourceObject.userId.toString();
-      })
-          .distinct()
-          .switchMap((foreignKey) {
-        if (foreignKey == null) {
-          return Stream.value(null);
-        }
-
-        // Switch to watching the target object
-        return targetRepository.watchOne(
-          foreignKey,
-          loadPolicy: loadPolicy ?? DataLoadPolicy.localOnly,
-          watchRemote: watchRemote,
-          retryOnFail: retryOnFail,
-          headers: headers,
-          extra: extra,
-        );
-      });
-    } catch (e, stackTrace) {
-      _log.severe(
-        'Failed to watch User for Post[$id]',
-        e,
-        stackTrace,
-      );
-      rethrow;
-    }
-  }
-
-}
 
 
 /// Generated ID management extension for LocalNote
@@ -323,6 +214,276 @@ extension PlainModelIdManagement on PlainModel {
 }
 
 
+
+
+/// Generated ID management extension for Post
+extension PostIdManagement on Post {
+  /// Whether this model uses server-generated IDs
+  bool get $usesServerGeneratedId => 
+      false;
+
+  /// Create a new model instance with a different ID
+  /// This is used during ID negotiation when server assigns a different ID
+  Post $replaceIdEverywhere(String newId) {
+    final json = toJson();
+    json['id'] = newId;
+    return fromJson(json);
+  }
+
+  /// Whether this model currently has a temporary ID 
+  /// (always false for client-generated IDs)
+  bool get $hasTemporaryId => false;
+
+  /// Get temporary client ID for this model 
+  /// (always null for client-generated IDs)
+  String? get $temporaryClientId => null;
+}
+
+
+/// Generated extension methods for loading 
+/// related objects for Post
+extension PostRelationExtensions on Post {
+  /// Logger for the Post relation extensions.
+  static Logger get _log {
+    try {
+      return SynquillStorage.logger;
+    } catch (_) {
+      return Logger('PostRelationExtensions');
+    }
+  }
+
+  /// Load related User object
+  /// Uses foreign key field 'userId'
+  Future<User?> loadUser({
+    DataLoadPolicy? loadPolicy,
+    Map<String, String>? headers,
+    Map<String, dynamic>? extra,
+  }) async {
+    try {
+      final foreignKey = userId;
+      if (foreignKey == null) return null;
+      final database = DatabaseProvider.instance;
+      final repository = SynquillRepositoryProvider
+          .getFrom<User>(database);
+      return await repository.findOne(
+        foreignKey.toString(),
+        loadPolicy: loadPolicy ?? DataLoadPolicy.localOnly,
+        headers: headers,
+        extra: extra,
+      );
+    } catch (e, stackTrace) {
+      _log.severe(
+        'Failed to load User for $runtimeType[$id]',
+        e,
+        stackTrace,
+      );
+      rethrow;
+    }
+  }
+
+  /// Watch related User object as a stream
+  /// Uses foreign key field 'userId'
+  /// Automatically switches to new target when foreign key changes
+  ///
+  /// WARNING: Enabling [watchRemote] on relationships can lead to a high volume 
+  /// of concurrent WebSocket subscriptions if used inside list item views (N+1 subscriptions).
+  Stream<User?> watchUser({
+    DataLoadPolicy? loadPolicy,
+    bool watchRemote = false,
+    bool retryOnFail = true,
+    Map<String, String>? headers,
+    Map<String, dynamic>? extra,
+  }) {
+    try {
+      final database = DatabaseProvider.instance;
+      final sourceRepository = SynquillRepositoryProvider
+          .getFrom<Post>(database);
+      final targetRepository = SynquillRepositoryProvider
+          .getFrom<User>(database);
+
+      // Watch the source object for changes in foreign key
+      return sourceRepository.watchOne(
+        id,
+        loadPolicy: DataLoadPolicy.localOnly,
+        watchRemote: watchRemote,
+        retryOnFail: retryOnFail,
+        headers: headers,
+        extra: extra,
+      )
+          .map((sourceObject) {
+        if (sourceObject == null) {
+          return null;
+        }
+
+        final foreignKey = sourceObject.userId;
+        if (foreignKey == null) {
+          return null;
+        }
+
+        return sourceObject.userId.toString();
+      })
+          .distinct()
+          .switchMap((foreignKey) {
+        if (foreignKey == null) {
+          return Stream.value(null);
+        }
+
+        // Switch to watching the target object
+        return targetRepository.watchOne(
+          foreignKey,
+          loadPolicy: loadPolicy ?? DataLoadPolicy.localOnly,
+          watchRemote: watchRemote,
+          retryOnFail: retryOnFail,
+          headers: headers,
+          extra: extra,
+        );
+      });
+    } catch (e, stackTrace) {
+      _log.severe(
+        'Failed to watch User for Post[$id]',
+        e,
+        stackTrace,
+      );
+      rethrow;
+    }
+  }
+
+}
+
+
+/// Generated ID management extension for Todo
+extension TodoIdManagement on Todo {
+  /// Whether this model uses server-generated IDs
+  bool get $usesServerGeneratedId => 
+      false;
+
+  /// Create a new model instance with a different ID
+  /// This is used during ID negotiation when server assigns a different ID
+  Todo $replaceIdEverywhere(String newId) {
+    final json = toJson();
+    json['id'] = newId;
+    return fromJson(json);
+  }
+
+  /// Whether this model currently has a temporary ID 
+  /// (always false for client-generated IDs)
+  bool get $hasTemporaryId => false;
+
+  /// Get temporary client ID for this model 
+  /// (always null for client-generated IDs)
+  String? get $temporaryClientId => null;
+}
+
+
+/// Generated extension methods for loading 
+/// related objects for Todo
+extension TodoRelationExtensions on Todo {
+  /// Logger for the Todo relation extensions.
+  static Logger get _log {
+    try {
+      return SynquillStorage.logger;
+    } catch (_) {
+      return Logger('TodoRelationExtensions');
+    }
+  }
+
+  /// Load related User object
+  /// Uses foreign key field 'userId'
+  Future<User?> loadUser({
+    DataLoadPolicy? loadPolicy,
+    Map<String, String>? headers,
+    Map<String, dynamic>? extra,
+  }) async {
+    try {
+      final foreignKey = userId;
+      if (foreignKey == null) return null;
+      final database = DatabaseProvider.instance;
+      final repository = SynquillRepositoryProvider
+          .getFrom<User>(database);
+      return await repository.findOne(
+        foreignKey.toString(),
+        loadPolicy: loadPolicy ?? DataLoadPolicy.localOnly,
+        headers: headers,
+        extra: extra,
+      );
+    } catch (e, stackTrace) {
+      _log.severe(
+        'Failed to load User for $runtimeType[$id]',
+        e,
+        stackTrace,
+      );
+      rethrow;
+    }
+  }
+
+  /// Watch related User object as a stream
+  /// Uses foreign key field 'userId'
+  /// Automatically switches to new target when foreign key changes
+  ///
+  /// WARNING: Enabling [watchRemote] on relationships can lead to a high volume 
+  /// of concurrent WebSocket subscriptions if used inside list item views (N+1 subscriptions).
+  Stream<User?> watchUser({
+    DataLoadPolicy? loadPolicy,
+    bool watchRemote = false,
+    bool retryOnFail = true,
+    Map<String, String>? headers,
+    Map<String, dynamic>? extra,
+  }) {
+    try {
+      final database = DatabaseProvider.instance;
+      final sourceRepository = SynquillRepositoryProvider
+          .getFrom<Todo>(database);
+      final targetRepository = SynquillRepositoryProvider
+          .getFrom<User>(database);
+
+      // Watch the source object for changes in foreign key
+      return sourceRepository.watchOne(
+        id,
+        loadPolicy: DataLoadPolicy.localOnly,
+        watchRemote: watchRemote,
+        retryOnFail: retryOnFail,
+        headers: headers,
+        extra: extra,
+      )
+          .map((sourceObject) {
+        if (sourceObject == null) {
+          return null;
+        }
+
+        final foreignKey = sourceObject.userId;
+        if (foreignKey == null) {
+          return null;
+        }
+
+        return sourceObject.userId.toString();
+      })
+          .distinct()
+          .switchMap((foreignKey) {
+        if (foreignKey == null) {
+          return Stream.value(null);
+        }
+
+        // Switch to watching the target object
+        return targetRepository.watchOne(
+          foreignKey,
+          loadPolicy: loadPolicy ?? DataLoadPolicy.localOnly,
+          watchRemote: watchRemote,
+          retryOnFail: retryOnFail,
+          headers: headers,
+          extra: extra,
+        );
+      });
+    } catch (e, stackTrace) {
+      _log.severe(
+        'Failed to watch User for Todo[$id]',
+        e,
+        stackTrace,
+      );
+      rethrow;
+    }
+  }
+
+}
 
 
 /// Generated ID management extension for User
@@ -587,166 +748,5 @@ extension UserRelationExtensions on User {
   }
 
 }
-
-
-/// Generated ID management extension for Todo
-extension TodoIdManagement on Todo {
-  /// Whether this model uses server-generated IDs
-  bool get $usesServerGeneratedId => 
-      false;
-
-  /// Create a new model instance with a different ID
-  /// This is used during ID negotiation when server assigns a different ID
-  Todo $replaceIdEverywhere(String newId) {
-    final json = toJson();
-    json['id'] = newId;
-    return fromJson(json);
-  }
-
-  /// Whether this model currently has a temporary ID 
-  /// (always false for client-generated IDs)
-  bool get $hasTemporaryId => false;
-
-  /// Get temporary client ID for this model 
-  /// (always null for client-generated IDs)
-  String? get $temporaryClientId => null;
-}
-
-
-/// Generated extension methods for loading 
-/// related objects for Todo
-extension TodoRelationExtensions on Todo {
-  /// Logger for the Todo relation extensions.
-  static Logger get _log {
-    try {
-      return SynquillStorage.logger;
-    } catch (_) {
-      return Logger('TodoRelationExtensions');
-    }
-  }
-
-  /// Load related User object
-  /// Uses foreign key field 'userId'
-  Future<User?> loadUser({
-    DataLoadPolicy? loadPolicy,
-    Map<String, String>? headers,
-    Map<String, dynamic>? extra,
-  }) async {
-    try {
-      final foreignKey = userId;
-      if (foreignKey == null) return null;
-      final database = DatabaseProvider.instance;
-      final repository = SynquillRepositoryProvider
-          .getFrom<User>(database);
-      return await repository.findOne(
-        foreignKey.toString(),
-        loadPolicy: loadPolicy ?? DataLoadPolicy.localOnly,
-        headers: headers,
-        extra: extra,
-      );
-    } catch (e, stackTrace) {
-      _log.severe(
-        'Failed to load User for $runtimeType[$id]',
-        e,
-        stackTrace,
-      );
-      rethrow;
-    }
-  }
-
-  /// Watch related User object as a stream
-  /// Uses foreign key field 'userId'
-  /// Automatically switches to new target when foreign key changes
-  ///
-  /// WARNING: Enabling [watchRemote] on relationships can lead to a high volume 
-  /// of concurrent WebSocket subscriptions if used inside list item views (N+1 subscriptions).
-  Stream<User?> watchUser({
-    DataLoadPolicy? loadPolicy,
-    bool watchRemote = false,
-    bool retryOnFail = true,
-    Map<String, String>? headers,
-    Map<String, dynamic>? extra,
-  }) {
-    try {
-      final database = DatabaseProvider.instance;
-      final sourceRepository = SynquillRepositoryProvider
-          .getFrom<Todo>(database);
-      final targetRepository = SynquillRepositoryProvider
-          .getFrom<User>(database);
-
-      // Watch the source object for changes in foreign key
-      return sourceRepository.watchOne(
-        id,
-        loadPolicy: DataLoadPolicy.localOnly,
-        watchRemote: watchRemote,
-        retryOnFail: retryOnFail,
-        headers: headers,
-        extra: extra,
-      )
-          .map((sourceObject) {
-        if (sourceObject == null) {
-          return null;
-        }
-
-        final foreignKey = sourceObject.userId;
-        if (foreignKey == null) {
-          return null;
-        }
-
-        return sourceObject.userId.toString();
-      })
-          .distinct()
-          .switchMap((foreignKey) {
-        if (foreignKey == null) {
-          return Stream.value(null);
-        }
-
-        // Switch to watching the target object
-        return targetRepository.watchOne(
-          foreignKey,
-          loadPolicy: loadPolicy ?? DataLoadPolicy.localOnly,
-          watchRemote: watchRemote,
-          retryOnFail: retryOnFail,
-          headers: headers,
-          extra: extra,
-        );
-      });
-    } catch (e, stackTrace) {
-      _log.severe(
-        'Failed to watch User for Todo[$id]',
-        e,
-        stackTrace,
-      );
-      rethrow;
-    }
-  }
-
-}
-
-
-/// Generated ID management extension for FavoritePlace
-extension FavoritePlaceIdManagement on FavoritePlace {
-  /// Whether this model uses server-generated IDs
-  bool get $usesServerGeneratedId => 
-      false;
-
-  /// Create a new model instance with a different ID
-  /// This is used during ID negotiation when server assigns a different ID
-  FavoritePlace $replaceIdEverywhere(String newId) {
-    final json = toJson();
-    json['placeId'] = newId;
-    return fromJson(json);
-  }
-
-  /// Whether this model currently has a temporary ID 
-  /// (always false for client-generated IDs)
-  bool get $hasTemporaryId => false;
-
-  /// Get temporary client ID for this model 
-  /// (always null for client-generated IDs)
-  String? get $temporaryClientId => null;
-}
-
-
 
 

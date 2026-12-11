@@ -41,4 +41,5 @@ export 'src/runtime/model_extensions.dart';
 export 'src/runtime/network_task.dart';
 export 'src/runtime/request_queue.dart';
 export 'src/runtime/retry_executor.dart';
+export 'src/runtime/retry_policy.dart';
 export 'src/runtime/background_sync.dart';

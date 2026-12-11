@@ -323,6 +323,227 @@ mixin DaoHelpersMixin<Tbl extends Table, D>
 }
 
 
+/// Typed field selectors for FavoritePlace model
+class FavoritePlaceFields {
+  /// Field selector for id
+  static const FieldSelector<String> id = 
+      FieldSelector<String>('id', String);
+
+  /// Field selector for title
+  static const FieldSelector<String> title = 
+      FieldSelector<String>('title', String);
+
+  /// Field selector for address
+  static const FieldSelector<String> address = 
+      FieldSelector<String>('address', String);
+
+  /// Field selector for lastSyncedAt
+  static const FieldSelector<DateTime> lastSyncedAt = 
+      FieldSelector<DateTime>('lastSyncedAt', DateTime);
+
+  /// Field selector for createdAt
+  static const FieldSelector<DateTime> createdAt = 
+      FieldSelector<DateTime>('createdAt', DateTime);
+
+  /// Field selector for updatedAt
+  static const FieldSelector<DateTime> updatedAt = 
+      FieldSelector<DateTime>('updatedAt', DateTime);
+
+  /// Field selector for syncStatus
+  static const FieldSelector<SyncStatus> syncStatus = 
+      FieldSelector<SyncStatus>('syncStatus', SyncStatus);
+
+}
+
+
+
+/// Data Access Object for FavoritePlace operations
+/// 
+/// Provides CRUD operations and query methods for FavoritePlace entities
+/// in the SQLite database using Drift ORM.
+@DriftAccessor(tables: [FavoritePlaceTable])
+class FavoritePlaceDao extends DatabaseAccessor<SynquillDatabase>
+    with _$FavoritePlaceDaoMixin,
+       DaoHelpersMixin<FavoritePlaceTable, FavoritePlace>, 
+       BaseDaoMixin<FavoritePlace> {
+  /// Creates a new FavoritePlace DAO instance
+  FavoritePlaceDao(super.attachedDatabase);
+
+  /// Get all favoriteplaces as Drift data
+  Future<List<FavoritePlace>> getAllData() => select(favoritePlaceTable).get();
+
+  /// Get favoriteplace data by ID
+  Future<FavoritePlace?> getDataById(String id) =>
+      (select(favoritePlaceTable)..where((t) =>
+        t.id.equals(id))).getSingleOrNull();
+
+  /// Get all favoriteplaces as model objects
+  Future<List<FavoritePlace>> getAll({QueryParams? queryParams}) async {
+    queryParams ??= QueryParams.empty;
+    final query = select(favoritePlaceTable);
+    applyQueryParams(query, queryParams);
+    final dataList = await query.get();
+    return dataList;
+  }
+
+  /// Get favoriteplace by ID as model object
+  Future<FavoritePlace?> getById(String id, {QueryParams? queryParams}) async {
+    queryParams ??= QueryParams.empty;
+    final query = select(favoritePlaceTable)..where((t) => t.id.equals(id));
+    applyQueryParams(query, queryParams);
+    final data = await query.getSingleOrNull();
+    return data;
+  }
+
+  /// Insert or update favoriteplace
+  Future<int> insertOrUpdate(FavoritePlaceTableCompanion entry) =>
+      into(favoritePlaceTable).insertOnConflictUpdate(entry);
+
+  /// Save favoriteplace model
+  @override
+  Future<FavoritePlace> saveModel(FavoritePlace model) async {
+    final companion = 
+     FavoritePlaceTableCompanion(id: Value(model.id),
+        title: Value(model.title),
+        address: Value(model.address),
+        lastSyncedAt: Value(model.lastSyncedAt),
+        createdAt: Value(model.createdAt ?? DateTime.now()),
+        updatedAt: Value(model.updatedAt ?? DateTime.now()),
+        syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
+    await insertOrUpdate(companion);
+    return model;
+  }
+
+  /// Delete favoriteplace by ID
+  @override
+  Future<int> deleteById(String id) =>
+      (delete(favoritePlaceTable)..where((t) => t.id.equals(id))).go();
+
+  /// Watch all favoriteplaces as a stream
+  Stream<List<FavoritePlace>> watchAll({QueryParams? queryParams}) {
+    queryParams ??= QueryParams.empty;
+    final query = select(favoritePlaceTable);
+    applyQueryParams(query, queryParams);
+    return query.watch();
+  }
+
+  /// Watch favoriteplace by ID as a stream
+  Stream<FavoritePlace?> watchById(String id, {QueryParams? queryParams}) {
+    queryParams ??= QueryParams.empty;
+    final query = select(favoritePlaceTable)..where((t) => t.id.equals(id));
+    applyQueryParams(query, queryParams);
+    return query.watchSingleOrNull();
+  }
+
+  /// The primary table this DAO operates on.
+  @override
+  TableInfo<FavoritePlaceTable, FavoritePlace> get table => favoritePlaceTable;
+
+  /// Get column expression for a field name
+  @override
+  Expression<Object>? getColumnForField(String fieldName) {
+    switch (fieldName) {
+      case 'id':
+        return favoritePlaceTable.id;
+      case 'title':
+        return favoritePlaceTable.title;
+      case 'address':
+        return favoritePlaceTable.address;
+      case 'lastSyncedAt':
+        return favoritePlaceTable.lastSyncedAt;
+      case 'createdAt':
+        return favoritePlaceTable.createdAt;
+      case 'updatedAt':
+        return favoritePlaceTable.updatedAt;
+      case 'syncStatus':
+        return favoritePlaceTable.syncStatus;
+      default:
+        return null;
+    }
+  }
+
+  /// Get the data type for a field name
+  @override
+  String? getFieldType(String fieldName) {
+    switch (fieldName) {
+      case 'id':
+        return 'String';
+      case 'title':
+        return 'String';
+      case 'address':
+        return 'String';
+      case 'lastSyncedAt':
+        return 'DateTime';
+      case 'createdAt':
+        return 'DateTime';
+      case 'updatedAt':
+        return 'DateTime';
+      case 'syncStatus':
+        return 'SyncStatus';
+      default:
+        return null;
+    }
+  }
+
+  /// Create ordering term for sorting
+  @override
+  OrderingTerm createOrderingTerm(SortCondition sort, FavoritePlaceTable table) {
+    final column = getColumnForField(sort.field.fieldName);
+    if (column == null) {
+      throw ArgumentError('Unknown field for sorting: ${sort.field.fieldName}');
+    }
+
+    return OrderingTerm(
+      expression: column,
+      mode: sort.direction == SortDirection.ascending
+          ? OrderingMode.asc
+          : OrderingMode.desc,
+    );
+  }
+
+  // Implementation of BaseDaoMixin methods
+  @override
+  Future<FavoritePlace?> getByIdTyped(String id, 
+   {QueryParams? queryParams}) async {
+    return await getById(id, queryParams: queryParams);
+  }
+
+  @override
+  Future<List<FavoritePlace>> getAllTyped({QueryParams? queryParams}) async {
+    return await getAll(queryParams: queryParams);
+  }
+
+  @override
+  Stream<FavoritePlace?> watchByIdTyped(String id, {QueryParams? queryParams}) {
+    return watchById(id, queryParams: queryParams);
+  }
+
+  @override
+  Stream<List<FavoritePlace>> watchAllTyped({QueryParams? queryParams}) {
+    return watchAll(queryParams: queryParams);
+  }
+
+  /// Returns all favoriteplaces whose IDs are not in [excludedIds].
+  @override
+  Future<List<FavoritePlace>> getAllExcludingIds(
+    Set<String> excludedIds, {
+    QueryParams? queryParams,
+  }) async {
+    queryParams ??= QueryParams.empty;
+    final query = select(favoritePlaceTable)
+      ..where((t) => t.id.isNotIn(excludedIds.toList()));
+    applyQueryParams(query, queryParams);
+    return query.get();
+  }
+
+  /// Delete all favoriteplaces from the table
+  @override
+  Future<int> deleteAll() =>
+      delete(favoritePlaceTable).go();
+
+}
+
+
 /// Typed field selectors for GraphqlPost model
 class GraphqlPostFields {
   /// Field selector for id
@@ -549,236 +770,6 @@ class GraphqlPostDao extends DatabaseAccessor<SynquillDatabase>
   @override
   Future<int> deleteAll() =>
       delete(graphqlPostTable).go();
-
-}
-
-
-/// Typed field selectors for Post model
-class PostFields {
-  /// Field selector for id
-  static const FieldSelector<String> id = 
-      FieldSelector<String>('id', String);
-
-  /// Field selector for title
-  static const FieldSelector<String> title = 
-      FieldSelector<String>('title', String);
-
-  /// Field selector for body
-  static const FieldSelector<String> body = 
-      FieldSelector<String>('body', String);
-
-  /// Field selector for userId
-  static const FieldSelector<String> userId = 
-      FieldSelector<String>('userId', String);
-
-  /// Field selector for lastSyncedAt
-  static const FieldSelector<DateTime> lastSyncedAt = 
-      FieldSelector<DateTime>('lastSyncedAt', DateTime);
-
-  /// Field selector for createdAt
-  static const FieldSelector<DateTime> createdAt = 
-      FieldSelector<DateTime>('createdAt', DateTime);
-
-  /// Field selector for updatedAt
-  static const FieldSelector<DateTime> updatedAt = 
-      FieldSelector<DateTime>('updatedAt', DateTime);
-
-  /// Field selector for syncStatus
-  static const FieldSelector<SyncStatus> syncStatus = 
-      FieldSelector<SyncStatus>('syncStatus', SyncStatus);
-
-}
-
-
-
-/// Data Access Object for Post operations
-/// 
-/// Provides CRUD operations and query methods for Post entities
-/// in the SQLite database using Drift ORM.
-@DriftAccessor(tables: [PostTable])
-class PostDao extends DatabaseAccessor<SynquillDatabase>
-    with _$PostDaoMixin,
-       DaoHelpersMixin<PostTable, Post>, 
-       BaseDaoMixin<Post> {
-  /// Creates a new Post DAO instance
-  PostDao(super.attachedDatabase);
-
-  /// Get all posts as Drift data
-  Future<List<Post>> getAllData() => select(postTable).get();
-
-  /// Get post data by ID
-  Future<Post?> getDataById(String id) =>
-      (select(postTable)..where((t) =>
-        t.id.equals(id))).getSingleOrNull();
-
-  /// Get all posts as model objects
-  Future<List<Post>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(postTable);
-    applyQueryParams(query, queryParams);
-    final dataList = await query.get();
-    return dataList;
-  }
-
-  /// Get post by ID as model object
-  Future<Post?> getById(String id, {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(postTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
-    final data = await query.getSingleOrNull();
-    return data;
-  }
-
-  /// Insert or update post
-  Future<int> insertOrUpdate(PostTableCompanion entry) =>
-      into(postTable).insertOnConflictUpdate(entry);
-
-  /// Save post model
-  @override
-  Future<Post> saveModel(Post model) async {
-    final companion = 
-     PostTableCompanion(id: Value(model.id),
-        title: Value(model.title),
-        body: Value(model.body),
-        userId: Value(model.userId),
-        lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
-        updatedAt: Value(model.updatedAt ?? DateTime.now()),
-        syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
-    await insertOrUpdate(companion);
-    return model;
-  }
-
-  /// Delete post by ID
-  @override
-  Future<int> deleteById(String id) =>
-      (delete(postTable)..where((t) => t.id.equals(id))).go();
-
-  /// Watch all posts as a stream
-  Stream<List<Post>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(postTable);
-    applyQueryParams(query, queryParams);
-    return query.watch();
-  }
-
-  /// Watch post by ID as a stream
-  Stream<Post?> watchById(String id, {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(postTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
-    return query.watchSingleOrNull();
-  }
-
-  /// The primary table this DAO operates on.
-  @override
-  TableInfo<PostTable, Post> get table => postTable;
-
-  /// Get column expression for a field name
-  @override
-  Expression<Object>? getColumnForField(String fieldName) {
-    switch (fieldName) {
-      case 'id':
-        return postTable.id;
-      case 'title':
-        return postTable.title;
-      case 'body':
-        return postTable.body;
-      case 'userId':
-        return postTable.userId;
-      case 'lastSyncedAt':
-        return postTable.lastSyncedAt;
-      case 'createdAt':
-        return postTable.createdAt;
-      case 'updatedAt':
-        return postTable.updatedAt;
-      case 'syncStatus':
-        return postTable.syncStatus;
-      default:
-        return null;
-    }
-  }
-
-  /// Get the data type for a field name
-  @override
-  String? getFieldType(String fieldName) {
-    switch (fieldName) {
-      case 'id':
-        return 'String';
-      case 'title':
-        return 'String';
-      case 'body':
-        return 'String';
-      case 'userId':
-        return 'String';
-      case 'lastSyncedAt':
-        return 'DateTime';
-      case 'createdAt':
-        return 'DateTime';
-      case 'updatedAt':
-        return 'DateTime';
-      case 'syncStatus':
-        return 'SyncStatus';
-      default:
-        return null;
-    }
-  }
-
-  /// Create ordering term for sorting
-  @override
-  OrderingTerm createOrderingTerm(SortCondition sort, PostTable table) {
-    final column = getColumnForField(sort.field.fieldName);
-    if (column == null) {
-      throw ArgumentError('Unknown field for sorting: ${sort.field.fieldName}');
-    }
-
-    return OrderingTerm(
-      expression: column,
-      mode: sort.direction == SortDirection.ascending
-          ? OrderingMode.asc
-          : OrderingMode.desc,
-    );
-  }
-
-  // Implementation of BaseDaoMixin methods
-  @override
-  Future<Post?> getByIdTyped(String id, 
-   {QueryParams? queryParams}) async {
-    return await getById(id, queryParams: queryParams);
-  }
-
-  @override
-  Future<List<Post>> getAllTyped({QueryParams? queryParams}) async {
-    return await getAll(queryParams: queryParams);
-  }
-
-  @override
-  Stream<Post?> watchByIdTyped(String id, {QueryParams? queryParams}) {
-    return watchById(id, queryParams: queryParams);
-  }
-
-  @override
-  Stream<List<Post>> watchAllTyped({QueryParams? queryParams}) {
-    return watchAll(queryParams: queryParams);
-  }
-
-  /// Returns all posts whose IDs are not in [excludedIds].
-  @override
-  Future<List<Post>> getAllExcludingIds(
-    Set<String> excludedIds, {
-    QueryParams? queryParams,
-  }) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(postTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
-    return query.get();
-  }
-
-  /// Delete all posts from the table
-  @override
-  Future<int> deleteAll() =>
-      delete(postTable).go();
 
 }
 
@@ -1234,15 +1225,23 @@ class PlainModelDao extends DatabaseAccessor<SynquillDatabase>
 }
 
 
-/// Typed field selectors for User model
-class UserFields {
+/// Typed field selectors for Post model
+class PostFields {
   /// Field selector for id
   static const FieldSelector<String> id = 
       FieldSelector<String>('id', String);
 
-  /// Field selector for name
-  static const FieldSelector<String> name = 
-      FieldSelector<String>('name', String);
+  /// Field selector for title
+  static const FieldSelector<String> title = 
+      FieldSelector<String>('title', String);
+
+  /// Field selector for body
+  static const FieldSelector<String> body = 
+      FieldSelector<String>('body', String);
+
+  /// Field selector for userId
+  static const FieldSelector<String> userId = 
+      FieldSelector<String>('userId', String);
 
   /// Field selector for lastSyncedAt
   static const FieldSelector<DateTime> lastSyncedAt = 
@@ -1264,54 +1263,56 @@ class UserFields {
 
 
 
-/// Data Access Object for User operations
+/// Data Access Object for Post operations
 /// 
-/// Provides CRUD operations and query methods for User entities
+/// Provides CRUD operations and query methods for Post entities
 /// in the SQLite database using Drift ORM.
-@DriftAccessor(tables: [UserTable])
-class UserDao extends DatabaseAccessor<SynquillDatabase>
-    with _$UserDaoMixin,
-       DaoHelpersMixin<UserTable, User>, 
-       BaseDaoMixin<User> {
-  /// Creates a new User DAO instance
-  UserDao(super.attachedDatabase);
+@DriftAccessor(tables: [PostTable])
+class PostDao extends DatabaseAccessor<SynquillDatabase>
+    with _$PostDaoMixin,
+       DaoHelpersMixin<PostTable, Post>, 
+       BaseDaoMixin<Post> {
+  /// Creates a new Post DAO instance
+  PostDao(super.attachedDatabase);
 
-  /// Get all users as Drift data
-  Future<List<User>> getAllData() => select(userTable).get();
+  /// Get all posts as Drift data
+  Future<List<Post>> getAllData() => select(postTable).get();
 
-  /// Get user data by ID
-  Future<User?> getDataById(String id) =>
-      (select(userTable)..where((t) =>
+  /// Get post data by ID
+  Future<Post?> getDataById(String id) =>
+      (select(postTable)..where((t) =>
         t.id.equals(id))).getSingleOrNull();
 
-  /// Get all users as model objects
-  Future<List<User>> getAll({QueryParams? queryParams}) async {
+  /// Get all posts as model objects
+  Future<List<Post>> getAll({QueryParams? queryParams}) async {
     queryParams ??= QueryParams.empty;
-    final query = select(userTable);
+    final query = select(postTable);
     applyQueryParams(query, queryParams);
     final dataList = await query.get();
     return dataList;
   }
 
-  /// Get user by ID as model object
-  Future<User?> getById(String id, {QueryParams? queryParams}) async {
+  /// Get post by ID as model object
+  Future<Post?> getById(String id, {QueryParams? queryParams}) async {
     queryParams ??= QueryParams.empty;
-    final query = select(userTable)..where((t) => t.id.equals(id));
+    final query = select(postTable)..where((t) => t.id.equals(id));
     applyQueryParams(query, queryParams);
     final data = await query.getSingleOrNull();
     return data;
   }
 
-  /// Insert or update user
-  Future<int> insertOrUpdate(UserTableCompanion entry) =>
-      into(userTable).insertOnConflictUpdate(entry);
+  /// Insert or update post
+  Future<int> insertOrUpdate(PostTableCompanion entry) =>
+      into(postTable).insertOnConflictUpdate(entry);
 
-  /// Save user model
+  /// Save post model
   @override
-  Future<User> saveModel(User model) async {
+  Future<Post> saveModel(Post model) async {
     final companion = 
-     UserTableCompanion(id: Value(model.id),
-        name: Value(model.name),
+     PostTableCompanion(id: Value(model.id),
+        title: Value(model.title),
+        body: Value(model.body),
+        userId: Value(model.userId),
         lastSyncedAt: Value(model.lastSyncedAt),
         createdAt: Value(model.createdAt ?? DateTime.now()),
         updatedAt: Value(model.updatedAt ?? DateTime.now()),
@@ -1320,47 +1321,51 @@ class UserDao extends DatabaseAccessor<SynquillDatabase>
     return model;
   }
 
-  /// Delete user by ID
+  /// Delete post by ID
   @override
   Future<int> deleteById(String id) =>
-      (delete(userTable)..where((t) => t.id.equals(id))).go();
+      (delete(postTable)..where((t) => t.id.equals(id))).go();
 
-  /// Watch all users as a stream
-  Stream<List<User>> watchAll({QueryParams? queryParams}) {
+  /// Watch all posts as a stream
+  Stream<List<Post>> watchAll({QueryParams? queryParams}) {
     queryParams ??= QueryParams.empty;
-    final query = select(userTable);
+    final query = select(postTable);
     applyQueryParams(query, queryParams);
     return query.watch();
   }
 
-  /// Watch user by ID as a stream
-  Stream<User?> watchById(String id, {QueryParams? queryParams}) {
+  /// Watch post by ID as a stream
+  Stream<Post?> watchById(String id, {QueryParams? queryParams}) {
     queryParams ??= QueryParams.empty;
-    final query = select(userTable)..where((t) => t.id.equals(id));
+    final query = select(postTable)..where((t) => t.id.equals(id));
     applyQueryParams(query, queryParams);
     return query.watchSingleOrNull();
   }
 
   /// The primary table this DAO operates on.
   @override
-  TableInfo<UserTable, User> get table => userTable;
+  TableInfo<PostTable, Post> get table => postTable;
 
   /// Get column expression for a field name
   @override
   Expression<Object>? getColumnForField(String fieldName) {
     switch (fieldName) {
       case 'id':
-        return userTable.id;
-      case 'name':
-        return userTable.name;
+        return postTable.id;
+      case 'title':
+        return postTable.title;
+      case 'body':
+        return postTable.body;
+      case 'userId':
+        return postTable.userId;
       case 'lastSyncedAt':
-        return userTable.lastSyncedAt;
+        return postTable.lastSyncedAt;
       case 'createdAt':
-        return userTable.createdAt;
+        return postTable.createdAt;
       case 'updatedAt':
-        return userTable.updatedAt;
+        return postTable.updatedAt;
       case 'syncStatus':
-        return userTable.syncStatus;
+        return postTable.syncStatus;
       default:
         return null;
     }
@@ -1372,7 +1377,11 @@ class UserDao extends DatabaseAccessor<SynquillDatabase>
     switch (fieldName) {
       case 'id':
         return 'String';
-      case 'name':
+      case 'title':
+        return 'String';
+      case 'body':
+        return 'String';
+      case 'userId':
         return 'String';
       case 'lastSyncedAt':
         return 'DateTime';
@@ -1389,7 +1398,7 @@ class UserDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Create ordering term for sorting
   @override
-  OrderingTerm createOrderingTerm(SortCondition sort, UserTable table) {
+  OrderingTerm createOrderingTerm(SortCondition sort, PostTable table) {
     final column = getColumnForField(sort.field.fieldName);
     if (column == null) {
       throw ArgumentError('Unknown field for sorting: ${sort.field.fieldName}');
@@ -1405,43 +1414,43 @@ class UserDao extends DatabaseAccessor<SynquillDatabase>
 
   // Implementation of BaseDaoMixin methods
   @override
-  Future<User?> getByIdTyped(String id, 
+  Future<Post?> getByIdTyped(String id, 
    {QueryParams? queryParams}) async {
     return await getById(id, queryParams: queryParams);
   }
 
   @override
-  Future<List<User>> getAllTyped({QueryParams? queryParams}) async {
+  Future<List<Post>> getAllTyped({QueryParams? queryParams}) async {
     return await getAll(queryParams: queryParams);
   }
 
   @override
-  Stream<User?> watchByIdTyped(String id, {QueryParams? queryParams}) {
+  Stream<Post?> watchByIdTyped(String id, {QueryParams? queryParams}) {
     return watchById(id, queryParams: queryParams);
   }
 
   @override
-  Stream<List<User>> watchAllTyped({QueryParams? queryParams}) {
+  Stream<List<Post>> watchAllTyped({QueryParams? queryParams}) {
     return watchAll(queryParams: queryParams);
   }
 
-  /// Returns all users whose IDs are not in [excludedIds].
+  /// Returns all posts whose IDs are not in [excludedIds].
   @override
-  Future<List<User>> getAllExcludingIds(
+  Future<List<Post>> getAllExcludingIds(
     Set<String> excludedIds, {
     QueryParams? queryParams,
   }) async {
     queryParams ??= QueryParams.empty;
-    final query = select(userTable)
+    final query = select(postTable)
       ..where((t) => t.id.isNotIn(excludedIds.toList()));
     applyQueryParams(query, queryParams);
     return query.get();
   }
 
-  /// Delete all users from the table
+  /// Delete all posts from the table
   @override
   Future<int> deleteAll() =>
-      delete(userTable).go();
+      delete(postTable).go();
 
 }
 
@@ -1730,19 +1739,15 @@ class TodoDao extends DatabaseAccessor<SynquillDatabase>
 }
 
 
-/// Typed field selectors for FavoritePlace model
-class FavoritePlaceFields {
+/// Typed field selectors for User model
+class UserFields {
   /// Field selector for id
   static const FieldSelector<String> id = 
       FieldSelector<String>('id', String);
 
-  /// Field selector for title
-  static const FieldSelector<String> title = 
-      FieldSelector<String>('title', String);
-
-  /// Field selector for address
-  static const FieldSelector<String> address = 
-      FieldSelector<String>('address', String);
+  /// Field selector for name
+  static const FieldSelector<String> name = 
+      FieldSelector<String>('name', String);
 
   /// Field selector for lastSyncedAt
   static const FieldSelector<DateTime> lastSyncedAt = 
@@ -1764,55 +1769,54 @@ class FavoritePlaceFields {
 
 
 
-/// Data Access Object for FavoritePlace operations
+/// Data Access Object for User operations
 /// 
-/// Provides CRUD operations and query methods for FavoritePlace entities
+/// Provides CRUD operations and query methods for User entities
 /// in the SQLite database using Drift ORM.
-@DriftAccessor(tables: [FavoritePlaceTable])
-class FavoritePlaceDao extends DatabaseAccessor<SynquillDatabase>
-    with _$FavoritePlaceDaoMixin,
-       DaoHelpersMixin<FavoritePlaceTable, FavoritePlace>, 
-       BaseDaoMixin<FavoritePlace> {
-  /// Creates a new FavoritePlace DAO instance
-  FavoritePlaceDao(super.attachedDatabase);
+@DriftAccessor(tables: [UserTable])
+class UserDao extends DatabaseAccessor<SynquillDatabase>
+    with _$UserDaoMixin,
+       DaoHelpersMixin<UserTable, User>, 
+       BaseDaoMixin<User> {
+  /// Creates a new User DAO instance
+  UserDao(super.attachedDatabase);
 
-  /// Get all favoriteplaces as Drift data
-  Future<List<FavoritePlace>> getAllData() => select(favoritePlaceTable).get();
+  /// Get all users as Drift data
+  Future<List<User>> getAllData() => select(userTable).get();
 
-  /// Get favoriteplace data by ID
-  Future<FavoritePlace?> getDataById(String id) =>
-      (select(favoritePlaceTable)..where((t) =>
+  /// Get user data by ID
+  Future<User?> getDataById(String id) =>
+      (select(userTable)..where((t) =>
         t.id.equals(id))).getSingleOrNull();
 
-  /// Get all favoriteplaces as model objects
-  Future<List<FavoritePlace>> getAll({QueryParams? queryParams}) async {
+  /// Get all users as model objects
+  Future<List<User>> getAll({QueryParams? queryParams}) async {
     queryParams ??= QueryParams.empty;
-    final query = select(favoritePlaceTable);
+    final query = select(userTable);
     applyQueryParams(query, queryParams);
     final dataList = await query.get();
     return dataList;
   }
 
-  /// Get favoriteplace by ID as model object
-  Future<FavoritePlace?> getById(String id, {QueryParams? queryParams}) async {
+  /// Get user by ID as model object
+  Future<User?> getById(String id, {QueryParams? queryParams}) async {
     queryParams ??= QueryParams.empty;
-    final query = select(favoritePlaceTable)..where((t) => t.id.equals(id));
+    final query = select(userTable)..where((t) => t.id.equals(id));
     applyQueryParams(query, queryParams);
     final data = await query.getSingleOrNull();
     return data;
   }
 
-  /// Insert or update favoriteplace
-  Future<int> insertOrUpdate(FavoritePlaceTableCompanion entry) =>
-      into(favoritePlaceTable).insertOnConflictUpdate(entry);
+  /// Insert or update user
+  Future<int> insertOrUpdate(UserTableCompanion entry) =>
+      into(userTable).insertOnConflictUpdate(entry);
 
-  /// Save favoriteplace model
+  /// Save user model
   @override
-  Future<FavoritePlace> saveModel(FavoritePlace model) async {
+  Future<User> saveModel(User model) async {
     final companion = 
-     FavoritePlaceTableCompanion(id: Value(model.id),
-        title: Value(model.title),
-        address: Value(model.address),
+     UserTableCompanion(id: Value(model.id),
+        name: Value(model.name),
         lastSyncedAt: Value(model.lastSyncedAt),
         createdAt: Value(model.createdAt ?? DateTime.now()),
         updatedAt: Value(model.updatedAt ?? DateTime.now()),
@@ -1821,49 +1825,47 @@ class FavoritePlaceDao extends DatabaseAccessor<SynquillDatabase>
     return model;
   }
 
-  /// Delete favoriteplace by ID
+  /// Delete user by ID
   @override
   Future<int> deleteById(String id) =>
-      (delete(favoritePlaceTable)..where((t) => t.id.equals(id))).go();
+      (delete(userTable)..where((t) => t.id.equals(id))).go();
 
-  /// Watch all favoriteplaces as a stream
-  Stream<List<FavoritePlace>> watchAll({QueryParams? queryParams}) {
+  /// Watch all users as a stream
+  Stream<List<User>> watchAll({QueryParams? queryParams}) {
     queryParams ??= QueryParams.empty;
-    final query = select(favoritePlaceTable);
+    final query = select(userTable);
     applyQueryParams(query, queryParams);
     return query.watch();
   }
 
-  /// Watch favoriteplace by ID as a stream
-  Stream<FavoritePlace?> watchById(String id, {QueryParams? queryParams}) {
+  /// Watch user by ID as a stream
+  Stream<User?> watchById(String id, {QueryParams? queryParams}) {
     queryParams ??= QueryParams.empty;
-    final query = select(favoritePlaceTable)..where((t) => t.id.equals(id));
+    final query = select(userTable)..where((t) => t.id.equals(id));
     applyQueryParams(query, queryParams);
     return query.watchSingleOrNull();
   }
 
   /// The primary table this DAO operates on.
   @override
-  TableInfo<FavoritePlaceTable, FavoritePlace> get table => favoritePlaceTable;
+  TableInfo<UserTable, User> get table => userTable;
 
   /// Get column expression for a field name
   @override
   Expression<Object>? getColumnForField(String fieldName) {
     switch (fieldName) {
       case 'id':
-        return favoritePlaceTable.id;
-      case 'title':
-        return favoritePlaceTable.title;
-      case 'address':
-        return favoritePlaceTable.address;
+        return userTable.id;
+      case 'name':
+        return userTable.name;
       case 'lastSyncedAt':
-        return favoritePlaceTable.lastSyncedAt;
+        return userTable.lastSyncedAt;
       case 'createdAt':
-        return favoritePlaceTable.createdAt;
+        return userTable.createdAt;
       case 'updatedAt':
-        return favoritePlaceTable.updatedAt;
+        return userTable.updatedAt;
       case 'syncStatus':
-        return favoritePlaceTable.syncStatus;
+        return userTable.syncStatus;
       default:
         return null;
     }
@@ -1875,9 +1877,7 @@ class FavoritePlaceDao extends DatabaseAccessor<SynquillDatabase>
     switch (fieldName) {
       case 'id':
         return 'String';
-      case 'title':
-        return 'String';
-      case 'address':
+      case 'name':
         return 'String';
       case 'lastSyncedAt':
         return 'DateTime';
@@ -1894,7 +1894,7 @@ class FavoritePlaceDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Create ordering term for sorting
   @override
-  OrderingTerm createOrderingTerm(SortCondition sort, FavoritePlaceTable table) {
+  OrderingTerm createOrderingTerm(SortCondition sort, UserTable table) {
     final column = getColumnForField(sort.field.fieldName);
     if (column == null) {
       throw ArgumentError('Unknown field for sorting: ${sort.field.fieldName}');
@@ -1910,43 +1910,43 @@ class FavoritePlaceDao extends DatabaseAccessor<SynquillDatabase>
 
   // Implementation of BaseDaoMixin methods
   @override
-  Future<FavoritePlace?> getByIdTyped(String id, 
+  Future<User?> getByIdTyped(String id, 
    {QueryParams? queryParams}) async {
     return await getById(id, queryParams: queryParams);
   }
 
   @override
-  Future<List<FavoritePlace>> getAllTyped({QueryParams? queryParams}) async {
+  Future<List<User>> getAllTyped({QueryParams? queryParams}) async {
     return await getAll(queryParams: queryParams);
   }
 
   @override
-  Stream<FavoritePlace?> watchByIdTyped(String id, {QueryParams? queryParams}) {
+  Stream<User?> watchByIdTyped(String id, {QueryParams? queryParams}) {
     return watchById(id, queryParams: queryParams);
   }
 
   @override
-  Stream<List<FavoritePlace>> watchAllTyped({QueryParams? queryParams}) {
+  Stream<List<User>> watchAllTyped({QueryParams? queryParams}) {
     return watchAll(queryParams: queryParams);
   }
 
-  /// Returns all favoriteplaces whose IDs are not in [excludedIds].
+  /// Returns all users whose IDs are not in [excludedIds].
   @override
-  Future<List<FavoritePlace>> getAllExcludingIds(
+  Future<List<User>> getAllExcludingIds(
     Set<String> excludedIds, {
     QueryParams? queryParams,
   }) async {
     queryParams ??= QueryParams.empty;
-    final query = select(favoritePlaceTable)
+    final query = select(userTable)
       ..where((t) => t.id.isNotIn(excludedIds.toList()));
     applyQueryParams(query, queryParams);
     return query.get();
   }
 
-  /// Delete all favoriteplaces from the table
+  /// Delete all users from the table
   @override
   Future<int> deleteAll() =>
-      delete(favoritePlaceTable).go();
+      delete(userTable).go();
 
 }
 

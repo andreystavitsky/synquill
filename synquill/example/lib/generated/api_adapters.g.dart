@@ -4,27 +4,32 @@
 
 part of '../synquill.generated.dart';
 
+/// Generated adapter for FavoritePlace
+class _FavoritePlaceAdapter extends BasicApiAdapter<FavoritePlace>
+     with JsonApiAdapter<FavoritePlace>, FavoritePlaceApiAdapter {
+  @override
+  FavoritePlace fromJson(Map<String, dynamic> json) {
+    return FavoritePlace.fromJson(json);
+  }
+
+  @override
+  Map<String, dynamic> toJson(FavoritePlace model) {
+    return model.toJson();
+  }
+}
+
+
 /// Generated adapter for GraphqlPost
 class _GraphqlPostAdapter extends GraphQLApiAdapter<GraphqlPost>
      with GraphqlPostApiAdapter {
   @override
   GraphqlPost fromJson(Map<String, dynamic> json) {
-    // Try to call fromJson if it exists, otherwise throw
-    try {
-      return GraphqlPost.fromJson(json);
-    } on NoSuchMethodError {
-      throw UnimplementedError('fromJson not implemented for GraphqlPost');
-    }
+    return GraphqlPost.fromJson(json);
   }
 
   @override
   Map<String, dynamic> toJson(GraphqlPost model) {
-    // Try to call toJson if it exists, otherwise throw
-    try {
-      return model.toJson();
-    } on NoSuchMethodError {
-      throw UnimplementedError('toJson not implemented for GraphqlPost');
-    }
+    return model.toJson();
   }
 }
 
@@ -34,47 +39,12 @@ class _PostAdapter extends BasicApiAdapter<Post>
      with JsonApiAdapter<Post>, PostApiAdapter {
   @override
   Post fromJson(Map<String, dynamic> json) {
-    // Try to call fromJson if it exists, otherwise throw
-    try {
-      return Post.fromJson(json);
-    } on NoSuchMethodError {
-      throw UnimplementedError('fromJson not implemented for Post');
-    }
+    return Post.fromJson(json);
   }
 
   @override
   Map<String, dynamic> toJson(Post model) {
-    // Try to call toJson if it exists, otherwise throw
-    try {
-      return model.toJson();
-    } on NoSuchMethodError {
-      throw UnimplementedError('toJson not implemented for Post');
-    }
-  }
-}
-
-
-/// Generated adapter for User
-class _UserAdapter extends BasicApiAdapter<User>
-     with JsonApiAdapter<User>, UserApiAdapter {
-  @override
-  User fromJson(Map<String, dynamic> json) {
-    // Try to call fromJson if it exists, otherwise throw
-    try {
-      return User.fromJson(json);
-    } on NoSuchMethodError {
-      throw UnimplementedError('fromJson not implemented for User');
-    }
-  }
-
-  @override
-  Map<String, dynamic> toJson(User model) {
-    // Try to call toJson if it exists, otherwise throw
-    try {
-      return model.toJson();
-    } on NoSuchMethodError {
-      throw UnimplementedError('toJson not implemented for User');
-    }
+    return model.toJson();
   }
 }
 
@@ -84,47 +54,27 @@ class _TodoAdapter extends BasicApiAdapter<Todo>
      with JsonApiAdapter<Todo>, TodoApiAdapter {
   @override
   Todo fromJson(Map<String, dynamic> json) {
-    // Try to call fromJson if it exists, otherwise throw
-    try {
-      return Todo.fromJson(json);
-    } on NoSuchMethodError {
-      throw UnimplementedError('fromJson not implemented for Todo');
-    }
+    return Todo.fromJson(json);
   }
 
   @override
   Map<String, dynamic> toJson(Todo model) {
-    // Try to call toJson if it exists, otherwise throw
-    try {
-      return model.toJson();
-    } on NoSuchMethodError {
-      throw UnimplementedError('toJson not implemented for Todo');
-    }
+    return model.toJson();
   }
 }
 
 
-/// Generated adapter for FavoritePlace
-class _FavoritePlaceAdapter extends BasicApiAdapter<FavoritePlace>
-     with JsonApiAdapter<FavoritePlace>, FavoritePlaceApiAdapter {
+/// Generated adapter for User
+class _UserAdapter extends BasicApiAdapter<User>
+     with JsonApiAdapter<User>, UserApiAdapter {
   @override
-  FavoritePlace fromJson(Map<String, dynamic> json) {
-    // Try to call fromJson if it exists, otherwise throw
-    try {
-      return FavoritePlace.fromJson(json);
-    } on NoSuchMethodError {
-      throw UnimplementedError('fromJson not implemented for FavoritePlace');
-    }
+  User fromJson(Map<String, dynamic> json) {
+    return User.fromJson(json);
   }
 
   @override
-  Map<String, dynamic> toJson(FavoritePlace model) {
-    // Try to call toJson if it exists, otherwise throw
-    try {
-      return model.toJson();
-    } on NoSuchMethodError {
-      throw UnimplementedError('toJson not implemented for FavoritePlace');
-    }
+  Map<String, dynamic> toJson(User model) {
+    return model.toJson();
   }
 }
 

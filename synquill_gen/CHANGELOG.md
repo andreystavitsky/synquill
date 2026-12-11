@@ -1,3 +1,20 @@
+## 0.10.0
+
+### Added
+- Added code generation support for `SupabaseApiAdapter`-backed repositories:
+  detects `SupabaseApiAdapter` superclass constraints on adapter mixins,
+  generates adapters extending `SupabaseApiAdapter<Model>`, and automatically
+  imports `package:synquill_supabase/synquill_supabase.dart` in generated
+  aggregate files.
+- Added build-time validation rejecting conflicting `GraphQLApiAdapter` and
+  `SupabaseApiAdapter` mixins on the same model.
+
+### Changed
+- Raised minimum Dart SDK constraint to `>=3.10.0 <4.0.0` and updated code
+  generation dependencies (`analyzer: '>=13.0.0 <15.0.0'`,
+  `build: '>=3.0.0 <6.0.0'`, `source_gen: '>=3.0.0 <5.0.0'`,
+  `drift_dev: ^2.35.0`, `synquill_utils: ^0.10.0`).
+
 ## 0.9.0
 
 ### Added

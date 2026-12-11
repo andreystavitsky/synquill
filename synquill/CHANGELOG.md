@@ -1,3 +1,17 @@
+## 0.10.0
+
+### Added
+- Added Supabase backend integration support via the companion
+  `synquill_supabase` package and documented it in `doc/supabase-adapter.md`.
+- Exported `RetryPolicy` from `package:synquill/synquill.dart`.
+
+### Changed
+- Raised minimum Dart SDK constraint to `>=3.10.0 <4.0.0` and updated
+  dependency constraints (`dio: ^5.10.0`, `drift: ^2.35.0`,
+  `synquill_utils: ^0.10.0`, `synquill_gen: ^0.10.0`).
+- Added `DioExceptionType.transformTimeout` handling in `ErrorHandlingMixin`
+  and `RetryPolicy`.
+
 ## 0.9.1
 
 ### Changed

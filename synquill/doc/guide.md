@@ -1,6 +1,6 @@
 # Synquill Guide
 
-This comprehensive guide covers all core concepts and features of Synquill, a powerful Flutter package for offline-first data management with automatic REST API synchronization.
+This comprehensive guide covers all core concepts and features of Synquill, a powerful Flutter package for offline-first data management with automatic REST, GraphQL, and Supabase API synchronization.
 
 ## Table of Contents
 
@@ -485,7 +485,7 @@ subscription?.cancel();
 
 > **Note**: By default, reactive streams monitor local database changes. You can enable automatic, real-time remote updates by passing the `watchRemote: true` parameter (along with optional `retryOnFail: true` for automatic reconnection) to `watchOne` and `watchAll` methods.
 > 
-> **Important Limitation**: Real-time remote updates require a `RealtimeApiAdapter` (such as the GraphQL adapter with subscription support). The standard HTTP REST adapter (`BasicApiAdapter`) **does not** support real-time streaming out of the box; calling `watchRemote: true` on models using it will throw an `UnsupportedError`. See [GraphQL Adapter Guide](graphql-adapter.md) and [API Adapter Guide](api-adapters.md#real-time--watchremote-limitation) for details.
+> **Important Limitation**: Real-time remote updates require a `RealtimeApiAdapter` (such as the GraphQL or Supabase adapter with real-time subscription support). The standard HTTP REST adapter (`BasicApiAdapter`) **does not** support real-time streaming out of the box; calling `watchRemote: true` on models using it will throw an `UnsupportedError`. See [GraphQL Adapter Guide](graphql-adapter.md), [Supabase Adapter Guide](supabase-adapter.md), and [API Adapter Guide](api-adapters.md#real-time--watchremote-limitation) for details.
 
 ### Repository Change Events
 

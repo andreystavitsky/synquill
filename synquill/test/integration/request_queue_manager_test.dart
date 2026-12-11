@@ -456,7 +456,7 @@ void main() {
 
       await runZonedGuarded(
         () => mgr.clearQueuesOnDisconnect(),
-        (_, __) {},
+        (_, _) {},
       );
 
       final task = NetworkTask<void>(

@@ -8,10 +8,10 @@ part of 'favorite_place.dart';
 
 FavoritePlace _$FavoritePlaceFromJson(Map<String, dynamic> json) =>
     FavoritePlace(
-      id: json['placeId'] as String?,
-      title: json['title'] as String,
-      address: json['address'] as String,
-    )
+        id: json['placeId'] as String?,
+        title: json['title'] as String,
+        address: json['address'] as String,
+      )
       ..lastSyncedAt = json['lastSyncedAt'] == null
           ? null
           : DateTime.parse(json['lastSyncedAt'] as String)
@@ -21,8 +21,10 @@ FavoritePlace _$FavoritePlaceFromJson(Map<String, dynamic> json) =>
       ..updatedAt = json['updatedAt'] == null
           ? null
           : DateTime.parse(json['updatedAt'] as String)
-      ..syncStatus =
-          $enumDecodeNullable(_$SyncStatusEnumMap, json['syncStatus']);
+      ..syncStatus = $enumDecodeNullable(
+        _$SyncStatusEnumMap,
+        json['syncStatus'],
+      );
 
 Map<String, dynamic> _$FavoritePlaceToJson(FavoritePlace instance) =>
     <String, dynamic>{

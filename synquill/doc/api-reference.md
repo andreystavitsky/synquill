@@ -230,7 +230,7 @@ Stream<List<T>> watchAll({
   Map<String, dynamic>? extra,
 })
 ```
-> **Note**: By default, reactive streams monitor local database changes. You can enable automatic, real-time remote updates by passing `watchRemote: true` (and optional `retryOnFail: true` for automatic reconnection) if your API adapter implements real-time streams (e.g., via `RealtimeApiAdapter` interfaces like GraphQL subscriptions). See [GraphQL Adapter Guide](graphql-adapter.md) for more details.
+> **Note**: By default, reactive streams monitor local database changes. You can enable automatic, real-time remote updates by passing `watchRemote: true` (and optional `retryOnFail: true` for automatic reconnection) if your API adapter implements real-time streams (e.g., via `RealtimeApiAdapter` interfaces like GraphQL subscriptions or Supabase Realtime). See [GraphQL Adapter Guide](graphql-adapter.md) and [Supabase Adapter Guide](supabase-adapter.md) for more details.
 
 **Save Operations:**
 ```dart

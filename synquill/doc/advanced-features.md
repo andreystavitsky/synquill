@@ -205,7 +205,7 @@ While Synquill provides a robust foundation for offline-first data management, t
 ### Reactive Streams
 - **Reactive streams support remote real-time updates (v0.8.0+):**
   - **Local-only by default**: By default, `watchOne()` and `watchAll()` methods only watch local database changes.
-  - **Real-time Remote Integration**: You can pass `watchRemote: true` (and `retryOnFail: true`) to automatically propagate remote events into your reactive streams when using an API adapter that implements real-time streams (like `graphql-transport-ws`).
-  - **Limitation**: Real-time remote updates require a `RealtimeApiAdapter` (such as the GraphQL adapter with subscription support). If the adapter does not support real-time subscriptions, enabling `watchRemote` will throw an `UnsupportedError`.
+  - **Real-time Remote Integration**: You can pass `watchRemote: true` (and `retryOnFail: true`) to automatically propagate remote events into your reactive streams when using an API adapter that implements real-time streams (like `graphql-transport-ws` or Supabase Realtime).
+  - **Limitation**: Real-time remote updates require a `RealtimeApiAdapter` (such as the GraphQL or Supabase adapter with real-time subscription support). If the adapter does not support real-time subscriptions, enabling `watchRemote` will throw an `UnsupportedError`.
 
 These limitations are actively being addressed in the development roadmap. Contributions and feedback are welcome to help prioritize these features.

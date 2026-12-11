@@ -56,7 +56,7 @@ class AggregateBuilder implements Builder {
         }
 
         final library = await buildStep.resolver.libraryFor(asset);
-        for (final element in library.topLevelElements) {
+        for (final element in library.children) {
           if (element is ClassElement && element.name == className) {
             return element;
           }

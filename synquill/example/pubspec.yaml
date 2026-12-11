@@ -4,12 +4,12 @@ version: 1.0.0+1
 publish_to: 'none'
 
 environment:
-  sdk: '>=3.0.0 <4.0.0'
-  flutter: ">=3.10.0"
+  sdk: '>=3.10.0 <4.0.0'
+  flutter: ">=3.38.0"
 
 dependencies:
   drift_db_viewer: ^2.1.0
-  drift_flutter: ^0.2.4
+  drift_flutter: ^0.3.1
   
   flutter:
     sdk: flutter
@@ -20,8 +20,8 @@ dependencies:
   
   path_provider: any
   
-  synquill: ^0.9.0
-  synquill_graphql: ^0.9.0
+  synquill: ^0.10.0
+  synquill_graphql: ^0.10.0
   
   # Required for generated database logging
   logging: ^1.2.0
@@ -38,9 +38,9 @@ dev_dependencies:
     sdk: flutter
   
   # Code generation tools - required for synquill
-  build_runner: ^2.4.14
+  build_runner: ^2.15.1
 
-  synquill_gen: ^0.9.0
+  synquill_gen: ^0.10.0
   
   flutter_lints: ^5.0.0
 

@@ -1,3 +1,8 @@
+## 0.10.0
+
+- Synchronized version with core packages and raised minimum Dart SDK
+  constraint to `>=3.10.0 <4.0.0`.
+
 ## 0.9.0
 
 - Added `@SynquillIdKey` for mapping `SynquillDataModel.id` to a custom API

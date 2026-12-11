@@ -3,6 +3,110 @@
 
 part of '../synquill.generated.dart';
 
+/// Concrete repository implementation for FavoritePlace
+class FavoritePlaceRepository extends SynquillRepositoryBase<FavoritePlace> 
+    with RepositoryHelpersMixin<FavoritePlace> {
+  late final FavoritePlaceDao _dao;
+  late final ApiAdapterBase<FavoritePlace> _apiAdapter = _FavoritePlaceAdapter();
+  static Logger get _log {
+    try {
+      return SynquillStorage.logger;
+    } catch (_) {
+      return Logger('FavoritePlaceRepository');
+    }
+  }
+
+  /// Creates a new FavoritePlace repository instance
+  /// 
+  /// [db] The database instance to use for data operations
+  FavoritePlaceRepository(super.db) {
+    _dao = FavoritePlaceDao(db as SynquillDatabase);
+  }
+
+  @override
+  DatabaseAccessor get dao => _dao;
+
+  @override
+  ApiAdapterBase<FavoritePlace> get apiAdapter {
+    return _apiAdapter;
+  }
+
+  @override
+  bool get localOnly => false;
+
+  @override
+  Future<FavoritePlace?> fetchFromRemote(
+    String id, {
+    QueryParams? queryParams, 
+    Map<String, String>? headers, 
+    Map<String, dynamic>? extra
+  }) async {
+    try {
+      final result = await apiAdapter.findOne(
+        id,
+        queryParams: queryParams,
+        headers: headers,
+        extra: extra
+      );
+      _log.fine(
+        'fetchFromRemote() for FavoritePlace successful: found item with id $id'
+      );
+      return result;
+    } on ApiExceptionNotFound {
+      _log.fine(
+        'fetchFromRemote() for FavoritePlace: item with id $id not found in '
+        'remote API'
+      );
+      // Rethrow the exception so SynquillRepositoryBase can remove the 
+      // item from local storage
+      rethrow;
+    } on ApiExceptionGone {
+      _log.fine(
+        'fetchFromRemote() for FavoritePlace: item with id $id is gone from '
+        'remote API'
+      );
+      // Rethrow the exception so SynquillRepositoryBase can remove the 
+      // item from local storage
+      rethrow;
+    } catch (e, stackTrace) {
+      _log.warning(
+        'fetchFromRemote() for FavoritePlace failed for id $id', 
+        e, 
+        stackTrace
+      );
+      rethrow;
+    }
+  }
+
+  @override
+  Future<List<FavoritePlace>> fetchAllFromRemote({
+    QueryParams? queryParams, 
+    Map<String, String>? headers, 
+    Map<String, dynamic>? extra
+  }) async {
+    try {
+      final result = await apiAdapter.findAll(
+        queryParams: queryParams,
+        headers: headers,
+        extra: extra
+      );
+      _log.fine(
+        'fetchAllFromRemote() for FavoritePlace successful: '
+        'found ${result.length} items'
+      );
+      return result;
+    } catch (e, stackTrace) {
+      _log.warning(
+        'fetchAllFromRemote() for FavoritePlace failed', 
+        e, 
+        stackTrace
+      );
+      rethrow;
+    }
+  }
+}
+
+
 /// Concrete repository implementation for GraphqlPost
 class GraphqlPostRepository extends SynquillRepositoryBase<GraphqlPost> 
     with RepositoryHelpersMixin<GraphqlPost> {
@@ -98,110 +202,6 @@ class GraphqlPostRepository extends SynquillRepositoryBase<GraphqlPost>
     } catch (e, stackTrace) {
       _log.warning(
         'fetchAllFromRemote() for GraphqlPost failed', 
-        e, 
-        stackTrace
-      );
-      rethrow;
-    }
-  }
-}
-
-
-/// Concrete repository implementation for Post
-class PostRepository extends SynquillRepositoryBase<Post> 
-    with RepositoryHelpersMixin<Post> {
-  late final PostDao _dao;
-  late final ApiAdapterBase<Post> _apiAdapter = _PostAdapter();
-  static Logger get _log {
-    try {
-      return SynquillStorage.logger;
-    } catch (_) {
-      return Logger('PostRepository');
-    }
-  }
-
-  /// Creates a new Post repository instance
-  /// 
-  /// [db] The database instance to use for data operations
-  PostRepository(super.db) {
-    _dao = PostDao(db as SynquillDatabase);
-  }
-
-  @override
-  DatabaseAccessor get dao => _dao;
-
-  @override
-  ApiAdapterBase<Post> get apiAdapter {
-    return _apiAdapter;
-  }
-
-  @override
-  bool get localOnly => false;
-
-  @override
-  Future<Post?> fetchFromRemote(
-    String id, {
-    QueryParams? queryParams, 
-    Map<String, String>? headers, 
-    Map<String, dynamic>? extra
-  }) async {
-    try {
-      final result = await apiAdapter.findOne(
-        id,
-        queryParams: queryParams,
-        headers: headers,
-        extra: extra
-      );
-      _log.fine(
-        'fetchFromRemote() for Post successful: found item with id $id'
-      );
-      return result;
-    } on ApiExceptionNotFound {
-      _log.fine(
-        'fetchFromRemote() for Post: item with id $id not found in '
-        'remote API'
-      );
-      // Rethrow the exception so SynquillRepositoryBase can remove the 
-      // item from local storage
-      rethrow;
-    } on ApiExceptionGone {
-      _log.fine(
-        'fetchFromRemote() for Post: item with id $id is gone from '
-        'remote API'
-      );
-      // Rethrow the exception so SynquillRepositoryBase can remove the 
-      // item from local storage
-      rethrow;
-    } catch (e, stackTrace) {
-      _log.warning(
-        'fetchFromRemote() for Post failed for id $id', 
-        e, 
-        stackTrace
-      );
-      rethrow;
-    }
-  }
-
-  @override
-  Future<List<Post>> fetchAllFromRemote({
-    QueryParams? queryParams, 
-    Map<String, String>? headers, 
-    Map<String, dynamic>? extra
-  }) async {
-    try {
-      final result = await apiAdapter.findAll(
-        queryParams: queryParams,
-        headers: headers,
-        extra: extra
-      );
-      _log.fine(
-        'fetchAllFromRemote() for Post successful: '
-        'found ${result.length} items'
-      );
-      return result;
-    } catch (e, stackTrace) {
-      _log.warning(
-        'fetchAllFromRemote() for Post failed', 
         e, 
         stackTrace
       );
@@ -379,31 +379,31 @@ class PlainModelRepository extends SynquillRepositoryBase<PlainModel>
 }
 
 
-/// Concrete repository implementation for User
-class UserRepository extends SynquillRepositoryBase<User> 
-    with RepositoryHelpersMixin<User> {
-  late final UserDao _dao;
-  late final ApiAdapterBase<User> _apiAdapter = _UserAdapter();
+/// Concrete repository implementation for Post
+class PostRepository extends SynquillRepositoryBase<Post> 
+    with RepositoryHelpersMixin<Post> {
+  late final PostDao _dao;
+  late final ApiAdapterBase<Post> _apiAdapter = _PostAdapter();
   static Logger get _log {
     try {
       return SynquillStorage.logger;
     } catch (_) {
-      return Logger('UserRepository');
+      return Logger('PostRepository');
     }
   }
 
-  /// Creates a new User repository instance
+  /// Creates a new Post repository instance
   /// 
   /// [db] The database instance to use for data operations
-  UserRepository(super.db) {
-    _dao = UserDao(db as SynquillDatabase);
+  PostRepository(super.db) {
+    _dao = PostDao(db as SynquillDatabase);
   }
 
   @override
   DatabaseAccessor get dao => _dao;
 
   @override
-  ApiAdapterBase<User> get apiAdapter {
+  ApiAdapterBase<Post> get apiAdapter {
     return _apiAdapter;
   }
 
@@ -411,7 +411,7 @@ class UserRepository extends SynquillRepositoryBase<User>
   bool get localOnly => false;
 
   @override
-  Future<User?> fetchFromRemote(
+  Future<Post?> fetchFromRemote(
     String id, {
     QueryParams? queryParams, 
     Map<String, String>? headers, 
@@ -425,12 +425,12 @@ class UserRepository extends SynquillRepositoryBase<User>
         extra: extra
       );
       _log.fine(
-        'fetchFromRemote() for User successful: found item with id $id'
+        'fetchFromRemote() for Post successful: found item with id $id'
       );
       return result;
     } on ApiExceptionNotFound {
       _log.fine(
-        'fetchFromRemote() for User: item with id $id not found in '
+        'fetchFromRemote() for Post: item with id $id not found in '
         'remote API'
       );
       // Rethrow the exception so SynquillRepositoryBase can remove the 
@@ -438,7 +438,7 @@ class UserRepository extends SynquillRepositoryBase<User>
       rethrow;
     } on ApiExceptionGone {
       _log.fine(
-        'fetchFromRemote() for User: item with id $id is gone from '
+        'fetchFromRemote() for Post: item with id $id is gone from '
         'remote API'
       );
       // Rethrow the exception so SynquillRepositoryBase can remove the 
@@ -446,7 +446,7 @@ class UserRepository extends SynquillRepositoryBase<User>
       rethrow;
     } catch (e, stackTrace) {
       _log.warning(
-        'fetchFromRemote() for User failed for id $id', 
+        'fetchFromRemote() for Post failed for id $id', 
         e, 
         stackTrace
       );
@@ -455,7 +455,7 @@ class UserRepository extends SynquillRepositoryBase<User>
   }
 
   @override
-  Future<List<User>> fetchAllFromRemote({
+  Future<List<Post>> fetchAllFromRemote({
     QueryParams? queryParams, 
     Map<String, String>? headers, 
     Map<String, dynamic>? extra
@@ -467,13 +467,13 @@ class UserRepository extends SynquillRepositoryBase<User>
         extra: extra
       );
       _log.fine(
-        'fetchAllFromRemote() for User successful: '
+        'fetchAllFromRemote() for Post successful: '
         'found ${result.length} items'
       );
       return result;
     } catch (e, stackTrace) {
       _log.warning(
-        'fetchAllFromRemote() for User failed', 
+        'fetchAllFromRemote() for Post failed', 
         e, 
         stackTrace
       );
@@ -587,31 +587,31 @@ class TodoRepository extends SynquillRepositoryBase<Todo>
 }
 
 
-/// Concrete repository implementation for FavoritePlace
-class FavoritePlaceRepository extends SynquillRepositoryBase<FavoritePlace> 
-    with RepositoryHelpersMixin<FavoritePlace> {
-  late final FavoritePlaceDao _dao;
-  late final ApiAdapterBase<FavoritePlace> _apiAdapter = _FavoritePlaceAdapter();
+/// Concrete repository implementation for User
+class UserRepository extends SynquillRepositoryBase<User> 
+    with RepositoryHelpersMixin<User> {
+  late final UserDao _dao;
+  late final ApiAdapterBase<User> _apiAdapter = _UserAdapter();
   static Logger get _log {
     try {
       return SynquillStorage.logger;
     } catch (_) {
-      return Logger('FavoritePlaceRepository');
+      return Logger('UserRepository');
     }
   }
 
-  /// Creates a new FavoritePlace repository instance
+  /// Creates a new User repository instance
   /// 
   /// [db] The database instance to use for data operations
-  FavoritePlaceRepository(super.db) {
-    _dao = FavoritePlaceDao(db as SynquillDatabase);
+  UserRepository(super.db) {
+    _dao = UserDao(db as SynquillDatabase);
   }
 
   @override
   DatabaseAccessor get dao => _dao;
 
   @override
-  ApiAdapterBase<FavoritePlace> get apiAdapter {
+  ApiAdapterBase<User> get apiAdapter {
     return _apiAdapter;
   }
 
@@ -619,7 +619,7 @@ class FavoritePlaceRepository extends SynquillRepositoryBase<FavoritePlace>
   bool get localOnly => false;
 
   @override
-  Future<FavoritePlace?> fetchFromRemote(
+  Future<User?> fetchFromRemote(
     String id, {
     QueryParams? queryParams, 
     Map<String, String>? headers, 
@@ -633,12 +633,12 @@ class FavoritePlaceRepository extends SynquillRepositoryBase<FavoritePlace>
         extra: extra
       );
       _log.fine(
-        'fetchFromRemote() for FavoritePlace successful: found item with id $id'
+        'fetchFromRemote() for User successful: found item with id $id'
       );
       return result;
     } on ApiExceptionNotFound {
       _log.fine(
-        'fetchFromRemote() for FavoritePlace: item with id $id not found in '
+        'fetchFromRemote() for User: item with id $id not found in '
         'remote API'
       );
       // Rethrow the exception so SynquillRepositoryBase can remove the 
@@ -646,7 +646,7 @@ class FavoritePlaceRepository extends SynquillRepositoryBase<FavoritePlace>
       rethrow;
     } on ApiExceptionGone {
       _log.fine(
-        'fetchFromRemote() for FavoritePlace: item with id $id is gone from '
+        'fetchFromRemote() for User: item with id $id is gone from '
         'remote API'
       );
       // Rethrow the exception so SynquillRepositoryBase can remove the 
@@ -654,7 +654,7 @@ class FavoritePlaceRepository extends SynquillRepositoryBase<FavoritePlace>
       rethrow;
     } catch (e, stackTrace) {
       _log.warning(
-        'fetchFromRemote() for FavoritePlace failed for id $id', 
+        'fetchFromRemote() for User failed for id $id', 
         e, 
         stackTrace
       );
@@ -663,7 +663,7 @@ class FavoritePlaceRepository extends SynquillRepositoryBase<FavoritePlace>
   }
 
   @override
-  Future<List<FavoritePlace>> fetchAllFromRemote({
+  Future<List<User>> fetchAllFromRemote({
     QueryParams? queryParams, 
     Map<String, String>? headers, 
     Map<String, dynamic>? extra
@@ -675,13 +675,13 @@ class FavoritePlaceRepository extends SynquillRepositoryBase<FavoritePlace>
         extra: extra
       );
       _log.fine(
-        'fetchAllFromRemote() for FavoritePlace successful: '
+        'fetchAllFromRemote() for User successful: '
         'found ${result.length} items'
       );
       return result;
     } catch (e, stackTrace) {
       _log.warning(
-        'fetchAllFromRemote() for FavoritePlace failed', 
+        'fetchAllFromRemote() for User failed', 
         e, 
         stackTrace
       );
@@ -693,11 +693,11 @@ class FavoritePlaceRepository extends SynquillRepositoryBase<FavoritePlace>
 
 /// Register all repository factories with SynquillRepositoryProvider
 void registerAllRepositories() {
+  SynquillRepositoryProvider.register<FavoritePlace>(
+    (db) => FavoritePlaceRepository(db),
+  );
   SynquillRepositoryProvider.register<GraphqlPost>(
     (db) => GraphqlPostRepository(db),
-  );
-  SynquillRepositoryProvider.register<Post>(
-    (db) => PostRepository(db),
   );
   SynquillRepositoryProvider.register<LocalNote>(
     (db) => LocalNoteRepository(db),
@@ -705,23 +705,23 @@ void registerAllRepositories() {
   SynquillRepositoryProvider.register<PlainModel>(
     (db) => PlainModelRepository(db),
   );
-  SynquillRepositoryProvider.register<User>(
-    (db) => UserRepository(db),
+  SynquillRepositoryProvider.register<Post>(
+    (db) => PostRepository(db),
   );
   SynquillRepositoryProvider.register<Todo>(
     (db) => TodoRepository(db),
   );
-  SynquillRepositoryProvider.register<FavoritePlace>(
-    (db) => FavoritePlaceRepository(db),
+  SynquillRepositoryProvider.register<User>(
+    (db) => UserRepository(db),
   );
 }
 
 /// Register all model dependencies for hierarchical sync ordering
 void registerModelDependencies() {
-  // Post depends on User via userId
-  DependencyResolver.registerDependency('Post', 'User');
   // LocalNote depends on User via ownerId
   DependencyResolver.registerDependency('LocalNote', 'User');
+  // Post depends on User via userId
+  DependencyResolver.registerDependency('Post', 'User');
   // Todo depends on User via userId
   DependencyResolver.registerDependency('Todo', 'User');
 }
@@ -747,7 +747,6 @@ void initializeSynquillStorage(GeneratedDatabase database) {
 /// Register all model metadata
 void registerModelRelations() {
   // === ID JSON KEYS ===
-  ModelInfoRegistryProvider.registerIdJsonKey('FavoritePlace', 'placeId');
 
   // === CASCADE DELETE RELATIONS ===
 
@@ -757,16 +756,6 @@ void registerModelRelations() {
     'User',
     [
       const ForeignKeyRelation(
-        fieldName: 'userId',
-        targetType: 'User',
-        sourceTable: 'posts',
-      ),
-      const ForeignKeyRelation(
-        fieldName: 'userId',
-        targetType: 'User',
-        sourceTable: 'posts',
-      ),
-      const ForeignKeyRelation(
         fieldName: 'ownerId',
         targetType: 'User',
         sourceTable: 'local_notes',
@@ -775,6 +764,16 @@ void registerModelRelations() {
         fieldName: 'ownerId',
         targetType: 'User',
         sourceTable: 'local_notes',
+      ),
+      const ForeignKeyRelation(
+        fieldName: 'userId',
+        targetType: 'User',
+        sourceTable: 'posts',
+      ),
+      const ForeignKeyRelation(
+        fieldName: 'userId',
+        targetType: 'User',
+        sourceTable: 'posts',
       ),
       const ForeignKeyRelation(
         fieldName: 'userId',
@@ -792,14 +791,14 @@ void registerModelRelations() {
 
 /// Extension providing convenient repository access on SynquillStorage
 extension SynquillStorageRepositories on SynquillStorage {
+  /// Access repository for FavoritePlace models
+  FavoritePlaceRepository get favoritePlaces {
+    return getRepository<FavoritePlace>() as FavoritePlaceRepository;
+  }
+
   /// Access repository for GraphqlPost models
   GraphqlPostRepository get graphqlPosts {
     return getRepository<GraphqlPost>() as GraphqlPostRepository;
-  }
-
-  /// Access repository for Post models
-  PostRepository get posts {
-    return getRepository<Post>() as PostRepository;
   }
 
   /// Access repository for LocalNote models
@@ -812,9 +811,9 @@ extension SynquillStorageRepositories on SynquillStorage {
     return getRepository<PlainModel>() as PlainModelRepository;
   }
 
-  /// Access repository for User models
-  UserRepository get users {
-    return getRepository<User>() as UserRepository;
+  /// Access repository for Post models
+  PostRepository get posts {
+    return getRepository<Post>() as PostRepository;
   }
 
   /// Access repository for Todo models
@@ -822,9 +821,9 @@ extension SynquillStorageRepositories on SynquillStorage {
     return getRepository<Todo>() as TodoRepository;
   }
 
-  /// Access repository for FavoritePlace models
-  FavoritePlaceRepository get favoritePlaces {
-    return getRepository<FavoritePlace>() as FavoritePlaceRepository;
+  /// Access repository for User models
+  UserRepository get users {
+    return getRepository<User>() as UserRepository;
   }
 
 }

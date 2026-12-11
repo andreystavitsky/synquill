@@ -74,7 +74,11 @@ class _MockDartType implements DartType {
   _MockDartType(this._displayString);
 
   @override
-  String getDisplayString({bool withNullability = true}) => _displayString;
+  String getDisplayString({
+    bool withNullability = true,
+    bool includePositionalParameterNames = false,
+  }) =>
+      _displayString;
 
   @override
   NullabilitySuffix get nullabilitySuffix => NullabilitySuffix.none;

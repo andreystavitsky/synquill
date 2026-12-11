@@ -3,7 +3,7 @@
 This guide covers how to customize API adapters for different REST API patterns, HTTP methods, headers, authentication, and response parsing.
 
 > [!NOTE]
-> This guide is specific to REST API customization. If you are integrating a GraphQL backend, please refer to the dedicated **[GraphQL API Adapter Guide](graphql-adapter.md)**.
+> This guide is specific to REST API customization. If you are integrating a GraphQL or Supabase backend, please refer to the dedicated **[GraphQL API Adapter Guide](graphql-adapter.md)** or **[Supabase API Adapter Guide](supabase-adapter.md)**.
 
 ## Table of Contents
 
@@ -150,7 +150,7 @@ By default, the standard HTTP REST adapter (`BasicApiAdapter`) is designed for s
 > final stream = repository.watchAll(watchRemote: true);
 > ```
 > 
-> Real-time remote updates require a `RealtimeApiAdapter` (such as the GraphQL API adapter which implements WebSocket subscriptions). If you require real-time support with a REST backend, you must implement custom real-time links (e.g. using WebSockets or Server-Sent Events) and implement the corresponding subscription interfaces.
+> Real-time remote updates require a `RealtimeApiAdapter` (such as the GraphQL API adapter or the Supabase API adapter, which implement WebSocket/Realtime subscriptions). If you require real-time support with a REST backend, you must implement custom real-time links (e.g. using WebSockets or Server-Sent Events) and implement the corresponding subscription interfaces.
 
 ## Example: Overriding findAll for Full Synchronization
 
