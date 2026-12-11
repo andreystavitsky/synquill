@@ -14,11 +14,16 @@ part of 'database.generated.dart';
 @TableIndex(name: 'idx_status', columns: {#status})
 @TableIndex(name: 'idx_next_retry_at', columns: {#nextRetryAt})
 @TableIndex(name: 'idx_created_at', columns: {#createdAt})
-@TableIndex(
-    name: 'idx_temporary_client_id',
-    columns: {#temporaryClientId},
-    unique: true)
 @TableIndex(name: 'idx_id_negotiation_status', columns: {#idNegotiationStatus})
+@TableIndex.sql(
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_queue_active_op "
+  "ON sync_queue_items (model_type, model_id, op) WHERE status != 'dead'",
+)
+@TableIndex.sql(
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_temporary_client_id "
+  "ON sync_queue_items (temporary_client_id) "
+  "WHERE temporary_client_id IS NOT NULL AND status != 'dead'",
+)
 class SyncQueueItems extends Table {
   /// Unique identifier for the queue item.
   IntColumn get id => integer().autoIncrement()();
@@ -28,17 +33,17 @@ class SyncQueueItems extends Table {
 
   /// The ID of the specific model instance being synced.
   TextColumn get modelId => text().named('model_id')();
-
+  
   /// Temporary client ID for models using server-generated IDs.
   /// Used to track the original temporary ID before server ID replacement.
-  TextColumn get temporaryClientId =>
-      text().named('temporary_client_id').nullable()();
-
+  TextColumn get temporaryClientId => text()
+    .named('temporary_client_id')
+    .nullable()();
+  
   /// ID negotiation status for server-generated ID models.
-  /// Values: 'complete', 'pending', 'failed'
-  TextColumn get idNegotiationStatus => text()
-      .named('id_negotiation_status')
-      .withDefault(const Constant('complete'))();
+  /// Values: 'completed', 'pending', 'inprogress', 'conflict', 'failed'
+  TextColumn get idNegotiationStatus => text().named('id_negotiation_status')
+      .withDefault(const Constant('completed'))();
 
   /// JSON string representation of the model data.
   /// For 'delete' operations, this might store the ID or key fields.
@@ -69,8 +74,8 @@ class SyncQueueItems extends Table {
   TextColumn get idempotencyKey =>
       text().named('idempotency_key').nullable().unique()();
 
-  /// Status of the sync queue item (pending, synced, dead).
-  TextColumn get status => text().withDefault(const Constant('synced'))();
+  /// Status of the sync queue item (pending, processing, dead).
+  TextColumn get status => text().withDefault(const Constant('pending'))();
 
   /// JSON string representation of HTTP headers for the sync operation.
   /// Stored as nullable text to preserve headers for retry operations.
@@ -80,58 +85,54 @@ class SyncQueueItems extends Table {
   /// Stored as nullable text to preserve extra data for retry operations.
   TextColumn get extra => text().nullable()();
 
-  @override
-  List<Set<Column>> get uniqueKeys => [
-        {modelId, operation}, // Ensure only one operation per model ID
-      ];
+  /// Execution lease expiration timestamp in UTC epoch milliseconds.
+  IntColumn get leaseExpiresAt =>
+      integer().named('lease_expires_at').nullable()();
+
+  /// Monotonically increasing data revision counter for CAS updates.
+  IntColumn get revision => integer().withDefault(const Constant(1))();
 }
+
 
 @DriftDatabase(
   tables: [
     SyncQueueItems,
-    ContactTable,
-    PostTable,
+    CategoryTable,
+    ClientTestModelTable,
+    CompanyTable,
+    DepartmentTable,
+    IndexingTestCategoryTable,
+    IndexingTestProductTable,
     LocalNoteTable,
     PlainModelTable,
-    UserTable,
-    IndexingTestProductTable,
-    IndexingTestCategoryTable,
-    InvalidProductTable,
-    TestUserTable,
-    CategoryTable,
-    ServerTestModelTable,
-    ClientTestModelTable,
-    ServerParentModelTable,
-    ServerChildModelTable,
-    DepartmentTable,
-    TodoTable,
+    PostTable,
     ProjectTable,
-    CompanyTable,
+    ServerChildModelTable,
+    ServerParentModelTable,
+    ServerTestModelTable,
+    TodoTable,
+    UserTable,
   ],
   daos: [
-    ContactDao,
-    PostDao,
+    CategoryDao,
+    ClientTestModelDao,
+    CompanyDao,
+    DepartmentDao,
+    IndexingTestCategoryDao,
+    IndexingTestProductDao,
     LocalNoteDao,
     PlainModelDao,
-    UserDao,
-    IndexingTestProductDao,
-    IndexingTestCategoryDao,
-    InvalidProductDao,
-    TestUserDao,
-    CategoryDao,
-    ServerTestModelDao,
-    ClientTestModelDao,
-    ServerParentModelDao,
-    ServerChildModelDao,
-    DepartmentDao,
-    TodoDao,
+    PostDao,
     ProjectDao,
-    CompanyDao,
+    ServerChildModelDao,
+    ServerParentModelDao,
+    ServerTestModelDao,
+    TodoDao,
+    UserDao,
   ],
 )
-
 /// Main database class for synced data storage
-///
+/// 
 /// Provides Drift-powered offline storage with automatic sync capabilities.
 /// Includes all generated tables and DAOs for the configured models.
 class SynquillDatabase extends _$SynquillDatabase {
@@ -149,17 +150,23 @@ class SynquillDatabase extends _$SynquillDatabase {
   /// Optional callback for custom migration logic.
   final Future<void> Function(Migrator, int, int)? _onCustomMigration;
 
+  /// Optional callback invoked during beforeOpen.
+  final Future<void> Function(OpeningDetails)? _onBeforeOpen;
+
   /// Creates a new SynquillDatabase instance
-  ///
+  /// 
   /// [executor] The database executor (usually a file-based connection)
   /// [onDatabaseCreated] Optional callback for initial database setup
   /// [onCustomMigration] Optional callback for handling database migrations
+  /// [onBeforeOpen] Optional callback invoked after internal migrations
   SynquillDatabase(
     super.executor, {
     Future<void> Function(Migrator)? onDatabaseCreated,
     Future<void> Function(Migrator, int, int)? onCustomMigration,
-  })  : _onDatabaseCreated = onDatabaseCreated,
-        _onCustomMigration = onCustomMigration;
+    Future<void> Function(OpeningDetails)? onBeforeOpen,
+  }) : _onDatabaseCreated = onDatabaseCreated,
+       _onCustomMigration = onCustomMigration,
+       _onBeforeOpen = onBeforeOpen;
 
   late final SyncQueueDao _syncQueueDao = SyncQueueDao(this);
 
@@ -188,7 +195,42 @@ class SynquillDatabase extends _$SynquillDatabase {
         if (_onCustomMigration != null) {
           await _onCustomMigration!(m, from, to);
         } else {
+          _log.warning('Database upgraded from version $from to $to without an onCustomMigration callback.');
           await onCustomMigration(m, from, to);
+        }
+      },
+      beforeOpen: (details) async {
+        await SynquillMigrations.migrateInternalTables(
+          this,
+          indexStatements: const <String>[
+            'CREATE INDEX IF NOT EXISTS "idx_categories_created_at" ON "categories" ("created_at")',
+            'CREATE INDEX IF NOT EXISTS "idx_projects_categoryId" ON "projects" ("category_id")',
+            'CREATE INDEX IF NOT EXISTS "idx_client_test_models_created_at" ON "client_test_models" ("created_at")',
+            'CREATE INDEX IF NOT EXISTS "idx_companies_created_at" ON "companies" ("created_at")',
+            'CREATE INDEX IF NOT EXISTS "idx_departments_companyId" ON "departments" ("company_id")',
+            'CREATE INDEX IF NOT EXISTS "idx_departments_created_at" ON "departments" ("created_at")',
+            'CREATE INDEX IF NOT EXISTS "idx_companies_departmentId" ON "companies" ("department_id")',
+            'CREATE INDEX IF NOT EXISTS "idx_indexing_test_categories_created_at" ON "indexing_test_categories" ("created_at")',
+            'CREATE INDEX IF NOT EXISTS "idx_indexing_test_products_categoryId" ON "indexing_test_products" ("category_id")',
+            'CREATE INDEX IF NOT EXISTS "idx_indexing_test_products_created_at" ON "indexing_test_products" ("created_at")',
+            'CREATE INDEX IF NOT EXISTS "idx_local_notes_created_at" ON "local_notes" ("created_at")',
+            'CREATE INDEX IF NOT EXISTS "idx_plain_models_created_at" ON "plain_models" ("created_at")',
+            'CREATE INDEX IF NOT EXISTS "idx_posts_created_at" ON "posts" ("created_at")',
+            'CREATE INDEX IF NOT EXISTS "idx_projects_created_at" ON "projects" ("created_at")',
+            'CREATE INDEX IF NOT EXISTS "idx_server_child_models_created_at" ON "server_child_models" ("created_at")',
+            'CREATE INDEX IF NOT EXISTS "idx_server_parent_models_created_at" ON "server_parent_models" ("created_at")',
+            'CREATE INDEX IF NOT EXISTS "idx_server_child_models_parentId" ON "server_child_models" ("parent_id")',
+            'CREATE INDEX IF NOT EXISTS "idx_server_test_models_created_at" ON "server_test_models" ("created_at")',
+            'CREATE INDEX IF NOT EXISTS "idx_todos_created_at" ON "todos" ("created_at")',
+            'CREATE INDEX IF NOT EXISTS "idx_users_created_at" ON "users" ("created_at")',
+            'CREATE INDEX IF NOT EXISTS "idx_todos_userId" ON "todos" ("user_id")',
+            'CREATE INDEX IF NOT EXISTS "idx_posts_userId" ON "posts" ("user_id")',
+            'CREATE INDEX IF NOT EXISTS "idx_projects_ownerId" ON "projects" ("owner_id")',
+            'CREATE INDEX IF NOT EXISTS "idx_local_notes_ownerId" ON "local_notes" ("owner_id")',
+          ],
+        );
+        if (_onBeforeOpen != null) {
+          await _onBeforeOpen!(details);
         }
       },
     );
@@ -226,47 +268,41 @@ class SynquillDatabase extends _$SynquillDatabase {
 
   /// Returns user-defined table types
   List<Type> get userDefinedTables => [
-        ContactTable,
-        PostTable,
-        LocalNoteTable,
-        PlainModelTable,
-        UserTable,
-        IndexingTestProductTable,
-        IndexingTestCategoryTable,
-        InvalidProductTable,
-        TestUserTable,
-        CategoryTable,
-        ServerTestModelTable,
-        ClientTestModelTable,
-        ServerParentModelTable,
-        ServerChildModelTable,
-        DepartmentTable,
-        TodoTable,
-        ProjectTable,
-        CompanyTable,
-      ];
+    CategoryTable,
+    ClientTestModelTable,
+    CompanyTable,
+    DepartmentTable,
+    IndexingTestCategoryTable,
+    IndexingTestProductTable,
+    LocalNoteTable,
+    PlainModelTable,
+    PostTable,
+    ProjectTable,
+    ServerChildModelTable,
+    ServerParentModelTable,
+    ServerTestModelTable,
+    TodoTable,
+    UserTable,
+  ];
 
   /// Returns user-defined DAO types
   List<Type> get userDefinedDaos => [
-        ContactDao,
-        PostDao,
-        LocalNoteDao,
-        PlainModelDao,
-        UserDao,
-        IndexingTestProductDao,
-        IndexingTestCategoryDao,
-        InvalidProductDao,
-        TestUserDao,
-        CategoryDao,
-        ServerTestModelDao,
-        ClientTestModelDao,
-        ServerParentModelDao,
-        ServerChildModelDao,
-        DepartmentDao,
-        TodoDao,
-        ProjectDao,
-        CompanyDao,
-      ];
+    CategoryDao,
+    ClientTestModelDao,
+    CompanyDao,
+    DepartmentDao,
+    IndexingTestCategoryDao,
+    IndexingTestProductDao,
+    LocalNoteDao,
+    PlainModelDao,
+    PostDao,
+    ProjectDao,
+    ServerChildModelDao,
+    ServerParentModelDao,
+    ServerTestModelDao,
+    TodoDao,
+    UserDao,
+  ];
 
   /// Closes the database connection.
   ///
@@ -278,3 +314,4 @@ class SynquillDatabase extends _$SynquillDatabase {
     await super.close();
   }
 }
+

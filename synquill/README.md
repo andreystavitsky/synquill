@@ -230,6 +230,7 @@ dart run build_runner watch --delete-conflicting-outputs
 ### 4. Initialize the Storage System
 
 ```dart
+import 'package:drift_flutter/drift_flutter.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:your_app/synquill.generated.dart';
 
@@ -238,16 +239,14 @@ void main() async {
   
   // Initialize database
   final database = SynquillDatabase(
-      LazyDatabase(
-        () => driftDatabase(
-          name: 'synquill.db',
-          native: DriftNativeOptions(
-            shareAcrossIsolates: true, // to sync between main thread and background isolate
-            databaseDirectory: getApplicationSupportDirectory,
-          ),
-        ),
+    driftDatabase(
+      name: 'synquill.db',
+      native: DriftNativeOptions(
+        shareAcrossIsolates: true, // to sync between main thread and background isolate
+        databaseDirectory: getApplicationSupportDirectory,
       ),
-    );
+    ),
+  );
   
   // Configure and initialize Synquill
   await SynquillStorage.init(

@@ -376,11 +376,16 @@ void main() {
 
       // Set up logging
       logger = Logger('ServerIdIntegrationTest');
+      final previousLogLevel = Logger.root.level;
       Logger.root.level = Level.ALL;
-      Logger.root.onRecord.listen((record) {
+      final logSub = Logger.root.onRecord.listen((record) {
         // Uncomment for debugging:
         // print('[${record.level.name}] ${record.loggerName}: '
         //     '${record.message}');
+      });
+      addTearDown(() async {
+        await logSub.cancel();
+        Logger.root.level = previousLogLevel;
       });
 
       // Initialize SynquillStorage with test configuration
@@ -1227,25 +1232,7 @@ void main() {
         final deletedParent = await parentRepo.findOne(savedParent.id);
         expect(deletedParent, isNull);
 
-        // In a real system with proper cascade delete configuration,
-        // children would be deleted automatically. For this test,
-        // we verify the structure supports it by checking if children
-        // can be found and cleaned up
-        final remainingChildren = await childRepo.findAll();
-
-        // If cascade delete was properly configured, children would be
-        // automatically deleted. Here we verify they can still be found
-        // and manually clean them up to demonstrate the pattern
-        for (final child in remainingChildren) {
-          if (child.parentId == savedParent.id) {
-            await childRepo.delete(
-              child.id,
-              savePolicy: DataSavePolicy.remoteFirst,
-            );
-          }
-        }
-
-        // Verify cleanup worked
+        // Verify cascade delete automatically removed children
         final finalChildren = await childRepo.findAll();
         final orphanedChildren =
             finalChildren.where((c) => c.parentId == savedParent.id).toList();
@@ -1752,6 +1739,9 @@ void main() {
         test('should handle partial create failure with retry', () async {
           final mockAdapter = MockPartialFailureAdapter();
           final repository = _TestServerTestRepository(db, mockAdapter);
+          SynquillRepositoryProvider.register<ServerTestModel>(
+            (_) => repository,
+          );
 
           // Configure adapter to fail once then succeed
           mockAdapter.simulateCreateFailure(maxFailures: 1);
@@ -1784,6 +1774,9 @@ void main() {
         test('should handle update failure during ID negotiation', () async {
           final mockAdapter = MockPartialFailureAdapter();
           final repository = _TestServerTestRepository(db, mockAdapter);
+          SynquillRepositoryProvider.register<ServerTestModel>(
+            (_) => repository,
+          );
 
           final model = ServerTestModel(
             id: generateCuid(),
@@ -2159,6 +2152,9 @@ void main() {
           () async {
             final mockAdapter = MockLocalIdConflictAdapter();
             final repository = _TestServerTestRepository(db, mockAdapter);
+            SynquillRepositoryProvider.register<ServerTestModel>(
+              (_) => repository,
+            );
 
             // Step 1: Create and save an older model locally first
             final existingLocalModel = ServerTestModel(
@@ -2225,8 +2221,8 @@ void main() {
             );
 
             // Step 5: Trigger background sync which should perform the merge
-            // await SynquillStorage.instance
-            //     .processBackgroundSyncTasks(forceSync: true);
+            await SynquillStorage.instance
+                .processBackgroundSyncTasks(forceSync: true);
 
             // Wait for async operations
             await Future.delayed(const Duration(milliseconds: 300));
@@ -2275,6 +2271,76 @@ void main() {
             expect(tempRecords, isEmpty);
           },
         );
+      });
+
+      group('ServerIdCoordinator PR4b.6 regressions', () {
+        test('remoteFirst create rethrows network error without localFirst '
+            'fallback (H5)', () async {
+          final mockAdapter = MockPartialFailureAdapter();
+          mockAdapter.simulateCreateFailure(maxFailures: 5);
+          final repository = _TestServerTestRepository(db, mockAdapter);
+          SynquillRepositoryProvider.register<ServerTestModel>(
+            (_) => repository,
+          );
+
+          final model = ServerTestModel(
+            id: generateCuid(),
+            name: 'No Fallback',
+            description: 'Must throw',
+          );
+
+          await expectLater(
+            repository.save(model, savePolicy: DataSavePolicy.remoteFirst),
+            throwsA(isA<SynquillStorageException>()),
+          );
+
+          // Must NOT silently fall back to localFirst.
+          expect(await repository.findOne(model.id), isNull);
+          final queueItems = await SyncQueueDao(db).getAllItems();
+          expect(queueItems, isEmpty);
+        });
+
+        test('resolveTemporaryId redirects stale tempId in save() and delete()',
+            () async {
+          final mockAdapter = MockLocalIdConflictAdapter();
+          final repository = _TestServerTestRepository(db, mockAdapter);
+          SynquillRepositoryProvider.register<ServerTestModel>(
+            (_) => repository,
+          );
+
+          final tempId = generateCuid();
+          final created = await repository.save(
+            ServerTestModel(
+              id: tempId,
+              name: 'Initial',
+              description: 'Desc',
+            ),
+            savePolicy: DataSavePolicy.remoteFirst,
+          );
+          expect(created.id, startsWith('server_'));
+          expect(
+            IdNegotiationService.resolveTemporaryId(tempId),
+            equals(created.id),
+          );
+
+          // Calling save() with stale tempId redirects to serverId.
+          final updated = await repository.save(
+            ServerTestModel(
+              id: tempId,
+              name: 'Updated via stale tempId',
+              description: 'Desc 2',
+            ),
+            savePolicy: DataSavePolicy.localFirst,
+          );
+          expect(updated.id, equals(created.id));
+
+          // Calling delete() with stale tempId deletes serverId.
+          await repository.delete(
+            tempId,
+            savePolicy: DataSavePolicy.localFirst,
+          );
+          expect(await repository.findOne(created.id), isNull);
+        });
       });
     });
 

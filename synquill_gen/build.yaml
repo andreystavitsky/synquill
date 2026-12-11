@@ -35,9 +35,12 @@ builders:
         "generated/repositories.g.dart",
         "generated/api_adapters.g.dart",
         "generated/model_extensions.g.dart",
-        "synquill.generated.g.dart"
+        "generated/database.generated.dart"
       ]
     }
     auto_apply: all_packages
     build_to: source
+    runs_before:
+      - drift_dev|preparing_builder
+      - drift_dev|drift_dev
 

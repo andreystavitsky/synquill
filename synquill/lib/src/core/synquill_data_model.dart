@@ -171,17 +171,17 @@ abstract class SynquillDataModel<T extends SynquillDataModel<T>> {
 
   /// Converts a database record to an instance of the model.
   ///
-  /// **MUST be implemented in every concrete subclass.**
-  ///
-  /// This method should be overridden in concrete model classes to provide
-  /// the specific logic for deserializing from the database format.
+  /// Deprecated: concrete models should provide a named constructor or factory
+  /// `MyModel.fromDb(...)` instead of overriding this instance method.
   ///
   /// Example implementation:
   /// ```dart
-  /// @override
-  /// MyModel.fromDB({required this.id, ...});
+  /// factory MyModel.fromDb({required String id, ...}) => MyModel(id: id, ...);
   /// ```
-  ///
+  @Deprecated(
+    'Use a named constructor or factory MyModel.fromDb(...) instead. '
+    'Will be removed in v2.0.0.',
+  )
   T fromDb() {
     throw UnimplementedError('Must be implemented by subclasses');
   }

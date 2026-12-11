@@ -283,7 +283,7 @@ void main() {
 
       test('succeeds and returns data on 200 OK with no errors', () async {
         stubPost(
-          graphqlSuccess('test_model', {
+          graphqlSuccess('testModel', {
             'id': '123',
             'name': 'GraphQL Item',
             'value': 42,
@@ -331,7 +331,7 @@ void main() {
       test('throws on partial errors even when data is present', () async {
         stubPost(
           graphqlPartialError(
-            'test_model',
+            'testModel',
             {'id': '123', 'name': 'GraphQL Item', 'value': 42},
             'Resolver warning',
           ),
@@ -388,7 +388,7 @@ void main() {
       test('executeFindAllRequest converts query params and executes query',
           () async {
         stubPost(
-          graphqlSuccess('test_models', [
+          graphqlSuccess('testModels', [
             {'id': '1', 'name': 'Item A', 'value': 10},
             {'id': '2', 'name': 'Item B', 'value': 20},
           ]),
@@ -423,7 +423,7 @@ void main() {
       test('executeCreateRequest submits model JSON under input variable',
           () async {
         final newItem = TestModel(id: '789', name: 'New Item', value: 99);
-        stubPost(graphqlSuccess('createTest_model', newItem.toJson()));
+        stubPost(graphqlSuccess('createTestModel', newItem.toJson()));
 
         final result = await adapter.createOne(newItem);
 
@@ -440,7 +440,7 @@ void main() {
           name: 'Updated Item',
           value: 100,
         );
-        stubPost(graphqlSuccess('updateTest_model', updatedModel.toJson()));
+        stubPost(graphqlSuccess('updateTestModel', updatedModel.toJson()));
 
         final result = await adapter.updateOne(updatedModel);
 
@@ -459,7 +459,7 @@ void main() {
 
       test('executeReplaceRequest submits model for replace', () async {
         final model = TestModel(id: '123', name: 'Replaced Item', value: 200);
-        stubPost(graphqlSuccess('updateTest_model', model.toJson()));
+        stubPost(graphqlSuccess('updateTestModel', model.toJson()));
 
         final result = await adapter.replaceOne(model);
 
@@ -477,7 +477,7 @@ void main() {
       });
 
       test('executeDeleteRequest submits id and succeeds', () async {
-        stubPost(graphqlSuccess('deleteTest_model', {'id': '123'}));
+        stubPost(graphqlSuccess('deleteTestModel', {'id': '123'}));
 
         await adapter.deleteOne('123');
 

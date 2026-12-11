@@ -102,40 +102,73 @@ class ModelInfoRegistryGenerator {
     buffer.writeln();
     buffer.writeln('  // === FOREIGN KEY RELATIONS ===');
 
-    // Group foreign key relations by target type
+    final modelByName = <String, ModelInfo>{
+      for (final model in models) model.className: model,
+    };
+
+    // Group foreign key relations by target type, deduplicating by
+    // (sourceTable, fieldName).
     final Map<String, List<ForeignKeyInfo>> foreignKeysByTarget = {};
+    final seen = <String>{};
+
+    void addForeignKey({
+      required String targetType,
+      required String fieldName,
+      required String sourceTable,
+      required String sourceModelType,
+      required String jsonKey,
+    }) {
+      final key = '$targetType|$sourceTable|$fieldName';
+      if (!seen.add(key)) return;
+      foreignKeysByTarget.putIfAbsent(targetType, () => []);
+      foreignKeysByTarget[targetType]!.add(
+        ForeignKeyInfo(
+          fieldName: fieldName,
+          sourceTable: sourceTable,
+          sourceModelType: sourceModelType,
+          jsonKey: jsonKey,
+        ),
+      );
+    }
+
+    String resolveJsonKey(ModelInfo sourceModel, String fieldName) {
+      for (final f in sourceModel.fields) {
+        if (f.name == fieldName && f.jsonKey != null && f.jsonKey!.isNotEmpty) {
+          return f.jsonKey!;
+        }
+      }
+      return fieldName;
+    }
 
     for (final model in models) {
       final tableName = model.tableName;
 
-      // Find ManyToOne relations (which create foreign keys)
+      // Find ManyToOne relations (which create foreign keys on this model)
       for (final relation in model.relations) {
         if (relation.relationType == RelationType.manyToOne &&
             relation.foreignKeyColumn != null) {
-          final targetType = relation.targetType;
-          foreignKeysByTarget.putIfAbsent(targetType, () => []);
-          foreignKeysByTarget[targetType]!.add(
-            ForeignKeyInfo(
-              fieldName: relation.foreignKeyColumn!,
-              sourceTable: tableName,
-            ),
+          final fkCol = relation.foreignKeyColumn!;
+          addForeignKey(
+            targetType: relation.targetType,
+            fieldName: fkCol,
+            sourceTable: tableName,
+            sourceModelType: relation.sourceModelType ?? model.className,
+            jsonKey: relation.jsonKey ?? resolveJsonKey(model, fkCol),
           );
-        }
-      }
-
-      // Find field-level foreign key references
-      for (final field in model.fields) {
-        if (field.isManyToOne &&
-            field.relationTarget != null &&
-            field.foreignKeyColumn != null) {
-          final targetType = field.relationTarget!;
-          foreignKeysByTarget.putIfAbsent(targetType, () => []);
-          foreignKeysByTarget[targetType]!.add(
-            ForeignKeyInfo(
-              fieldName: field.foreignKeyColumn!,
-              sourceTable: tableName,
-            ),
-          );
+        } else if (relation.relationType == RelationType.oneToMany &&
+            relation.mappedBy != null) {
+          // Also register unidirectional @OneToMany so target's FK is tracked
+          final childModel = modelByName[relation.targetType];
+          if (childModel != null) {
+            final fkCol = relation.mappedBy!;
+            addForeignKey(
+              targetType: model.className,
+              fieldName: fkCol,
+              sourceTable: childModel.tableName,
+              sourceModelType: childModel.className,
+              jsonKey: resolveJsonKey(childModel, fkCol),
+            );
+          }
         }
       }
     }
@@ -149,14 +182,28 @@ class ModelInfoRegistryGenerator {
       buffer.writeln(
         '  ModelInfoRegistryProvider.registerForeignKeyRelations(',
       );
-      buffer.writeln('    \'$targetType\',');
+      buffer.writeln('    ${BuilderUtils.dartStringLiteral(targetType)},');
       buffer.writeln('    [');
 
       for (final fk in foreignKeys) {
         buffer.writeln('      const ForeignKeyRelation(');
-        buffer.writeln('        fieldName: \'${fk.fieldName}\',');
-        buffer.writeln('        targetType: \'$targetType\',');
-        buffer.writeln('        sourceTable: \'${fk.sourceTable}\',');
+        buffer.writeln(
+          '        fieldName: ${BuilderUtils.dartStringLiteral(fk.fieldName)},',
+        );
+        buffer.writeln(
+          '        targetType: ${BuilderUtils.dartStringLiteral(targetType)},',
+        );
+        buffer.writeln(
+          '        sourceTable: '
+          '${BuilderUtils.dartStringLiteral(fk.sourceTable)},',
+        );
+        buffer.writeln(
+          '        sourceModelType: '
+          '${BuilderUtils.dartStringLiteral(fk.sourceModelType)},',
+        );
+        buffer.writeln(
+          '        jsonKey: ${BuilderUtils.dartStringLiteral(fk.jsonKey)},',
+        );
         buffer.writeln('      ),');
       }
 
@@ -174,9 +221,17 @@ class ForeignKeyInfo {
   /// The name of the source table for the foreign key.
   final String sourceTable;
 
-  /// Creates a [ForeignKeyInfo] with the given [fieldName] and [sourceTable].
+  /// The name of the source model class owning the foreign key.
+  final String sourceModelType;
+
+  /// The JSON key name of the foreign key field.
+  final String jsonKey;
+
+  /// Creates a [ForeignKeyInfo].
   const ForeignKeyInfo({
     required this.fieldName,
     required this.sourceTable,
+    this.sourceModelType = '',
+    this.jsonKey = '',
   });
 }

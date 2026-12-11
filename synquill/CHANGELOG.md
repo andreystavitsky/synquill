@@ -1,16 +1,71 @@
 ## 0.10.0
 
+### Breaking Changes
+- Raised minimum Dart SDK constraint to `>=3.10.0 <4.0.0` and updated
+  dependency constraints (`dio: ^5.10.0`, `drift: ^2.32.0`,
+  `synquill_utils: ^0.10.0`, `synquill_gen: ^0.10.0`).
+- Modularized package barrels: `package:synquill/synquill_core.dart` no longer
+  re-exports `package:synquill/synquill.dart` or `package:drift/drift.dart`
+  (`LazyDatabase`, `Migrator`, etc.) so it remains platform-neutral and
+  Web-safe. Import `package:synquill/synquill_drift.dart` (or
+  `package:drift/drift.dart` directly) for Drift database/migration types, and
+  `package:synquill/synquill_rest.dart` for REST adapter mixins.
+- `DataSavePolicy.remoteFirst` no longer silently falls back to `localFirst`
+  on network errors and now rethrows the failure.
+- `watchOne` and `watchAll` with `watchRemote: true` now throw synchronously
+  when the adapter does not implement `RealtimeApiAdapter`.
+- REST adapter now URL-encodes record IDs via `Uri.encodeComponent` and maps
+  HTTP `422` responses to `ValidationException` instead of generic
+  `ApiException`.
+- `QueryNormalizer` now rejects invalid filter combinations (such as duplicate
+  `(field, operator)` filters in REST or mismatched operator value types) with
+  `ArgumentError`.
+- Internal `sync_queue_items` schema added `lease_expires_at`, `revision`,
+  updated defaults (`status = 'pending'`, `id_negotiation_status = 'completed'`),
+  and partial unique indexes. Regenerate code with `build_runner`; apps using a
+  custom Drift database instead of generated `SynquillDatabase` must invoke
+  `SynquillMigrations.migrateInternalTables(...)` in `beforeOpen`.
+
 ### Added
 - Added Supabase backend integration support via the companion
   `synquill_supabase` package and documented it in `doc/supabase-adapter.md`.
 - Exported `RetryPolicy` from `package:synquill/synquill.dart`.
+- Added `SynquillMigrations.migrateInternalTables(...)` for idempotent,
+  multi-isolate-safe `sync_queue_items` and index migrations.
+- Added `QueryNormalizer` for consistent `QueryParams` validation and `null`
+  filter semantics across all backends.
+- Added `DriftTableSchemaHelper` for allowlisted SQL identifier validation.
+- Added auth-pause controls: `SynquillStorageConfig.onAuthRequired`,
+  `pauseSyncOnAuthError`, and `SynquillStorage.pauseSync()` / `resumeSync()` /
+  `isAuthPaused`, plus sensitive header stripping/redaction.
+- Added single-transaction `ServerIdCoordinator` and bounded FIFO
+  `tempId -> serverId` resolution in `IdNegotiationService`.
+- Added `SynquillRepositoryBase.disposeAsync()` and `ApiAdapterBase.dispose()`.
+- Added `QueryParams.copyWith(clearPagination: true)`.
 
 ### Changed
-- Raised minimum Dart SDK constraint to `>=3.10.0 <4.0.0` and updated
-  dependency constraints (`dio: ^5.10.0`, `drift: ^2.35.0`,
-  `synquill_utils: ^0.10.0`, `synquill_gen: ^0.10.0`).
+- Adopted Single-Writer Outbox execution for `localFirst` writes with execution
+  leases and revision CAS.
+- `RetryExecutor` now enforces DB-backed parent/child foreign-key ordering
+  across retry backoff passes, in-flight leases, and terminal failures (using
+  exact JSON FK field lookup), and preserves strict dependency-level ordering
+  ahead of network-error prioritization.
+- Fixed cross-zone unhandled `QueueCancelledException` leaks on disconnect by
+  removing `runZonedGuarded` from `RequestQueueManager.clearQueuesOnDisconnect`
+  and completing cancellations in `NetworkTask`'s creation zone.
 - Added `DioExceptionType.transformTimeout` handling in `ErrorHandlingMixin`
   and `RetryPolicy`.
+- REST adapter now redacts sensitive logged headers and disposes owned `Dio`
+  instances.
+- Realtime `watchOne`/`watchAll` keep local Drift streams open on terminal
+  realtime errors instead of closing the local stream.
+- Documented Web-compatible barrels vs native `synquill.dart`.
+
+### Deprecated
+- `SynquillDataModel.fromDb()`, `IdNegotiationStatus.cancelled`,
+  `ServerIdMetadata.initiatedAt`, `ServerIdMetadata.retryCount`,
+  `IdConflictResolver.conflictResolutionTimeout`, `GetColumnForFieldFunction`,
+  and legacy immediate-sync helpers on `RepositorySyncOperations`.
 
 ## 0.9.1
 

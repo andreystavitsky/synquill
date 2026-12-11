@@ -7,7 +7,6 @@
 
 import 'dart:async';
 
-import 'package:queue/queue.dart';
 import 'package:test/test.dart';
 import 'package:synquill/synquill.dart';
 
@@ -52,19 +51,18 @@ Future<void> _initStorage(TestDatabase db) async {
 // Helpers for filling a queue
 // ---------------------------------------------------------------------------
 
-/// Enqueues [count] long-running tasks on [queueType].
-/// Returns the list of futures (each will complete after [holdMs]).
+/// Enqueues [count] tasks on [queueType] that wait on [release].
 List<Future<void>> _fillQueue(
   RequestQueueManager mgr,
   QueueType queueType,
   int count, {
-  int holdMs = 500,
+  required Completer<void> release,
   String idPrefix = 'fill',
 }) {
   final futures = <Future<void>>[];
   for (var i = 0; i < count; i++) {
     final task = NetworkTask<void>(
-      exec: () => Future.delayed(Duration(milliseconds: holdMs)),
+      exec: () => release.future,
       idempotencyKey: '$idPrefix-$i',
       operation: SyncOperation.create,
       modelType: 'TestModel',
@@ -201,29 +199,39 @@ void main() {
         'throws SynquillStorageException when background queue is full '
         'and timeout expires', () async {
       final mgr = SynquillStorage.queueManager;
-      // Fill the queue (capacity = 5) with tasks that hold for 1 s.
-      final futures = _fillQueue(mgr, QueueType.background, 5,
-          holdMs: 1000, idPrefix: 'bg-cap');
-      // Give them a moment to register.
-      await Future.delayed(const Duration(milliseconds: 30));
-
-      // Next task should timeout (backgroundQueueCapacityTimeout = 150 ms).
-      final overflow = NetworkTask<void>(
-        exec: () => Future.value(),
-        idempotencyKey: 'bg-overflow',
-        operation: SyncOperation.create,
-        modelType: 'TestModel',
-        modelId: 'overflow',
+      final release = Completer<void>();
+      // Fill the queue (capacity = 5) with blocked tasks.
+      final futures = _fillQueue(
+        mgr,
+        QueueType.background,
+        5,
+        release: release,
+        idPrefix: 'bg-cap',
       );
+      await pumpEventQueue();
 
-      await expectLater(
-        mgr.enqueueTask(overflow, queueType: QueueType.background),
-        throwsA(isA<SynquillStorageException>()),
-      );
+      try {
+        // Next task should timeout (backgroundQueueCapacityTimeout = 150 ms).
+        final overflow = NetworkTask<void>(
+          exec: () => Future.value(),
+          idempotencyKey: 'bg-overflow',
+          operation: SyncOperation.create,
+          modelType: 'TestModel',
+          modelId: 'overflow',
+        );
 
-      // Drain the fill tasks to avoid interference with tearDown.
-      for (final f in futures) {
-        await f.catchError((_) {});
+        await expectLater(
+          mgr.enqueueTask(overflow, queueType: QueueType.background),
+          throwsA(isA<SynquillStorageException>()),
+        );
+      } finally {
+        if (!release.isCompleted) {
+          release.complete();
+        }
+        // Drain the fill tasks to avoid interference with tearDown.
+        for (final f in futures) {
+          await f.catchError((_) {});
+        }
       }
     });
   });
@@ -234,25 +242,36 @@ void main() {
         'throws SynquillStorageException when foreground queue is full '
         'and timeout expires', () async {
       final mgr = SynquillStorage.queueManager;
-      final futures = _fillQueue(mgr, QueueType.foreground, 5,
-          holdMs: 1000, idPrefix: 'fg-cap');
-      await Future.delayed(const Duration(milliseconds: 30));
-
-      final overflow = NetworkTask<void>(
-        exec: () => Future.value(),
-        idempotencyKey: 'fg-overflow',
-        operation: SyncOperation.create,
-        modelType: 'TestModel',
-        modelId: 'fg-overflow',
+      final release = Completer<void>();
+      final futures = _fillQueue(
+        mgr,
+        QueueType.foreground,
+        5,
+        release: release,
+        idPrefix: 'fg-cap',
       );
+      await pumpEventQueue();
 
-      await expectLater(
-        mgr.enqueueTask(overflow, queueType: QueueType.foreground),
-        throwsA(isA<SynquillStorageException>()),
-      );
+      try {
+        final overflow = NetworkTask<void>(
+          exec: () => Future.value(),
+          idempotencyKey: 'fg-overflow',
+          operation: SyncOperation.create,
+          modelType: 'TestModel',
+          modelId: 'fg-overflow',
+        );
 
-      for (final f in futures) {
-        await f.catchError((_) {});
+        await expectLater(
+          mgr.enqueueTask(overflow, queueType: QueueType.foreground),
+          throwsA(isA<SynquillStorageException>()),
+        );
+      } finally {
+        if (!release.isCompleted) {
+          release.complete();
+        }
+        for (final f in futures) {
+          await f.catchError((_) {});
+        }
       }
     });
   });
@@ -263,25 +282,36 @@ void main() {
         'throws SynquillStorageException when load queue is full '
         'and timeout expires', () async {
       final mgr = SynquillStorage.queueManager;
-      final futures = _fillQueue(mgr, QueueType.load, 5,
-          holdMs: 1000, idPrefix: 'load-cap');
-      await Future.delayed(const Duration(milliseconds: 30));
-
-      final overflow = NetworkTask<void>(
-        exec: () => Future.value(),
-        idempotencyKey: 'load-overflow',
-        operation: SyncOperation.read,
-        modelType: 'TestModel',
-        modelId: 'load-overflow',
+      final release = Completer<void>();
+      final futures = _fillQueue(
+        mgr,
+        QueueType.load,
+        5,
+        release: release,
+        idPrefix: 'load-cap',
       );
+      await pumpEventQueue();
 
-      await expectLater(
-        mgr.enqueueTask(overflow, queueType: QueueType.load),
-        throwsA(isA<SynquillStorageException>()),
-      );
+      try {
+        final overflow = NetworkTask<void>(
+          exec: () => Future.value(),
+          idempotencyKey: 'load-overflow',
+          operation: SyncOperation.read,
+          modelType: 'TestModel',
+          modelId: 'load-overflow',
+        );
 
-      for (final f in futures) {
-        await f.catchError((_) {});
+        await expectLater(
+          mgr.enqueueTask(overflow, queueType: QueueType.load),
+          throwsA(isA<SynquillStorageException>()),
+        );
+      } finally {
+        if (!release.isCompleted) {
+          release.complete();
+        }
+        for (final f in futures) {
+          await f.catchError((_) {});
+        }
       }
     });
   });
@@ -290,15 +320,20 @@ void main() {
   group('Capacity freed before timeout', () {
     test('enqueue succeeds when a slot opens before the timeout', () async {
       final mgr = SynquillStorage.queueManager;
+      final release = Completer<void>();
 
-      // Fill with tasks that complete in 80 ms (well under 150 ms timeout).
-      final futures = _fillQueue(mgr, QueueType.background, 5,
-          holdMs: 80, idPrefix: 'free-cap');
+      final futures = _fillQueue(
+        mgr,
+        QueueType.background,
+        5,
+        release: release,
+        idPrefix: 'free-cap',
+      );
 
       // Let the queue fill.
-      await Future.delayed(const Duration(milliseconds: 20));
+      await pumpEventQueue();
 
-      // This task starts waiting; a slot should open within ~80 ms.
+      // This task starts waiting for capacity.
       final lateTask = NetworkTask<void>(
         exec: () => Future.value(),
         idempotencyKey: 'late-task',
@@ -307,11 +342,16 @@ void main() {
         modelId: 'late',
       );
 
-      // Should NOT throw — slot frees up before the 150 ms timeout.
-      await expectLater(
-        mgr.enqueueTask(lateTask, queueType: QueueType.background),
-        completes,
+      final lateFuture = mgr.enqueueTask(
+        lateTask,
+        queueType: QueueType.background,
       );
+      await pumpEventQueue();
+
+      // Release the blocked tasks so capacity frees up before timeout.
+      release.complete();
+
+      await expectLater(lateFuture, completes);
 
       await Future.wait(futures.map((f) => f.catchError((_) {})));
     });
@@ -323,9 +363,10 @@ void main() {
         'duplicate idempotency key throws SynquillStorageException immediately',
         () async {
       final mgr = SynquillStorage.queueManager;
+      final release = Completer<void>();
 
       final task1 = NetworkTask<void>(
-        exec: () => Future.delayed(const Duration(milliseconds: 200)),
+        exec: () => release.future,
         idempotencyKey: 'dup-key',
         operation: SyncOperation.create,
         modelType: 'TestModel',
@@ -342,12 +383,17 @@ void main() {
 
       final f1 = mgr.enqueueTask(task1, queueType: QueueType.background);
 
-      expect(
-        () => mgr.enqueueTask(task2, queueType: QueueType.background),
-        throwsA(isA<SynquillStorageException>()),
-      );
-
-      await f1.catchError((_) {});
+      try {
+        expect(
+          () => mgr.enqueueTask(task2, queueType: QueueType.background),
+          throwsA(isA<SynquillStorageException>()),
+        );
+      } finally {
+        if (!release.isCompleted) {
+          release.complete();
+        }
+        await f1.catchError((_) {});
+      }
     });
 
     test('idempotency key is released after task completes successfully',
@@ -355,7 +401,7 @@ void main() {
       final mgr = SynquillStorage.queueManager;
 
       final task1 = NetworkTask<void>(
-        exec: () => Future.delayed(const Duration(milliseconds: 30)),
+        exec: () => Future.value(),
         idempotencyKey: 'release-key',
         operation: SyncOperation.create,
         modelType: 'TestModel',
@@ -420,11 +466,20 @@ void main() {
       await runZonedGuarded(() async {
         final mgr = SynquillStorage.queueManager;
 
-        // Enqueue a long task; we don't care if it completes or is cancelled.
+        final started = Completer<void>();
+        final release = Completer<void>();
+
+        // Enqueue a blocked task; we don't care if it completes or is
+        // cancelled.
         mgr
             .enqueueTask(
               NetworkTask<void>(
-                exec: () => Future.delayed(const Duration(seconds: 10)),
+                exec: () {
+                  if (!started.isCompleted) {
+                    started.complete();
+                  }
+                  return release.future;
+                },
                 idempotencyKey: 'clr-1',
                 operation: SyncOperation.create,
                 modelType: 'TestModel',
@@ -434,21 +489,29 @@ void main() {
             )
             .ignore();
 
-        await Future.delayed(const Duration(milliseconds: 20));
-        await mgr.clearQueuesOnDisconnect();
-        await Future.delayed(const Duration(milliseconds: 50));
+        try {
+          await started.future;
+          await mgr.clearQueuesOnDisconnect();
+          await pumpEventQueue();
 
-        final stats = mgr.getQueueStats();
-        expect(stats[QueueType.foreground]!.activeAndPendingTasks, equals(0));
-        expect(stats[QueueType.load]!.activeAndPendingTasks, equals(0));
-        expect(stats[QueueType.background]!.activeAndPendingTasks, equals(0));
+          final stats = mgr.getQueueStats();
+          expect(stats[QueueType.foreground]!.activeAndPendingTasks, equals(0));
+          expect(stats[QueueType.load]!.activeAndPendingTasks, equals(0));
+          expect(stats[QueueType.background]!.activeAndPendingTasks, equals(0));
+        } finally {
+          if (!release.isCompleted) {
+            release.complete();
+          }
+        }
       }, (e, _) => capturedErrors.add(e));
 
       // Only fail if we got an unexpected error type
       // (not QueueCancelledException).
-      final unexpected =
-          capturedErrors.where((e) => e is! QueueCancelledException).toList();
-      expect(unexpected, isEmpty, reason: 'Unexpected errors: $unexpected');
+      expect(
+        capturedErrors,
+        isEmpty,
+        reason: 'Unexpected errors: $capturedErrors',
+      );
     });
 
     test('new tasks can be enqueued immediately after clearing', () async {
@@ -498,7 +561,7 @@ void main() {
 
         await taskStarted.future;
         final clearFuture = mgr.clearQueuesOnDisconnect();
-        await Future.delayed(const Duration(milliseconds: 20));
+        await pumpEventQueue();
 
         try {
           final sameKeyTask = NetworkTask<void>(
@@ -535,9 +598,11 @@ void main() {
         );
       }, (e, _) => capturedErrors.add(e));
 
-      final unexpected =
-          capturedErrors.where((e) => e is! QueueCancelledException).toList();
-      expect(unexpected, isEmpty, reason: 'Unexpected errors: $unexpected');
+      expect(
+        capturedErrors,
+        isEmpty,
+        reason: 'Unexpected errors: $capturedErrors',
+      );
     });
 
     test('cancelled opaque task releases idempotency key after timeout',
@@ -629,10 +694,8 @@ void main() {
           bodyStackTrace = stackTrace;
         }
       }, (error, stackTrace) {
-        if (error is! QueueCancelledException) {
-          capturedErrors.add(error);
-          bodyStackTrace ??= stackTrace;
-        }
+        capturedErrors.add(error);
+        bodyStackTrace ??= stackTrace;
       });
 
       if (bodyError != null) {
@@ -650,9 +713,14 @@ void main() {
   group('Default queue routing', () {
     test('create operation is routed to foreground queue', () async {
       final mgr = SynquillStorage.queueManager;
+      final started = Completer<void>();
+      final finish = Completer<void>();
 
       final task = NetworkTask<void>(
-        exec: () => Future.value(),
+        exec: () {
+          started.complete();
+          return finish.future;
+        },
         idempotencyKey: 'route-create',
         operation: SyncOperation.create,
         modelType: 'TestModel',
@@ -660,30 +728,35 @@ void main() {
         // No explicit queueType — let routing decide.
       );
 
-      // Record load-queue counter before enqueue; a create op must NOT be
-      // routed to the load queue, so this counter must remain unchanged.
-      final loadBefore =
-          mgr.getQueueStats()[QueueType.load]!.activeAndPendingTasks;
+      final future = mgr.enqueueTask(task); // no queueType
+      await started.future.timeout(const Duration(seconds: 2));
 
-      // The enqueue must complete without throwing — confirming the task was
-      // accepted by a queue (foreground, per routing rules for create ops).
-      await expectLater(
-        mgr.enqueueTask(task), // no queueType
-        completes,
+      final stats = mgr.getQueueStats();
+      expect(
+        stats[QueueType.foreground]!.activeAndPendingTasks,
+        equals(1),
+        reason: 'A create operation must be routed to the foreground queue',
+      );
+      expect(
+        stats[QueueType.load]!.activeAndPendingTasks,
+        equals(0),
+        reason: 'A create operation must not be routed to the load queue',
       );
 
-      // Load queue must be untouched: create ops are never routed there.
-      final loadAfter =
-          mgr.getQueueStats()[QueueType.load]!.activeAndPendingTasks;
-      expect(loadAfter, equals(loadBefore),
-          reason: 'A create operation must not be routed to the load queue');
+      finish.complete();
+      await expectLater(future, completes);
     });
 
     test('read operation is routed to load queue', () async {
       final mgr = SynquillStorage.queueManager;
+      final started = Completer<void>();
+      final finish = Completer<void>();
 
       final task = NetworkTask<void>(
-        exec: () => Future.value(),
+        exec: () {
+          started.complete();
+          return finish.future;
+        },
         idempotencyKey: 'route-read',
         operation: SyncOperation.read,
         modelType: 'TestModel',
@@ -691,10 +764,185 @@ void main() {
       );
 
       // Read ops go to the load queue via _getDefaultQueueType.
+      final future = mgr.enqueueTask(task); // no queueType
+      await started.future.timeout(const Duration(seconds: 2));
+
+      final stats = mgr.getQueueStats();
+      expect(
+        stats[QueueType.load]!.activeAndPendingTasks,
+        equals(1),
+        reason: 'A read operation must be routed to the load queue',
+      );
+      expect(
+        stats[QueueType.foreground]!.activeAndPendingTasks,
+        equals(0),
+        reason: 'A read operation must not be routed to the foreground queue',
+      );
+
+      finish.complete();
+      await expectLater(future, completes);
+    });
+
+    test('StateError from task.exec() is not masked as QueueCancelledException '
+        '(H-6)', () async {
+      final mgr = SynquillStorage.queueManager;
+
+      final task = NetworkTask<void>(
+        exec: () => throw StateError('terminal task state error'),
+        idempotencyKey: 'state-error-task',
+        operation: SyncOperation.create,
+        modelType: 'TestModel',
+        modelId: 'state-error-model',
+      );
+
       await expectLater(
-        mgr.enqueueTask(task), // no queueType
-        completes,
+        mgr.enqueueTask(task, queueType: QueueType.background),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('terminal task state error'),
+          ),
+        ),
       );
     });
+
+    test(
+      'connectivity drop mid-flight request does not leak unhandled '
+      'QueueCancelledException',
+      () async {
+        final zoneAErrors = <Object>[];
+        final connectivityController = StreamController<bool>.broadcast();
+        addTearDown(connectivityController.close);
+
+        await SynquillStorage.close();
+        final db = TestDatabase(NativeDatabase.memory());
+        addTearDown(() async {
+          await SynquillStorage.close();
+          await db.close();
+        });
+
+        await runZonedGuarded(() async {
+          await SynquillStorage.init(
+            database: db,
+            config: const SynquillStorageConfig(
+              defaultSavePolicy: DataSavePolicy.localFirst,
+              defaultLoadPolicy: DataLoadPolicy.localOnly,
+              foregroundPollInterval: Duration(minutes: 10),
+            ),
+            connectivityStream: connectivityController.stream,
+            enableInternetMonitoring: true,
+          );
+
+          connectivityController.add(true);
+          await pumpEventQueue();
+
+          final requestStarted = Completer<void>();
+          final releaseRequest = Completer<void>();
+          final mgr = SynquillStorage.queueManager;
+
+          final taskFuture = mgr
+              .enqueueTask(
+                NetworkTask<void>(
+                  exec: () async {
+                    if (!requestStarted.isCompleted) {
+                      requestStarted.complete();
+                    }
+                    await releaseRequest.future;
+                  },
+                  idempotencyKey: 'disconnect-mid-flight',
+                  operation: SyncOperation.create,
+                  modelType: 'Contact',
+                  modelId: 'c-disconnect',
+                ),
+                queueType: QueueType.background,
+              )
+              .catchError((_) {});
+
+          try {
+            await requestStarted.future;
+
+            // Simulate connectivity drop mid-flight -> triggers
+            // _SynquillRuntime._handleConnectivityChange ->
+            // RequestQueueManager.clearQueuesOnDisconnect().
+            connectivityController.add(false);
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+          } finally {
+            if (!releaseRequest.isCompleted) {
+              releaseRequest.complete();
+            }
+            await taskFuture;
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+          }
+        }, (error, _) {
+          zoneAErrors.add(error);
+        });
+
+        expect(
+          zoneAErrors,
+          isEmpty,
+          reason: 'Unhandled async errors leaked to Zone A: $zoneAErrors',
+        );
+      },
+    );
+
+    test(
+      'cross-zone task.cancel() from another runZonedGuarded does not leak '
+      'unhandled QueueCancelledException',
+      () async {
+        final zoneAErrors = <Object>[];
+        final zoneBErrors = <Object>[];
+
+        await runZonedGuarded(() async {
+          final mgr = RequestQueueManager();
+          final started = Completer<void>();
+          final release = Completer<void>();
+
+          final task = NetworkTask<void>(
+            exec: () async {
+              if (!started.isCompleted) started.complete();
+              await release.future;
+            },
+            idempotencyKey: 'cross-zone-cancel',
+            operation: SyncOperation.create,
+            modelType: 'Contact',
+            modelId: 'c-cross-zone',
+          );
+
+          final future = mgr
+              .enqueueTask(task, queueType: QueueType.background)
+              .catchError((_) {});
+
+          try {
+            await started.future;
+
+            await runZonedGuarded(() async {
+              task.cancel('cross-zone cancel');
+              await mgr.clearQueuesOnDisconnect();
+            }, (error, _) {
+              zoneBErrors.add(error);
+            });
+          } finally {
+            if (!release.isCompleted) release.complete();
+            await future;
+            await mgr.dispose();
+            await Future<void>.delayed(const Duration(milliseconds: 30));
+          }
+        }, (error, _) {
+          zoneAErrors.add(error);
+        });
+
+        expect(
+          zoneAErrors,
+          isEmpty,
+          reason: 'Unhandled async errors leaked to Zone A: $zoneAErrors',
+        );
+        expect(
+          zoneBErrors,
+          isEmpty,
+          reason: 'Unhandled async errors leaked to Zone B: $zoneBErrors',
+        );
+      },
+    );
   });
 }

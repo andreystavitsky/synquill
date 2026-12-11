@@ -3,6 +3,7 @@
 import 'package:synquill_utils/synquill_utils.dart';
 
 import 'package:synquill_gen/src/builder_utils.dart';
+import 'package:synquill_gen/src/model_analyzer.dart';
 import 'package:synquill_gen/src/model_info.dart';
 
 /// Generates model extension methods for loading related objects
@@ -48,18 +49,43 @@ class ModelExtensionGenerator {
     buffer.writeln('  }');
     buffer.writeln();
 
+    // Count relations per (relationType, targetType) to disambiguate collisions
+    final relationCounts = <String, int>{};
+    for (final relation in model.relations) {
+      final key = '${relation.relationType.name}:${relation.targetType}';
+      relationCounts[key] = (relationCounts[key] ?? 0) + 1;
+    }
+
     // Generate methods for class-level relations
     for (final relation in model.relations) {
+      final key = '${relation.relationType.name}:${relation.targetType}';
+      final hasCollision = (relationCounts[key] ?? 0) > 1;
       if (relation.relationType == RelationType.oneToMany) {
-        _generateClassLevelOneToManyLoadMethod(buffer, relation, allModels);
-        _generateClassLevelOneToManyWatchMethod(buffer, relation, allModels);
+        _generateClassLevelOneToManyLoadMethod(
+          buffer,
+          relation,
+          allModels,
+          disambiguate: hasCollision,
+        );
+        _generateClassLevelOneToManyWatchMethod(
+          buffer,
+          relation,
+          allModels,
+          disambiguate: hasCollision,
+        );
       } else if (relation.relationType == RelationType.manyToOne) {
-        _generateClassLevelManyToOneLoadMethod(buffer, relation, allModels);
+        _generateClassLevelManyToOneLoadMethod(
+          buffer,
+          relation,
+          allModels,
+          disambiguate: hasCollision,
+        );
         _generateClassLevelManyToOneWatchMethod(
           buffer,
           relation,
           allModels,
-          className,
+          model,
+          disambiguate: hasCollision,
         );
       }
     }
@@ -72,16 +98,27 @@ class ModelExtensionGenerator {
     return buffer.toString();
   }
 
+  static bool _isTargetLocalOnly(String targetType, List<ModelInfo> allModels) {
+    for (final m in allModels) {
+      if (m.className == targetType) return m.localOnly;
+    }
+    return false;
+  }
+
   /// Generate load method for class-level OneToMany relation
   static void _generateClassLevelOneToManyLoadMethod(
     StringBuffer buffer,
     RelationInfo relation,
-    List<ModelInfo> allModels,
-  ) {
+    List<ModelInfo> allModels, {
+    bool disambiguate = false,
+  }) {
     final targetClassName = relation.targetType;
-    final methodName =
-        'load${PluralizationUtils.toPascalCasePlural(targetClassName)}';
     final mappedBy = relation.mappedBy;
+    final baseMethodName =
+        'load${PluralizationUtils.toPascalCasePlural(targetClassName)}';
+    final methodName = disambiguate && mappedBy != null
+        ? '${baseMethodName}By${PluralizationUtils.capitalize(mappedBy)}'
+        : baseMethodName;
 
     if (mappedBy == null) {
       buffer.writeln('  // Skipping $methodName - mappedBy not specified');
@@ -144,12 +181,17 @@ class ModelExtensionGenerator {
   static void _generateClassLevelOneToManyWatchMethod(
     StringBuffer buffer,
     RelationInfo relation,
-    List<ModelInfo> allModels,
-  ) {
+    List<ModelInfo> allModels, {
+    bool disambiguate = false,
+  }) {
     final targetClassName = relation.targetType;
-    final methodName = 'watch'
-        '${PluralizationUtils.toPascalCasePlural(targetClassName)}';
     final mappedBy = relation.mappedBy;
+    final baseMethodName = 'watch'
+        '${PluralizationUtils.toPascalCasePlural(targetClassName)}';
+    final methodName = disambiguate && mappedBy != null
+        ? '${baseMethodName}By${PluralizationUtils.capitalize(mappedBy)}'
+        : baseMethodName;
+    final targetLocalOnly = _isTargetLocalOnly(targetClassName, allModels);
 
     if (mappedBy == null) {
       buffer.writeln('  // Skipping $methodName - mappedBy not specified');
@@ -201,7 +243,9 @@ class ModelExtensionGenerator {
     buffer.writeln('      ');
     buffer.writeln('      return repository.watchAll(');
     buffer.writeln('        queryParams: mergedQueryParams,');
-    buffer.writeln('        watchRemote: watchRemote,');
+    buffer.writeln(
+      '        watchRemote: ${targetLocalOnly ? 'false' : 'watchRemote'},',
+    );
     buffer.writeln('        retryOnFail: retryOnFail,');
     buffer.writeln('        headers: headers,');
     buffer.writeln('        extra: extra,');
@@ -223,12 +267,16 @@ class ModelExtensionGenerator {
   static void _generateClassLevelManyToOneLoadMethod(
     StringBuffer buffer,
     RelationInfo relation,
-    List<ModelInfo> allModels,
-  ) {
+    List<ModelInfo> allModels, {
+    bool disambiguate = false,
+  }) {
     final targetClassName = relation.targetType;
-    final methodName = 'load$targetClassName';
-    final foreignKeyColumn =
-        relation.foreignKeyColumn ?? '${targetClassName.toLowerCase()}Id';
+    final foreignKeyColumn = relation.foreignKeyColumn ??
+        ModelAnalyzer.defaultForeignKeyColumn(targetClassName);
+    final baseMethodName = 'load$targetClassName';
+    final fkPascal = PluralizationUtils.capitalize(foreignKeyColumn);
+    final methodName =
+        disambiguate ? '${baseMethodName}By$fkPascal' : baseMethodName;
 
     buffer.writeln('  /// Load related $targetClassName object');
     buffer.writeln('  /// Uses foreign key field \'$foreignKeyColumn\'');
@@ -270,12 +318,21 @@ class ModelExtensionGenerator {
     StringBuffer buffer,
     RelationInfo relation,
     List<ModelInfo> allModels,
-    String sourceClassName,
-  ) {
+    ModelInfo sourceModel, {
+    bool disambiguate = false,
+  }) {
+    final sourceClassName = sourceModel.className;
     final targetClassName = relation.targetType;
-    final methodName = 'watch$targetClassName';
-    final foreignKeyColumn =
-        relation.foreignKeyColumn ?? '${targetClassName.toLowerCase()}Id';
+    final foreignKeyColumn = relation.foreignKeyColumn ??
+        ModelAnalyzer.defaultForeignKeyColumn(targetClassName);
+    final baseMethodName = 'watch$targetClassName';
+    final fkPascal = PluralizationUtils.capitalize(foreignKeyColumn);
+    final methodName =
+        disambiguate ? '${baseMethodName}By$fkPascal' : baseMethodName;
+    final sourceWatchRemote = sourceModel.localOnly ? 'false' : 'watchRemote';
+    final targetWatchRemote = _isTargetLocalOnly(targetClassName, allModels)
+        ? 'false'
+        : 'watchRemote';
 
     buffer.writeln('  /// Watch related $targetClassName object as a stream');
     buffer.writeln('  /// Uses foreign key field \'$foreignKeyColumn\'');
@@ -311,7 +368,7 @@ class ModelExtensionGenerator {
     buffer.writeln('      return sourceRepository.watchOne(');
     buffer.writeln('        id,');
     buffer.writeln('        loadPolicy: DataLoadPolicy.localOnly,');
-    buffer.writeln('        watchRemote: watchRemote,');
+    buffer.writeln('        watchRemote: $sourceWatchRemote,');
     buffer.writeln('        retryOnFail: retryOnFail,');
     buffer.writeln('        headers: headers,');
     buffer.writeln('        extra: extra,');
@@ -341,7 +398,7 @@ class ModelExtensionGenerator {
     buffer.writeln(
       '          loadPolicy: loadPolicy ?? DataLoadPolicy.localOnly,',
     );
-    buffer.writeln('          watchRemote: watchRemote,');
+    buffer.writeln('          watchRemote: $targetWatchRemote,');
     buffer.writeln('          retryOnFail: retryOnFail,');
     buffer.writeln('          headers: headers,');
     buffer.writeln('          extra: extra,');
@@ -383,45 +440,30 @@ class ModelExtensionGenerator {
     buffer.writeln('  /// This is used during ID negotiation when server '
         'assigns a different ID');
     buffer.writeln('  $className \$replaceIdEverywhere(String newId) {');
-    buffer.writeln('    final json = toJson();');
-    buffer.writeln('    json[$idJsonKeyLiteral] = newId;');
-    buffer.writeln('    return fromJson(json);');
+    if (model.localOnly) {
+      buffer.writeln(
+        '    throw UnsupportedError('
+        '\'\\\$replaceIdEverywhere is not supported for local-only model '
+        '$className.\');',
+      );
+    } else {
+      buffer.writeln('    final json = Map<String, dynamic>.from(toJson());');
+      buffer.writeln('    json[$idJsonKeyLiteral] = newId;');
+      buffer.writeln('    return $className.fromJson(json);');
+    }
     buffer.writeln('  }');
 
-    // For server-generated ID models, add helper methods
-    if (model.usesServerGeneratedId) {
-      buffer.writeln('');
-      buffer.writeln('  /// Whether this model currently has a temporary ID');
-      buffer.writeln('  /// Note: Use repository.hasTemporaryId(model) for '
-          'actual status');
-      buffer.writeln('  bool get \$hasTemporaryId => false;');
+    buffer.writeln('');
+    buffer.writeln('  /// Whether this model currently has a temporary ID');
+    buffer.writeln('  /// Note: Use repository.hasTemporaryId(model) for '
+        'actual status');
+    buffer.writeln('  bool get \$hasTemporaryId => false;');
 
-      buffer.writeln('');
-      buffer.writeln('  /// Get temporary client ID for this model');
-      buffer.writeln('  /// Note: Use repository.getTemporaryClientId(model) '
-          'for actual value');
-      buffer.writeln('  String? get \$temporaryClientId => null;');
-    } else {
-      buffer.writeln('');
-      buffer.writeln('  /// Whether this model currently has a temporary ID ');
-      buffer.writeln('  /// (always false for client-generated IDs)');
-      buffer.writeln('  bool get \$hasTemporaryId => false;');
-
-      buffer.writeln('');
-      buffer.writeln('  /// Get temporary client ID for this model ');
-      buffer.writeln('  /// (always null for client-generated IDs)');
-      buffer.writeln('  String? get \$temporaryClientId => null;');
-    }
-
-    if (model.usesServerGeneratedId) {
-      buffer.writeln('');
-      buffer
-          .writeln('  /// Note: Use repository.hasTemporaryId(model) to check '
-              'temporary ID status');
-      buffer.writeln(
-          '  /// Note: Use repository.getTemporaryClientId(model) to get '
-          'temporary client ID');
-    }
+    buffer.writeln('');
+    buffer.writeln('  /// Get temporary client ID for this model');
+    buffer.writeln('  /// Note: Use repository.getTemporaryClientId(model) '
+        'for actual value');
+    buffer.writeln('  String? get \$temporaryClientId => null;');
 
     buffer.writeln('}');
     return buffer.toString();

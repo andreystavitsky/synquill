@@ -5,3 +5,4 @@ lib/generated/
 *.mocks.dart
 *.freezed.dart
 test/
+tool/

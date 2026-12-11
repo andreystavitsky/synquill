@@ -207,12 +207,6 @@ class MockTestRepository extends SynquillRepositoryBase<TestModel> {
     _remoteData.remove(id);
   }
 
-  /// Mock method to simulate sync queue functionality that's
-  /// not yet implemented
-  void queueForSync(String id, String operation) {
-    _operationLog.add('queueForSync($id, $operation)');
-  }
-
   @override
   Future<bool> isExistingItem(TestModel item) async {
     // Check against local data as per the original logic for TestModel item
@@ -238,60 +232,6 @@ class MockTestRepository extends SynquillRepositoryBase<TestModel> {
   Stream<List<TestModel>> watchAllFromLocal({QueryParams? queryParams}) {
     _operationLog.add('watchAllFromLocal()');
     return Stream.value(_localData.values.toList());
-  }
-
-  /// Override the save method to simulate the queue behavior for localFirst
-  @override
-  Future<TestModel> save(
-    TestModel item, {
-    DataSavePolicy? savePolicy,
-    Map<String, String>? headers,
-    Map<String, dynamic>? extra,
-    bool updateTimestamps = true,
-  }) async {
-    savePolicy ??= defaultSavePolicy;
-
-    // Set repository reference
-    item.$setRepository(this);
-
-    switch (savePolicy) {
-      case DataSavePolicy.localFirst:
-        // Check if item exists BEFORE saving to local
-        final exists = await isExistingItem(item);
-        await saveToLocal(item);
-        // Simulate the Todo sync queue behavior
-        final operation = exists ? 'update' : 'create';
-        queueForSync(item.id, operation);
-        return item;
-      case DataSavePolicy.remoteFirst:
-        // Call the parent implementation for remoteFirst
-        return await super.save(item, savePolicy: savePolicy);
-    }
-  }
-
-  /// Override the delete method to simulate the queue behavior for localFirst
-  @override
-  Future<void> delete(
-    String id, {
-    DataSavePolicy? savePolicy,
-    Map<String, String>? headers,
-    Map<String, dynamic>? extra,
-    Set<String>? deletionContext,
-  }) async {
-    savePolicy ??= defaultSavePolicy;
-
-    switch (savePolicy) {
-      case DataSavePolicy.localFirst:
-        // For localFirst, only remove locally and queue for sync
-        // Don't call deleteFromRemote immediately (test expectation)
-        await removeFromLocalIfExists(id);
-        // Simulate queueing for delete sync (don't call deleteFromRemote)
-        // queueForDeleteSync is not yet implemented per test comment
-        return;
-      case DataSavePolicy.remoteFirst:
-        // Call the parent implementation for remoteFirst
-        return await super.delete(id, savePolicy: savePolicy);
-    }
   }
 
   @override
@@ -479,6 +419,7 @@ void main() {
         );
 
         repository = MockTestRepository(SynquillStorage.database);
+        SynquillRepositoryProvider.register<TestModel>((db) => repository);
       });
 
       test('should use default save policy when none specified', () async {
@@ -489,7 +430,9 @@ void main() {
         expect(result, equals(testItem));
         expect(repository.operationLog, contains('saveToRemote(test1)'));
         expect(repository.operationLog, contains('saveToLocal(test1)'));
-        expect(repository.operationLog, isNot(contains('queueForSync(test1')));
+        final syncQueueDao = SyncQueueDao(SynquillStorage.database);
+        final queueItems = await syncQueueDao.getAllItems();
+        expect(queueItems, isEmpty);
       });
 
       test(
@@ -506,12 +449,13 @@ void main() {
           expect(repository.operationLog, contains('saveToLocal(test1)'));
           expect(
             repository.operationLog,
-            contains('queueForSync(test1, create)'),
-          );
-          expect(
-            repository.operationLog,
             isNot(contains('saveToRemote(test1)')),
           );
+          final syncQueueDao = SyncQueueDao(SynquillStorage.database);
+          final queueItems = await syncQueueDao.getAllItems();
+          expect(queueItems, hasLength(1));
+          expect(queueItems.first['model_id'], equals('test1'));
+          expect(queueItems.first['op'], equals('create'));
         },
       );
     });
@@ -524,6 +468,7 @@ void main() {
           ),
         );
         repository = MockTestRepository(SynquillStorage.database);
+        SynquillRepositoryProvider.register<TestModel>((db) => repository);
       });
 
       test('should use default save policy when none specified', () async {
@@ -536,21 +481,15 @@ void main() {
           repository.operationLog,
           contains('removeFromLocalIfExists(test1)'),
         );
-        // Note: deleteFromLocal() method doesn't exist in the current
-        // implementation. Repository uses removeFromLocalIfExists() directly
-        expect(
-          repository.operationLog,
-          isNot(contains('deleteFromLocal(test1)')),
-        );
-        // Note: queueForDeleteSync is not yet implemented (marked as ToDo)
-        expect(
-          repository.operationLog,
-          isNot(contains('queueForDeleteSync(test1)')),
-        );
         expect(
           repository.operationLog,
           isNot(contains('deleteFromRemote(test1)')),
         );
+        final syncQueueDao = SyncQueueDao(SynquillStorage.database);
+        final queueItems = await syncQueueDao.getAllItems();
+        expect(queueItems, hasLength(1));
+        expect(queueItems.first['model_id'], equals('test1'));
+        expect(queueItems.first['op'], equals('delete'));
       });
 
       test(
@@ -569,10 +508,9 @@ void main() {
             repository.operationLog,
             contains('removeFromLocalIfExists(test1)'),
           );
-          expect(
-            repository.operationLog,
-            isNot(contains('queueForDeleteSync(test1)')),
-          );
+          final syncQueueDao = SyncQueueDao(SynquillStorage.database);
+          final queueItems = await syncQueueDao.getAllItems();
+          expect(queueItems, isEmpty);
         },
       );
     });

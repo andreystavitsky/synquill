@@ -95,14 +95,13 @@ void callbackDispatcher() {
     try {
       // Create database instance for background isolate
       final database = SynquillDatabase(
-        LazyDatabase(
-          () => driftDatabase(
-            name: 'synquill.db', // same database file
-            native: DriftNativeOptions(
-              shareAcrossIsolates: true, // same sync option
-              databaseDirectory: getApplicationSupportDirectory,
-            ),
+        driftDatabase(
+          name: 'synquill.db', // same database file
+          native: DriftNativeOptions(
+            shareAcrossIsolates: true, // same sync option
+            databaseDirectory: getApplicationSupportDirectory,
           ),
+        ),
         onCustomMigration: _performMigration, // Pass your migration function here
         onDatabaseCreated: _setupInitialData, // Optional initial data setup
       );
@@ -227,3 +226,25 @@ void backgroundTaskHandler() {
 ```
 
 The background sync manager handles Synquill retry mode transitions and queued sync processing. Platform scheduling remains owned by your app and should be managed with the scheduler package or native API you use.
+
+
+## Offline Authentication & Auth-Pause Controls
+
+Sensitive headers (`Authorization`, `Cookie`, `X-Api-Key`, etc.) are never persisted in SQLite `sync_queue_items`. Supply authentication dynamically via `ApiAdapterBase.baseHeaders`, Dio interceptors, or the Supabase SDK.
+
+Configure `SynquillStorageConfig` to pause background sync on HTTP `401` errors:
+
+```dart
+const config = SynquillStorageConfig(
+  pauseSyncOnAuthError: true, // defaults to `onAuthRequired != null`
+  onAuthRequired: (error, {modelType}) {
+    // Refresh credentials / prompt re-login, then call SynquillStorage.resumeSync()
+  },
+);
+```
+
+Runtime controls:
+- `SynquillStorage.pauseSync()` — pauses sync queue dispatch
+- `SynquillStorage.resumeSync()` — resumes sync queue dispatch and triggers due tasks
+- `SynquillStorage.isAuthPaused` — returns whether sync is currently paused for authentication
+- When switching user accounts, call `await SynquillStorage.obliterateLocalStorage()` to clear local tables, sync queue state, and temporary ID mappings.

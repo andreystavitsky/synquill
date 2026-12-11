@@ -42,256 +42,136 @@ class _TestDatabase extends GeneratedDatabase {
       );
 }
 
-// Special repository implementation that uses controllable streams for testing
+// Repository implementation backed by in-memory local storage so tests
+// exercise SynquillRepositoryBase.watchOne / watchAll / save / delete.
 class TestReactiveRepository extends SynquillRepositoryBase<TestModel> {
-  final StreamController<TestModel?> _singleController;
-  final StreamController<List<TestModel>> _listController;
+  final Map<String, TestModel> _store = {};
+  final StreamController<Map<String, TestModel>> _storeController =
+      StreamController<Map<String, TestModel>>.broadcast();
 
-  TestReactiveRepository(
-    super.db,
-    this._singleController,
-    this._listController,
-  );
+  TestReactiveRepository(super.db);
 
-  @override
-  Future<TestModel?> findOne(
-    String id, {
-    DataLoadPolicy? loadPolicy,
-    QueryParams? queryParams,
-    Map<String, String>? headers,
-    Map<String, dynamic>? extra,
-  }) async {
-    return TestModel(id: id, name: 'Test');
-  }
-
-  @override
-  Future<List<TestModel>> findAll({
-    DataLoadPolicy? loadPolicy,
-    QueryParams? queryParams,
-    Map<String, String>? headers,
-    Map<String, dynamic>? extra,
-  }) async {
-    return [TestModel(id: '1', name: 'Test')];
-  }
-
-  @override
-  Stream<TestModel?> watchOne(
-    String id, {
-    DataLoadPolicy? loadPolicy,
-    QueryParams? queryParams,
-    bool watchRemote = false,
-    bool retryOnFail = true,
-    Map<String, String>? headers,
-    Map<String, dynamic>? extra,
-  }) {
-    return _singleController.stream;
-  }
-
-  @override
-  Stream<List<TestModel>> watchAll({
-    QueryParams? queryParams,
-    bool watchRemote = false,
-    bool retryOnFail = true,
-    Map<String, String>? headers,
-    Map<String, dynamic>? extra,
-  }) {
-    return _listController.stream;
-  }
-
-  @override
-  Future<TestModel> save(
-    TestModel model, {
-    DataSavePolicy? savePolicy,
-    Map<String, String>? headers,
-    Map<String, dynamic>? extra,
-    bool updateTimestamps = true,
-  }) async {
-    return model;
-  }
-
-  @override
-  Future<void> delete(
-    String id, {
-    Object? savePolicy,
-    Map<String, String>? headers,
-    Map<String, dynamic>? extra,
-    Set<String>? deletionContext,
-  }) async {}
-
-  // Override protected methods
   @override
   Future<TestModel?> fetchFromLocal(
     String id, {
     QueryParams? queryParams,
   }) async {
-    return TestModel(id: id, name: 'Test');
+    return _store[id];
   }
 
   @override
   Future<List<TestModel>> fetchAllFromLocal({QueryParams? queryParams}) async {
-    return [TestModel(id: '1', name: 'Test')];
+    return _store.values.toList();
   }
 
   @override
-  Stream<TestModel?> watchFromLocal(String id, {QueryParams? queryParams}) =>
-      _singleController.stream;
+  Stream<TestModel?> watchFromLocal(String id, {QueryParams? queryParams}) {
+    return _storeController.stream.map((map) => map[id]);
+  }
 
   @override
-  Stream<List<TestModel>> watchAllFromLocal({QueryParams? queryParams}) =>
-      _listController.stream;
+  Stream<List<TestModel>> watchAllFromLocal({QueryParams? queryParams}) {
+    return _storeController.stream.map((map) => map.values.toList());
+  }
 
   @override
   Future<void> saveToLocal(
     TestModel item, {
     Map<String, dynamic>? extra,
-  }) async {}
-
-  @override
-  bool get localOnly => false;
-
-  // Methods for test control
-  void emitSingleItem(TestModel? model) {
-    _singleController.add(model);
+  }) async {
+    _store[item.id] = item;
+    _storeController.add(Map<String, TestModel>.from(_store));
   }
 
-  void emitModelList(List<TestModel> models) {
-    _listController.add(models);
+  @override
+  Future<void> removeFromLocalIfExists(String id) async {
+    _store.remove(id);
+    _storeController.add(Map<String, TestModel>.from(_store));
+  }
+
+  @override
+  bool get localOnly => true;
+
+  Future<void> closeControllers() async {
+    await _storeController.close();
   }
 }
 
 void main() {
   group('SyncedRepository Reactive Data Tests', () {
     late _TestDatabase db;
-    late StreamController<TestModel?> singleController;
-    late StreamController<List<TestModel>> listController;
     late TestReactiveRepository repository;
 
-    setUp(() {
-      // Create in-memory database for testing
+    setUp(() async {
       db = _TestDatabase(NativeDatabase.memory());
-
-      // Create broadcast controllers for testing streams
-      singleController = StreamController<TestModel?>.broadcast();
-      listController = StreamController<List<TestModel>>.broadcast();
-
-      // Create repository with controlled streams
-      repository = TestReactiveRepository(db, singleController, listController);
+      await SynquillStorage.init(
+        database: db,
+        initializeFn: (_) {},
+        enableInternetMonitoring: false,
+      );
+      repository = TestReactiveRepository(db);
     });
 
     tearDown(() async {
-      await singleController.close();
-      await listController.close();
-      await db.close();
+      await repository.closeControllers();
+      repository.dispose();
+      await SynquillStorage.close();
     });
 
     test('watchOne() should emit updated values when model changes', () async {
       const String testId = 'test-123';
 
-      // Collect emitted values into a list
-      final emittedValues = <TestModel?>[];
-      final subscription =
-          repository.watchOne(testId).listen(emittedValues.add);
+      final expectations = expectLater(
+        repository.watchOne(testId),
+        emitsInOrder([
+          predicate<TestModel?>((m) => m?.name == 'Initial'),
+          predicate<TestModel?>((m) => m?.name == 'Updated'),
+        ]),
+      );
 
-      // Emit initial value
-      repository.emitSingleItem(TestModel(id: testId, name: 'Initial'));
+      await repository.save(TestModel(id: testId, name: 'Initial'));
+      await repository.save(TestModel(id: testId, name: 'Updated'));
 
-      // Wait for stream events to be processed
-      await Future.delayed(Duration.zero);
-
-      // Emit updated value
-      repository.emitSingleItem(TestModel(id: testId, name: 'Updated'));
-
-      // Wait for stream events to be processed
-      await Future.delayed(Duration.zero);
-
-      // Clean up
-      await subscription.cancel();
-
-      // Verify both values were emitted in the correct order
-      expect(emittedValues, hasLength(2));
-      expect(emittedValues[0]?.name, equals('Initial'));
-      expect(emittedValues[1]?.name, equals('Updated'));
+      await expectations;
     });
 
     test(
       'watchAll() should emit updated collections when models change',
       () async {
-        // Collect emitted collections into a list
-        final emittedCollections = <List<TestModel>>[];
-        final subscription = repository.watchAll().listen(
-              emittedCollections.add,
-            );
+        final expectations = expectLater(
+          repository.watchAll(),
+          emitsInOrder([
+            predicate<List<TestModel>>((l) => l.length == 1),
+            predicate<List<TestModel>>(
+              (l) => l.length == 2 && l[1].name == 'Second',
+            ),
+          ]),
+        );
 
-        // Emit initial collection
-        repository.emitModelList([
-          TestModel(id: '1', name: 'First'),
-          TestModel(id: '2', name: 'Second'),
-        ]);
+        await repository.save(TestModel(id: '1', name: 'First'));
+        await repository.save(TestModel(id: '2', name: 'Second'));
 
-        // Wait for stream events to be processed
-        await Future.delayed(Duration.zero);
-
-        // Emit updated collection with a new item
-        repository.emitModelList([
-          TestModel(id: '1', name: 'First'),
-          TestModel(id: '2', name: 'Second'),
-          TestModel(id: '3', name: 'Third'),
-        ]);
-
-        // Wait for stream events to be processed
-        await Future.delayed(Duration.zero);
-
-        // Clean up
-        await subscription.cancel();
-
-        // Verify both collections were emitted in the correct order
-        expect(emittedCollections, hasLength(2));
-        expect(emittedCollections[0], hasLength(2));
-        expect(emittedCollections[1], hasLength(3));
-        expect(emittedCollections[1][2].name, equals('Third'));
+        await expectations;
       },
     );
 
     test('repository changes should update all watchers', () async {
-      // This test verifies that multiple watchers receive the same updates
       const String testId = 'test-123';
 
-      // Set up two watchers for the same item
-      final watcher1Values = <TestModel?>[];
-      final watcher2Values = <TestModel?>[];
+      final expectedOrder = emitsInOrder([
+        predicate<TestModel?>((m) => m?.name == 'First Update'),
+        predicate<TestModel?>((m) => m?.name == 'Second Update'),
+        isNull,
+      ]);
 
-      final subscription1 =
-          repository.watchOne(testId).listen(watcher1Values.add);
-      final subscription2 =
-          repository.watchOne(testId).listen(watcher2Values.add);
+      final f1 = expectLater(repository.watchOne(testId), expectedOrder);
+      final f2 = expectLater(repository.watchOne(testId), expectedOrder);
 
-      // Emit a sequence of updates
-      repository.emitSingleItem(TestModel(id: testId, name: 'First Update'));
-      await Future.delayed(Duration.zero);
+      await repository.save(TestModel(id: testId, name: 'First Update'));
+      await repository.save(TestModel(id: testId, name: 'Second Update'));
+      await repository.delete(testId);
 
-      repository.emitSingleItem(TestModel(id: testId, name: 'Second Update'));
-      await Future.delayed(Duration.zero);
-
-      repository.emitSingleItem(null); // Test null emission (item deleted)
-      await Future.delayed(Duration.zero);
-
-      // Clean up
-      await subscription1.cancel();
-      await subscription2.cancel();
-
-      // Both watchers should have received the same updates
-      expect(watcher1Values, hasLength(3));
-      expect(watcher2Values, hasLength(3));
-
-      // Verify the values match in both watchers
-      for (var i = 0; i < watcher1Values.length; i++) {
-        expect(watcher1Values[i]?.name, equals(watcher2Values[i]?.name));
-      }
-
-      // Verify the specific values
-      expect(watcher1Values[0]?.name, equals('First Update'));
-      expect(watcher1Values[1]?.name, equals('Second Update'));
-      expect(watcher1Values[2], null);
+      await Future.wait([f1, f2]);
     });
   });
 }

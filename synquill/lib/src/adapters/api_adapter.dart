@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:synquill/src/core/query_normalizer.dart';
 import 'package:synquill/src/core/query_parameters.dart';
 import 'package:synquill/src/core/synquill_data_model.dart';
 import 'package:synquill_utils/synquill_utils.dart';
@@ -97,7 +98,7 @@ abstract class ApiAdapterBase<TModel extends SynquillDataModel<TModel>> {
     QueryParams? queryParams,
     Map<String, dynamic>? extra,
   }) async =>
-      baseUrl.resolve('$type/$id');
+      baseUrl.resolve('$type/${Uri.encodeComponent(id)}');
 
   /// Constructs the URL for fetching all model instances.
   ///
@@ -124,21 +125,21 @@ abstract class ApiAdapterBase<TModel extends SynquillDataModel<TModel>> {
   /// Uses singular entity name + ID.
   /// Example: `baseUrl.resolve('event/some-id')`
   FutureOr<Uri> urlForUpdate(String id, {Map<String, dynamic>? extra}) async =>
-      baseUrl.resolve('$type/$id');
+      baseUrl.resolve('$type/${Uri.encodeComponent(id)}');
 
   /// Constructs the URL for replacing an existing model instance.
   ///
   /// Uses singular entity name + ID.
   /// Example: `baseUrl.resolve('event/some-id')`
   FutureOr<Uri> urlForReplace(String id, {Map<String, dynamic>? extra}) async =>
-      baseUrl.resolve('$type/$id');
+      baseUrl.resolve('$type/${Uri.encodeComponent(id)}');
 
   /// Constructs the URL for deleting a model instance.
   ///
   /// Uses singular entity name + ID.
   /// Example: `baseUrl.resolve('event/some-id')`
   FutureOr<Uri> urlForDelete(String id, {Map<String, dynamic>? extra}) async =>
-      baseUrl.resolve('$type/$id');
+      baseUrl.resolve('$type/${Uri.encodeComponent(id)}');
 
   /// Converts a JSON map to an instance of the model [TModel].
   ///
@@ -268,16 +269,22 @@ abstract class ApiAdapterBase<TModel extends SynquillDataModel<TModel>> {
   Map<String, String> queryParamsToHttpParams(QueryParams? queryParams) {
     if (queryParams == null) return {};
 
+    final normalized = QueryNormalizer.normalize(queryParams);
     final Map<String, String> httpParams = {};
+    final seenFilterKeys = <String>{};
 
     // Handle filters
-    for (final filter in queryParams.filters) {
+    for (final filter in normalized.filters) {
       final fieldName = filter.field.fieldName;
       final operator = _filterOperatorToString(filter.operator);
+      final paramKey = 'filter[$fieldName][$operator]';
+      if (!seenFilterKeys.add(paramKey)) {
+        throw ArgumentError(
+          'Duplicate filter for field "$fieldName" and operator "$operator".',
+        );
+      }
       final value = _filterValueToString(filter.value);
 
-      // Always include null check operators and string comparison operators
-      // even with empty values, as they may be meaningful for API queries
       final shouldIncludeEmptyValue =
           filter.operator == FilterOperator.isNull ||
               filter.operator == FilterOperator.isNotNull ||
@@ -285,16 +292,17 @@ abstract class ApiAdapterBase<TModel extends SynquillDataModel<TModel>> {
               filter.operator == FilterOperator.notEquals ||
               filter.operator == FilterOperator.contains ||
               filter.operator == FilterOperator.startsWith ||
-              filter.operator == FilterOperator.endsWith;
+              filter.operator == FilterOperator.endsWith ||
+              filter.operator == FilterOperator.inList;
 
       if (value.isNotEmpty || shouldIncludeEmptyValue) {
-        httpParams['filter[$fieldName][$operator]'] = value;
+        httpParams[paramKey] = value;
       }
     }
 
     // Handle sorting
-    if (queryParams.sorts.isNotEmpty) {
-      final sortValues = queryParams.sorts.map((sort) {
+    if (normalized.sorts.isNotEmpty) {
+      final sortValues = normalized.sorts.map((sort) {
         final fieldName = sort.field.fieldName;
         final direction =
             sort.direction == SortDirection.ascending ? 'asc' : 'desc';
@@ -304,8 +312,8 @@ abstract class ApiAdapterBase<TModel extends SynquillDataModel<TModel>> {
     }
 
     // Handle pagination
-    if (queryParams.pagination != null) {
-      final pagination = queryParams.pagination!;
+    if (normalized.pagination != null) {
+      final pagination = normalized.pagination!;
       if (pagination.limit != null) {
         httpParams['limit'] = pagination.limit.toString();
       }
@@ -370,4 +378,9 @@ abstract class ApiAdapterBase<TModel extends SynquillDataModel<TModel>> {
     if (value is DateTime) return value.toIso8601String();
     return value.toString();
   }
+
+  /// Disposes of resources held by this adapter (e.g., HTTP/WebSocket clients).
+  ///
+  /// Default implementation is a no-op; subclasses may override.
+  FutureOr<void> dispose() {}
 }

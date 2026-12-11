@@ -1,10 +1,14 @@
 import 'dart:async';
 import 'dart:convert' as convert;
 import 'package:cuid2/cuid2.dart';
+import 'package:drift/drift.dart';
 import 'package:logging/logging.dart';
 import 'package:synquill/src/adapters/api_adapter.dart';
+import 'package:synquill/src/core/database_provider.dart';
 import 'package:synquill/src/core/exceptions.dart';
 import 'package:synquill/src/core/repository_mixins/repository_types.dart';
+import 'package:synquill/src/core/sensitive_headers.dart';
+import 'package:synquill/src/core/sync_status.dart';
 import 'package:synquill/src/core/synquill_data_model.dart';
 import 'package:synquill/src/core/synquill_storage.dart';
 import 'package:synquill/src/drift/sync_queue_dao.dart';
@@ -29,6 +33,9 @@ class _SaveSyncQueueEntry {
 /// - Network task execution and retry handling
 /// - Queue state management for different save policies
 mixin RepositorySyncOperations<T extends SynquillDataModel<T>> {
+  /// The database connection used for atomic local+outbox transactions.
+  GeneratedDatabase get db => DatabaseProvider.instance;
+
   /// The logger instance for this repository.
   ///
   /// Used for logging all repository operations, errors, and debug
@@ -55,7 +62,7 @@ mixin RepositorySyncOperations<T extends SynquillDataModel<T>> {
 
   /// Emits a created or updated change event for a saved item.
   void emitSavedChange(T item, {required bool isExisting}) {
-    changeController.add(
+    emitChange(
       isExisting
           ? RepositoryChange.updated(item)
           : RepositoryChange.created(item),
@@ -64,17 +71,17 @@ mixin RepositorySyncOperations<T extends SynquillDataModel<T>> {
 
   /// Emits an updated change event.
   void emitUpdatedChange(T item) {
-    changeController.add(RepositoryChange.updated(item));
+    emitChange(RepositoryChange.updated(item));
   }
 
   /// Emits a deleted change event.
   void emitDeletedChange(String id, [T? item]) {
-    changeController.add(RepositoryChange.deleted(id, item));
+    emitChange(RepositoryChange.deleted(id, item));
   }
 
   /// Emits an error change event.
   void emitErrorChange(Object error, StackTrace stackTrace) {
-    changeController.add(RepositoryChange.error(error, stackTrace));
+    emitChange(RepositoryChange.error(error, stackTrace));
   }
 
   /// Creates and runs a remote task on the foreground queue.
@@ -109,6 +116,8 @@ mixin RepositorySyncOperations<T extends SynquillDataModel<T>> {
     required String taskName,
     required String failureDescription,
     FutureOr<R> Function(ApiExceptionGone error, StackTrace stackTrace)? onGone,
+    FutureOr<R> Function(ApiExceptionNotFound error, StackTrace stackTrace)?
+        onNotFound,
   }) async {
     try {
       return await enqueueForegroundRemoteTask<R>(
@@ -130,6 +139,15 @@ mixin RepositorySyncOperations<T extends SynquillDataModel<T>> {
     } on ApiExceptionGone catch (error, stackTrace) {
       if (onGone != null) {
         return await onGone(error, stackTrace);
+      }
+      _throwRemoteFirstApiFailure<R>(
+        failureDescription,
+        error,
+        stackTrace,
+      );
+    } on ApiExceptionNotFound catch (error, stackTrace) {
+      if (onNotFound != null) {
+        return await onNotFound(error, stackTrace);
       }
       _throwRemoteFirstApiFailure<R>(
         failureDescription,
@@ -224,17 +242,73 @@ mixin RepositorySyncOperations<T extends SynquillDataModel<T>> {
     }
   }
 
+  /// Strips sensitive auth headers before persisting per-call headers to the
+  /// SQLite outbox (D4), logging a warning if any were present.
+  Map<String, String>? sanitizeHeadersForQueue(Map<String, String>? headers) {
+    if (headers == null) return null;
+    final hasSensitive = headers.keys
+        .any((k) => sensitiveHeaderNames.contains(k.toLowerCase()));
+    if (hasSensitive) {
+      log.warning(
+        'Sensitive authentication headers were passed in per-call headers '
+        'for $T and have been stripped before persisting to the SQLite sync '
+        'queue. Provide auth headers dynamically via '
+        'ApiAdapterBase.baseHeaders or an HTTP interceptor.',
+      );
+    }
+    final sanitized = stripSensitiveHeaders(headers);
+    return (sanitized == null || sanitized.isEmpty) ? null : sanitized;
+  }
+
+  /// Safely emits a [RepositoryChange] event if [changeController] is still
+  /// open.
+  void emitChange(RepositoryChange<T> change) {
+    if (!changeController.isClosed) {
+      changeController.add(change);
+    }
+  }
+
+  /// Emits a typed [RepositoryChange.idChanged] event on [changeController].
+  void emitIdChangedChange(T item, String oldId, String newId) {
+    emitChange(RepositoryChange<T>.idChanged(item, oldId, newId));
+  }
+
+  /// Safely notifies [RetryExecutor] that new outbox work is available.
+  ///
+  /// No-op when `SynquillStorage` is not initialized (e.g., standalone
+  /// repositories in unit tests).
+  void notifyRetryExecutorWorkAvailable() {
+    try {
+      SynquillStorage.retryExecutor.notifyWorkAvailable();
+    } catch (_) {
+      // Safe no-op when SynquillStorage is not initialized.
+    }
+  }
+
+  /// Enqueues a `localFirst` save into the SQLite outbox inside the caller's
+  /// transaction without spawning a competing background writer.
+  Future<int> enqueueLocalFirstSaveToOutbox(
+    T item,
+    SyncOperation operation,
+    Map<String, String>? headers,
+    Map<String, dynamic>? extra,
+  ) async {
+    final idempotencyKey = '${item.id}-${operation.name}-${cuid()}';
+    final entry = await _prepareSyncQueueForSave(
+      item,
+      operation,
+      idempotencyKey,
+      headers,
+      extra,
+    );
+    return entry.syncQueueId;
+  }
+
   /// Creates and enqueues a NetworkTask for immediate sync execution.
-  ///
-  /// This method is used by save operations to perform immediate background
-  /// sync while also maintaining the sync queue entry for retry capability.
-  ///
-  /// [operation] The type of sync operation to enqueue
-  /// (create, update, delete).
-  /// [item] The model instance to sync.
-  /// [idempotencyKey] A unique key to ensure idempotent task execution.
-  /// [headers] Optional headers to include in the API request.
-  /// [extra] Optional extra data to include in the API request.
+  @Deprecated(
+    'Single-Writer Outbox routes background sync through RetryExecutor. '
+    'Will be removed in v2.0.0.',
+  )
   Future<void> enqueueImmediateSyncTask(
     SyncOperation operation,
     T item,
@@ -255,19 +329,10 @@ mixin RepositorySyncOperations<T extends SynquillDataModel<T>> {
   }
 
   /// Manages sync queue entries for save operations.
-  ///
-  /// This method handles the complex logic of:
-  /// - Checking for existing sync queue entries
-  /// - Updating or creating entries as needed
-  /// - Managing operation precedence (CREATE vs UPDATE)
-  /// - Triggering immediate sync execution
-  ///
-  /// [item] The model instance to sync.
-  /// [operation] The type of sync operation to manage (create, update).
-  /// [idempotencyKey] A unique key to ensure idempotent task execution.
-  /// [headers] Optional headers to include in the API request.
-  /// [extra] Optional extra data to include in the API request.
-  /// Returns the sync queue entry ID for tracking purposes.
+  @Deprecated(
+    'Single-Writer Outbox manages queue entries transactionally inside save(). '
+    'Will be removed in v2.0.0.',
+  )
   Future<int> manageSyncQueueForSave(
     T item,
     SyncOperation operation,
@@ -292,11 +357,45 @@ mixin RepositorySyncOperations<T extends SynquillDataModel<T>> {
     Map<String, String>? headers,
     Map<String, dynamic>? extra,
   ) async {
-    final syncQueueDao = SyncQueueDao(SynquillStorage.database);
+    final syncQueueDao = SyncQueueDao(db);
+    final sanitizedHeaders = sanitizeHeadersForQueue(headers);
+    final encodedHeaders =
+        sanitizedHeaders != null ? convert.jsonEncode(sanitizedHeaders) : null;
+    final encodedExtra = extra != null ? convert.jsonEncode(extra) : null;
+    final encodedPayload = convert.jsonEncode(item.toJson());
     int syncQueueId;
 
-    // First check if there's already a pending CREATE task for this model
-    // If so, update it with new payload regardless of current operation
+    Future<void> updatePreservingActiveLease(
+      int existingId, {
+      String? newOperation,
+    }) async {
+      final existingRow = await syncQueueDao.getTaskById(existingId);
+      final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
+      final isActiveLease = existingRow != null &&
+          existingRow['status'] == SyncStatus.processing.name &&
+          ((existingRow['lease_expires_at'] as int?) ?? 0) > nowMs;
+
+      await syncQueueDao.updateItem(
+        id: existingId,
+        operation: newOperation,
+        payload: encodedPayload,
+        idempotencyKey: idempotencyKey,
+        attemptCount: 0,
+        clearNextRetryAt: true,
+        clearLastError: true,
+        headers: encodedHeaders,
+        clearHeaders: sanitizedHeaders == null,
+        extra: encodedExtra,
+        clearExtra: extra == null,
+        status: isActiveLease ? null : SyncStatus.pending.name,
+        clearLeaseExpiresAt: !isActiveLease,
+        incrementRevision: true,
+      );
+      await syncQueueDao.recomputeModelSyncStatus(T.toString(), item.id);
+    }
+
+    // First check if there's already an active CREATE task for this model.
+    // If so, update it with new payload regardless of current operation.
     final existingCreateTaskId = await syncQueueDao.findPendingSyncTask(
       T.toString(),
       item.id,
@@ -304,74 +403,101 @@ mixin RepositorySyncOperations<T extends SynquillDataModel<T>> {
     );
 
     if (existingCreateTaskId != null) {
-      // Update existing CREATE task with new payload
-      await syncQueueDao.updateItem(
-        id: existingCreateTaskId,
-        payload: convert.jsonEncode(item.toJson()),
-        idempotencyKey: idempotencyKey, // Update idempotency key too
-        attemptCount: 0, // Reset attempt count for the new payload
-        clearNextRetryAt: true, // Allow immediate retry
-        lastError: null, // Clear any previous errors
-        headers: headers != null ? convert.jsonEncode(headers) : null,
-        extra: extra != null ? convert.jsonEncode(extra) : null,
-      );
+      await updatePreservingActiveLease(existingCreateTaskId);
       syncQueueId = existingCreateTaskId;
       log.fine(
         'Updated existing CREATE sync queue entry $syncQueueId for '
         '${item.id} with new data',
       );
-      // Keep it as CREATE operation for the sync task
       operation = SyncOperation.create;
-    } else if (operation == SyncOperation.update) {
-      // No pending CREATE, check for existing UPDATE task
-      final existingUpdateTaskId = await syncQueueDao.findPendingSyncTask(
+    } else {
+      // Check if there's an active DELETE task for this model so save(X) after
+      // delete(X) coalesces instead of queuing POST X followed by DELETE X.
+      final existingDeleteTaskId = await syncQueueDao.findPendingSyncTask(
         T.toString(),
         item.id,
-        operation.name,
+        SyncOperation.delete.name,
       );
 
-      if (existingUpdateTaskId != null) {
-        // Update existing UPDATE task with new payload
-        await syncQueueDao.updateItem(
-          id: existingUpdateTaskId,
-          payload: convert.jsonEncode(item.toJson()),
-          idempotencyKey: idempotencyKey, // Update idempotency key too
-          attemptCount: 0, // Reset attempt count for the new payload
-          clearNextRetryAt: true, // Allow immediate retry
-          lastError: null, // Clear any previous errors
-          headers: headers != null ? convert.jsonEncode(headers) : null,
-          extra: extra != null ? convert.jsonEncode(extra) : null,
+      if (existingDeleteTaskId != null) {
+        final existingDeleteRow =
+            await syncQueueDao.getTaskById(existingDeleteTaskId);
+        final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
+        final isActiveLease = existingDeleteRow != null &&
+            existingDeleteRow['status'] == SyncStatus.processing.name &&
+            ((existingDeleteRow['lease_expires_at'] as int?) ?? 0) > nowMs;
+        final coalescedOp =
+            isActiveLease ? SyncOperation.create : SyncOperation.update;
+        final conflictingTargetId = await syncQueueDao.findPendingSyncTask(
+          T.toString(),
+          item.id,
+          coalescedOp.name,
         );
-        syncQueueId = existingUpdateTaskId;
+
+        if (conflictingTargetId != null &&
+            conflictingTargetId != existingDeleteTaskId) {
+          if (!isActiveLease) {
+            await syncQueueDao.deleteTask(existingDeleteTaskId);
+            await updatePreservingActiveLease(conflictingTargetId);
+            syncQueueId = conflictingTargetId;
+          } else {
+            await syncQueueDao.deleteTask(conflictingTargetId);
+            await updatePreservingActiveLease(
+              existingDeleteTaskId,
+              newOperation: coalescedOp.name,
+            );
+            syncQueueId = existingDeleteTaskId;
+          }
+        } else {
+          await updatePreservingActiveLease(
+            existingDeleteTaskId,
+            newOperation: coalescedOp.name,
+          );
+          syncQueueId = existingDeleteTaskId;
+        }
+        operation = coalescedOp;
         log.fine(
-          'Updated existing UPDATE sync queue entry $syncQueueId for '
-          '${item.id} with new data',
+          'Coalesced existing DELETE sync queue entry $syncQueueId for '
+          '${item.id} into ${coalescedOp.name}',
         );
+      } else if (operation == SyncOperation.update) {
+        final existingUpdateTaskId = await syncQueueDao.findPendingSyncTask(
+          T.toString(),
+          item.id,
+          operation.name,
+        );
+
+        if (existingUpdateTaskId != null) {
+          await updatePreservingActiveLease(existingUpdateTaskId);
+          syncQueueId = existingUpdateTaskId;
+          log.fine(
+            'Updated existing UPDATE sync queue entry $syncQueueId for '
+            '${item.id} with new data',
+          );
+        } else {
+          syncQueueId = await syncQueueDao.insertItem(
+            modelId: item.id,
+            modelType: T.toString(),
+            payload: encodedPayload,
+            operation: operation.name,
+            idempotencyKey: idempotencyKey,
+            headers: encodedHeaders,
+            extra: encodedExtra,
+          );
+          log.fine('Created sync queue entry $syncQueueId for ${item.id}');
+        }
       } else {
-        // No existing UPDATE task, create a new one
         syncQueueId = await syncQueueDao.insertItem(
           modelId: item.id,
           modelType: T.toString(),
-          payload: convert.jsonEncode(item.toJson()),
+          payload: encodedPayload,
           operation: operation.name,
           idempotencyKey: idempotencyKey,
-          headers: headers != null ? convert.jsonEncode(headers) : null,
-          extra: extra != null ? convert.jsonEncode(extra) : null,
+          headers: encodedHeaders,
+          extra: encodedExtra,
         );
         log.fine('Created sync queue entry $syncQueueId for ${item.id}');
       }
-    } else {
-      // For CREATE operations, always create a new entry
-      syncQueueId = await syncQueueDao.insertItem(
-        modelId: item.id,
-        modelType: T.toString(),
-        payload: convert.jsonEncode(item.toJson()),
-        operation: operation.name,
-        idempotencyKey: idempotencyKey,
-        headers: headers != null ? convert.jsonEncode(headers) : null,
-        extra: extra != null ? convert.jsonEncode(extra) : null,
-      );
-      log.fine('Created sync queue entry $syncQueueId for ${item.id}');
     }
 
     return _SaveSyncQueueEntry(
@@ -381,10 +507,10 @@ mixin RepositorySyncOperations<T extends SynquillDataModel<T>> {
   }
 
   /// Attempts immediate sync execution and removes queue entry on success.
-  ///
-  /// This method tries to perform the sync operation immediately, and if
-  /// successful, removes the sync queue entry. If it fails, the entry
-  /// remains for retry by the RetryExecutor.
+  @Deprecated(
+    'Single-Writer Outbox routes background sync through RetryExecutor. '
+    'Will be removed in v2.0.0.',
+  )
   Future<void> tryImmediateSyncAndCleanup(
     SyncOperation operation,
     T item,
@@ -422,7 +548,7 @@ mixin RepositorySyncOperations<T extends SynquillDataModel<T>> {
     NetworkTask<void> syncTask,
     int syncQueueId,
   ) async {
-    final syncQueueDao = SyncQueueDao(SynquillStorage.database);
+    final syncQueueDao = SyncQueueDao(db);
 
     try {
       await queueManager.enqueueTask(
@@ -456,48 +582,30 @@ mixin RepositorySyncOperations<T extends SynquillDataModel<T>> {
   ///
   /// This ensures proper background sync behavior while maintaining
   /// local-first semantics.
+  /// Processes background sync for localFirst save operations.
+  ///
+  /// Under Single-Writer Outbox, this writes the outbox entry into SQLite
+  /// (participating in any active `db.transaction`) and optionally notifies
+  /// [RetryExecutor] when [notify] is `true`.
   Future<void> processBackgroundSync(
     T item,
     SyncOperation operation,
     Map<String, String>? headers,
-    Map<String, dynamic>? extra,
-  ) async {
-    // Create idempotency key for this operation
-    final idempotencyKey = '${item.id}-${operation.name}-'
-        '${cuid()}';
-
+    Map<String, dynamic>? extra, {
+    bool notify = true,
+  }) async {
     try {
-      // Manage sync queue entry (create/update as needed)
-      final syncQueueEntry = await _prepareSyncQueueForSave(
-        item,
-        operation,
-        idempotencyKey,
-        headers,
-        extra,
-      );
-
-      // Try immediate sync execution without blocking localFirst saves.
-      final syncTask = NetworkTask<void>(
-        exec: () => executeSyncOperation(
-          syncQueueEntry.operation,
-          item,
-          headers,
-          extra,
-        ),
-        idempotencyKey: idempotencyKey,
-        operation: syncQueueEntry.operation,
-        modelType: T.toString(),
-        modelId: item.id,
-        taskName: 'ImmediateSync-${T.toString()}-${item.id}',
-      );
-      startBackgroundTaskAndCleanup(syncTask, syncQueueEntry.syncQueueId);
+      await enqueueLocalFirstSaveToOutbox(item, operation, headers, extra);
+      if (notify) {
+        notifyRetryExecutorWorkAvailable();
+      }
     } catch (e, stackTrace) {
       log.warning(
         'Error during background sync processing for ${item.id}',
         e,
         stackTrace,
       );
-      // Don't rethrow - background sync failures shouldn't break saves
+      rethrow;
     }
   }
 

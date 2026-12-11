@@ -1,7 +1,7 @@
-import 'package:analyzer/dart/element/type.dart';
-import 'package:analyzer/dart/element/nullability_suffix.dart';
 import 'package:test/test.dart';
 import 'package:synquill_gen/synquill_gen.dart';
+
+import 'test_utils.dart';
 
 void main() {
   group('TableGenerator @Indexed annotation tests', () {
@@ -9,7 +9,7 @@ void main() {
       // Create a mock FieldInfo with isIndexed = true
       final indexedField = FieldInfo(
         name: 'email',
-        dartType: _MockDartType('String'),
+        dartType: MockDartType('String'),
         isIndexed: true,
         indexName: null, // Should generate default name
         isUniqueIndex: false,
@@ -18,6 +18,7 @@ void main() {
       final model = ModelInfo(
         className: 'User',
         tableName: 'users',
+        // ignore: deprecated_member_use_from_same_package
         endpoint: '/users',
         importPath: 'test',
         fields: [indexedField],
@@ -36,7 +37,7 @@ void main() {
       () {
         final uniqueIndexedField = FieldInfo(
           name: 'username',
-          dartType: _MockDartType('String'),
+          dartType: MockDartType('String'),
           isIndexed: true,
           indexName: 'unique_username_idx',
           isUniqueIndex: true,
@@ -45,6 +46,7 @@ void main() {
         final model = ModelInfo(
           className: 'User',
           tableName: 'users',
+          // ignore: deprecated_member_use_from_same_package
           endpoint: '/users',
           importPath: 'test',
           fields: [uniqueIndexedField],
@@ -62,7 +64,7 @@ void main() {
     test('generates table with multiple indexes', () {
       final emailField = FieldInfo(
         name: 'email',
-        dartType: _MockDartType('String'),
+        dartType: MockDartType('String'),
         isIndexed: true,
         indexName: null,
         isUniqueIndex: true,
@@ -70,7 +72,7 @@ void main() {
 
       final nameField = FieldInfo(
         name: 'name',
-        dartType: _MockDartType('String'),
+        dartType: MockDartType('String'),
         isIndexed: true,
         indexName: 'name_idx',
         isUniqueIndex: false,
@@ -79,6 +81,7 @@ void main() {
       final model = ModelInfo(
         className: 'User',
         tableName: 'users',
+        // ignore: deprecated_member_use_from_same_package
         endpoint: '/users',
         importPath: 'test',
         fields: [emailField, nameField],
@@ -98,7 +101,7 @@ void main() {
     test('automatically indexes ManyToOne relation fields', () {
       final manyToOneField = FieldInfo(
         name: 'userId',
-        dartType: _MockDartType('String'),
+        dartType: MockDartType('String'),
         isManyToOne: true,
         isIndexed: true, // This should be automatically set by ModelAnalyzer
       );
@@ -106,6 +109,7 @@ void main() {
       final model = ModelInfo(
         className: 'Todo',
         tableName: 'todos',
+        // ignore: deprecated_member_use_from_same_package
         endpoint: '/todos',
         importPath: 'test',
         fields: [manyToOneField],
@@ -130,7 +134,7 @@ void main() {
     test('skips OneToMany fields for indexing but still indexes createdAt', () {
       final oneToManyField = FieldInfo(
         name: 'posts',
-        dartType: _MockDartType('List<Post>'),
+        dartType: MockDartType('List<Post>'),
         isOneToMany: true,
         isIndexed: true, // This should be ignored
       );
@@ -138,6 +142,7 @@ void main() {
       final model = ModelInfo(
         className: 'User',
         tableName: 'users',
+        // ignore: deprecated_member_use_from_same_package
         endpoint: '/users',
         importPath: 'test',
         fields: [oneToManyField],
@@ -161,13 +166,14 @@ void main() {
         ' fields are indexed', () {
       final regularField = FieldInfo(
         name: 'email',
-        dartType: _MockDartType('String'),
+        dartType: MockDartType('String'),
         isIndexed: false,
       );
 
       final model = ModelInfo(
         className: 'User',
         tableName: 'users',
+        // ignore: deprecated_member_use_from_same_package
         endpoint: '/users',
         importPath: 'test',
         fields: [regularField],
@@ -187,19 +193,20 @@ void main() {
     });
   });
 
-  group('ModelAnalyzer relation field indexing validation', () {
+  group('TableGenerator relation field indexing validation', () {
     test('automatically indexes ManyToOne fields without explicit @Indexed',
         () {
       final manyToOneField = FieldInfo(
         name: 'categoryId',
-        dartType: _MockDartType('String'),
+        dartType: MockDartType('String'),
         isManyToOne: true,
-        isIndexed: true, // Should be automatically set by ModelAnalyzer
+        isIndexed: false,
       );
 
       final model = ModelInfo(
         className: 'Product',
         tableName: 'products',
+        // ignore: deprecated_member_use_from_same_package
         endpoint: '/products',
         importPath: 'test',
         fields: [manyToOneField],
@@ -207,7 +214,8 @@ void main() {
 
       final result = TableGenerator.generateTableClass(model);
 
-      // Should contain @TableIndex annotation for the ManyToOne field
+      // Should contain @TableIndex annotation for the ManyToOne field even
+      // when isIndexed is false on FieldInfo.
       expect(
         result,
         contains(
@@ -217,25 +225,4 @@ void main() {
       );
     });
   });
-}
-
-// Mock DartType for testing
-class _MockDartType implements DartType {
-  final String _displayString;
-
-  _MockDartType(this._displayString);
-
-  @override
-  String getDisplayString({
-    bool withNullability = true,
-    bool includePositionalParameterNames = false,
-  }) =>
-      _displayString;
-
-  @override
-  NullabilitySuffix get nullabilitySuffix => NullabilitySuffix.none;
-
-  // Implement required abstract methods with minimal implementations
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

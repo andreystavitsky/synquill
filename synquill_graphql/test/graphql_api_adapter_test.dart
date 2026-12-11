@@ -105,12 +105,13 @@ void main() {
         expect(adapter.type, equals('test_model'));
         expect(adapter.pluralType, equals('test_models'));
 
-        expect(adapter.findOneResponseField, equals('test_model'));
-        expect(adapter.findAllResponseField, equals('test_models'));
-        expect(adapter.createResponseField, equals('createTest_model'));
-        expect(adapter.updateResponseField, equals('updateTest_model'));
-        expect(adapter.replaceResponseField, equals('updateTest_model'));
-        expect(adapter.deleteResponseField, equals('deleteTest_model'));
+        expect(adapter.findOneResponseField, equals('testModel'));
+        expect(adapter.findAllResponseField, equals('testModels'));
+        expect(adapter.createResponseField, equals('createTestModel'));
+        expect(adapter.updateResponseField, equals('updateTestModel'));
+        expect(adapter.replaceResponseField, equals('updateTestModel'));
+        expect(adapter.deleteResponseField, equals('deleteTestModel'));
+        expect(adapter.subscribeEventsResponseField, equals('testModelEvents'));
       });
 
       test('replace mutation defaults to update mutation', () {
@@ -122,7 +123,7 @@ void main() {
       test('sends correct GraphQL query with id variable and parses model',
           () async {
         stubPost(
-          graphqlSuccess('test_model', {
+          graphqlSuccess('testModel', {
             'id': '123',
             'name': 'Found Item',
             'value': 10,
@@ -141,7 +142,7 @@ void main() {
       });
 
       test('returns null when response field is null', () async {
-        stubPost(graphqlSuccess('test_model', null));
+        stubPost(graphqlSuccess('testModel', null));
 
         final result = await adapter.findOne('missing');
 
@@ -150,7 +151,7 @@ void main() {
 
       test('passes custom headers and forwards extra parameter', () async {
         stubPost(
-          graphqlSuccess('test_model', {
+          graphqlSuccess('testModel', {
             'id': '123',
             'name': 'Found Item',
             'value': 10,
@@ -172,7 +173,7 @@ void main() {
     group('findAll', () {
       test('sends correct GraphQL query and converts QueryParams', () async {
         stubPost(
-          graphqlSuccess('test_models', [
+          graphqlSuccess('testModels', [
             {'id': '1', 'name': 'Item A', 'value': 10},
             {'id': '2', 'name': 'Item B', 'value': 20},
           ]),
@@ -205,12 +206,12 @@ void main() {
       });
 
       test('returns empty list when response field is empty or null', () async {
-        stubPost(graphqlSuccess('test_models', null));
+        stubPost(graphqlSuccess('testModels', null));
 
         final nullResult = await adapter.findAll();
         expect(nullResult, isEmpty);
 
-        stubPost(graphqlSuccess('test_models', <dynamic>[]));
+        stubPost(graphqlSuccess('testModels', <dynamic>[]));
 
         final emptyResult = await adapter.findAll();
         expect(emptyResult, isEmpty);
@@ -221,7 +222,7 @@ void main() {
       test('createOne sends model data as input and returns parsed model',
           () async {
         final model = TestModel(id: '1', name: 'Created', value: 11);
-        stubPost(graphqlSuccess('createTest_model', model.toJson()));
+        stubPost(graphqlSuccess('createTestModel', model.toJson()));
 
         final result = await adapter.createOne(model);
 
@@ -234,7 +235,7 @@ void main() {
 
       test('createOne returns null for null mutation response', () async {
         final model = TestModel(id: '1', name: 'Created', value: 11);
-        stubPost(graphqlSuccess('createTest_model', null));
+        stubPost(graphqlSuccess('createTestModel', null));
 
         final result = await adapter.createOne(model);
 
@@ -243,7 +244,7 @@ void main() {
 
       test('updateOne sends id and input variables', () async {
         final model = TestModel(id: '1', name: 'Updated', value: 12);
-        stubPost(graphqlSuccess('updateTest_model', model.toJson()));
+        stubPost(graphqlSuccess('updateTestModel', model.toJson()));
 
         final result = await adapter.updateOne(model);
 
@@ -260,7 +261,7 @@ void main() {
       test('replaceOne defaults to update mutation and response field',
           () async {
         final model = TestModel(id: '1', name: 'Replaced', value: 13);
-        stubPost(graphqlSuccess('updateTest_model', model.toJson()));
+        stubPost(graphqlSuccess('updateTestModel', model.toJson()));
 
         final result = await adapter.replaceOne(model);
 
@@ -288,7 +289,7 @@ void main() {
       });
 
       test('deleteOne sends delete mutation with id variable', () async {
-        stubPost(graphqlSuccess('deleteTest_model', {'id': '1'}));
+        stubPost(graphqlSuccess('deleteTestModel', {'id': '1'}));
 
         await adapter.deleteOne('1');
 

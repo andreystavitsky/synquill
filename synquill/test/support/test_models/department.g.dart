@@ -6,12 +6,11 @@ part of 'department.dart';
 // JsonSerializableGenerator
 // **************************************************************************
 
-Department _$DepartmentFromJson(Map<String, dynamic> json) =>
-    Department(
-        id: json['id'] as String?,
-        name: json['name'] as String,
-        companyId: json['companyId'] as String,
-      )
+Department _$DepartmentFromJson(Map<String, dynamic> json) => Department(
+      id: json['id'] as String?,
+      name: json['name'] as String,
+      companyId: json['companyId'] as String,
+    )
       ..lastSyncedAt = json['lastSyncedAt'] == null
           ? null
           : DateTime.parse(json['lastSyncedAt'] as String)
@@ -21,10 +20,8 @@ Department _$DepartmentFromJson(Map<String, dynamic> json) =>
       ..updatedAt = json['updatedAt'] == null
           ? null
           : DateTime.parse(json['updatedAt'] as String)
-      ..syncStatus = $enumDecodeNullable(
-        _$SyncStatusEnumMap,
-        json['syncStatus'],
-      );
+      ..syncStatus =
+          $enumDecodeNullable(_$SyncStatusEnumMap, json['syncStatus']);
 
 Map<String, dynamic> _$DepartmentToJson(Department instance) =>
     <String, dynamic>{

@@ -41,28 +41,31 @@ class AggregateBuilder implements Builder {
     // Find all models with @SynquillDataRepository annotation
     final models = await ModelAnalyzer.findAnnotatedModels(buildStep);
 
-    // Helper function to get ClassElement for validation
+    // Build a single-pass cache of ClassElement by name to avoid O(M * F)
+    // re-scanning of lib/**.dart during model validation (PR6.5).
+    Map<String, ClassElement>? classElementCache;
     Future<ClassElement?> getClassElement(String className) async {
-      final dartFiles = <AssetId>[];
-      await for (final input in buildStep.findAssets(Glob('lib/**.dart'))) {
-        dartFiles.add(input);
-      }
-
-      for (final asset in dartFiles) {
-        // Skip part files - they can't be processed as libraries
-        final content = await buildStep.readAsString(asset);
-        if (content.trimLeft().startsWith('part of ')) {
-          continue;
-        }
-
-        final library = await buildStep.resolver.libraryFor(asset);
-        for (final element in library.children) {
-          if (element is ClassElement && element.name == className) {
-            return element;
+      if (classElementCache == null) {
+        final cache = <String, ClassElement>{};
+        await for (final asset in buildStep.findAssets(Glob('lib/**.dart'))) {
+          if (asset.path == 'lib/synquill.generated.dart' ||
+              asset.path.startsWith('lib/generated/')) {
+            continue;
+          }
+          if (!await buildStep.resolver.isLibrary(asset)) {
+            continue;
+          }
+          final library = await buildStep.resolver.libraryFor(asset);
+          for (final element in library.children) {
+            final name = element.name;
+            if (element is ClassElement && name != null) {
+              cache.putIfAbsent(name, () => element);
+            }
           }
         }
+        classElementCache = cache;
       }
-      return null;
+      return classElementCache![className];
     }
 
     // Validate models have required methods
@@ -246,8 +249,6 @@ class AggregateBuilder implements Builder {
       RepositoryGenerator.generateSynquillStorageExtension(models),
     );
 
-    //buffer.writeln(RepositoryGenerator.generateRepositoryHelpersMixin());
-
     return buffer.toString();
   }
 
@@ -265,7 +266,9 @@ class AggregateBuilder implements Builder {
 
     // Generate adapter classes
     for (final model in models) {
-      if (model.adapters != null && model.adapters!.isNotEmpty) {
+      if (!model.localOnly &&
+          model.adapters != null &&
+          model.adapters!.isNotEmpty) {
         buffer.writeln(RepositoryGenerator.generateAdapterClass(model));
         buffer.writeln();
       }

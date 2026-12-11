@@ -126,10 +126,12 @@ void main() {
       );
 
       test('should get all todos for users matching a pattern', () async {
-        // Get all users whose names contain "User"
+        // Get all users whose names contain "e" (Alice, Charlie)
         final usersWithPattern = await userRepository.findAll(
-          queryParams: QueryParams(filters: [UserFields.name.contains('User')]),
+          queryParams: QueryParams(filters: [UserFields.name.contains('e')]),
         );
+
+        expect(usersWithPattern, isNotEmpty);
 
         // Get all todos for these users
         final userIds = usersWithPattern.map((user) => user.id).toList();
@@ -1675,13 +1677,18 @@ void main() {
         enableInternetMonitoring: false, // Disable for testing
       );
 
+      final previousLogLevel = Logger.root.level;
       Logger.root.level = Level.ALL;
-      Logger.root.onRecord.listen((record) {
+      final logSub = Logger.root.onRecord.listen((record) {
         // Uncomment for debugging:
         // print(
         //   '[${record.level.name}] ${record.loggerName}: '
         //   '${record.message}',
         // );
+      });
+      addTearDown(() async {
+        await logSub.cancel();
+        Logger.root.level = previousLogLevel;
       });
 
       companyRepository = CompanyRepository(db);
@@ -2011,29 +2018,27 @@ void main() {
       final users = await userRepository.findAll();
       final user = users.first;
 
-      // Start watching before closing the database
-      final watchStream = user.watchTodos();
+      // Close the underlying database while keeping the provider registered
+      // so the watch query executes against the closed database and emits
+      // a StateError to onError.
+      await db.close();
 
-      // Listen to the stream to activate it
-      late StreamSubscription subscription;
-      subscription = watchStream.listen(
-        (todos) {
-          // Expected to receive initial data
-        },
-        onError: (error) {
-          // Expected when database is closed
-          expect(error, isA<StateError>());
+      final watchStream = user.watchTodos();
+      final errorCompleter = Completer<Object>();
+      final subscription = watchStream.listen(
+        (todos) {},
+        onError: (Object error) {
+          if (!errorCompleter.isCompleted) {
+            errorCompleter.complete(error);
+          }
         },
       );
 
-      // Give the stream time to emit initial data
-      await Future.delayed(const Duration(milliseconds: 100));
-
-      // Close the database to simulate an error
-      await SynquillStorage.close();
-
-      // Give the stream time to emit the error
-      await Future.delayed(const Duration(milliseconds: 100));
+      // Verify onError was actually called with a StateError
+      final error = await errorCompleter.future.timeout(
+        const Duration(seconds: 2),
+      );
+      expect(error, isA<StateError>());
 
       await subscription.cancel();
     });
@@ -2044,29 +2049,26 @@ void main() {
         final todos = await todoRepository.findAll();
         final todo = todos.first;
 
-        // Start watching before closing the database
+        // Create the watch stream before closing the database, then subscribe
+        // after close so the query executes against the closed database.
         final watchStream = todo.watchUser();
+        await SynquillStorage.close();
 
-        // Listen to the stream to activate it
-        late StreamSubscription subscription;
-        subscription = watchStream.listen(
-          (user) {
-            // Expected to receive initial data
-          },
-          onError: (error) {
-            // Expected when database is closed
-            expect(error, isA<StateError>());
+        final errorCompleter = Completer<Object>();
+        final subscription = watchStream.listen(
+          (user) {},
+          onError: (Object error) {
+            if (!errorCompleter.isCompleted) {
+              errorCompleter.complete(error);
+            }
           },
         );
 
-        // Give the stream time to emit initial data
-        await Future.delayed(const Duration(milliseconds: 100));
-
-        // Close the database to simulate an error
-        await SynquillStorage.close();
-
-        // Give the stream time to emit the error
-        await Future.delayed(const Duration(milliseconds: 100));
+        // Verify onError was actually called with a StateError
+        final error = await errorCompleter.future.timeout(
+          const Duration(seconds: 2),
+        );
+        expect(error, isA<StateError>());
 
         await subscription.cancel();
       },

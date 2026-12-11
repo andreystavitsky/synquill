@@ -3,9 +3,11 @@ import 'package:drift/drift.dart';
 import 'package:logging/logging.dart';
 import 'package:synquill/src/core/model_info_registry_provider.dart';
 import 'package:synquill/src/core/synquill_storage.dart';
+import 'package:synquill/src/drift/drift_table_schema_helper.dart';
 import 'package:synquill_utils/synquill_utils.dart';
 
 /// Function type for getting column name using DAO's getColumnForField method
+@Deprecated('Unused in v1; will be removed in v2.')
 typedef GetColumnForFieldFunction = String? Function(
   String tableName,
   String fieldName,
@@ -46,7 +48,8 @@ class ForeignKeyUpdateService {
   /// server ID negotiation when a temporary ID is replaced with a server ID.
   ///
   /// Important: This method should be called within a database transaction
-  /// to ensure consistency.
+  /// to ensure consistency. Errors are rethrown so the enclosing transaction
+  /// rolls back atomically.
   ///
   /// - [oldId]: The old ID that was changed
   /// - [newId]: The new ID assigned by the server
@@ -83,7 +86,7 @@ class ForeignKeyUpdateService {
         'for $modelType: $oldId -> $newId',
       );
 
-      // Update each foreign key reference using appropriate DAO
+      // Update each foreign key reference
       for (final relation in deduplicatedRelations) {
         await _updateSingleForeignKeyReference(
           relation,
@@ -103,12 +106,11 @@ class ForeignKeyUpdateService {
         e,
         stackTrace,
       );
-      // Don't rethrow - we want the main ID replacement to succeed
-      // even if foreign key updates fail
+      rethrow;
     }
   }
 
-  /// Updates a single foreign key reference using the appropriate DAO.
+  /// Updates a single foreign key reference using validated schema identifiers.
   Future<void> _updateSingleForeignKeyReference(
     ForeignKeyRelation relation,
     String oldId,
@@ -119,25 +121,51 @@ class ForeignKeyUpdateService {
     final foreignKeyField = relation.fieldName;
 
     try {
-      // Get proper column name from Drift table info
+      final schema =
+          await DriftTableSchemaHelper.resolveTable(_db, sourceTable);
+      if (schema == null) {
+        throw StateError(
+          'Foreign key source table "$sourceTable" does not exist in database.',
+        );
+      }
 
-      final relationColumnName =
-          PluralizationUtils.toSnakeCase(foreignKeyField);
+      // Resolve column via Drift table info when available, falling back to
+      // snake_case / exact field name validated against schema allowlist.
+      final tableInfos = _getTableInfo(sourceTable);
+      String candidateColumn = PluralizationUtils.toSnakeCase(foreignKeyField);
+      if (tableInfos != null && tableInfos.isNotEmpty) {
+        final table = tableInfos.first;
+        final col = table.columnsByName[foreignKeyField] ??
+            table.columnsByName[candidateColumn];
+        if (col != null) {
+          candidateColumn = col.$name;
+        }
+      }
+
+      if (!schema.hasColumn(candidateColumn)) {
+        throw StateError(
+          'Foreign key column "$candidateColumn" does not exist on table '
+          '"${schema.tableName}".',
+        );
+      }
+
+      final quotedTable =
+          DriftTableSchemaHelper.quoteIdentifier(schema.tableName);
+      final quotedCol = DriftTableSchemaHelper.quoteIdentifier(candidateColumn);
 
       final updateCount = await _db.customUpdate(
-        'UPDATE $sourceTable SET $relationColumnName = ? '
-        'WHERE $relationColumnName = ?',
+        'UPDATE $quotedTable SET $quotedCol = ? WHERE $quotedCol = ?',
         variables: [
           Variable.withString(newId),
           Variable.withString(oldId),
         ],
-        updates: _getTableInfo(sourceTable),
+        updates: tableInfos,
         updateKind: UpdateKind.update,
       );
 
       _log.fine(
         'Updated $updateCount foreign key references in '
-        '$sourceTable.$relationColumnName: $oldId -> $newId',
+        '${schema.tableName}.$candidateColumn: $oldId -> $newId',
       );
     } catch (e, stackTrace) {
       _log.warning(
@@ -146,7 +174,7 @@ class ForeignKeyUpdateService {
         e,
         stackTrace,
       );
-      // Continue with other relations even if one fails
+      rethrow;
     }
   }
 }

@@ -590,3 +590,9 @@ todo.watchUser().listen((user) => updateUI(user));
 // Delete with cascade (automatically deletes related todos)
 await userRepository.delete('user-id', savePolicy: DataSavePolicy.localFirst);
 ```
+
+
+## Web-Compatible Barrels & Automatic Internal Migrations
+
+- On Web, import `package:synquill/synquill_contracts.dart` or `package:synquill/synquill_core.dart` (alongside `package:synquill_graphql/synquill_graphql.dart` or `package:synquill_supabase/synquill_supabase.dart`) rather than `package:synquill/synquill.dart`.
+- `SynquillDatabase` accepts an optional `onBeforeOpen: Future<void> Function(OpeningDetails)?` callback that runs after `SynquillMigrations.migrateInternalTables(...)` ensures the `sync_queue_items` schema and model indexes are up to date.

@@ -106,28 +106,30 @@ void main() {
     group('findOne Parsing', () {
       test('extracts model from named field', () {
         final data = {
-          'test_model': {'id': '123', 'name': 'John', 'value': 42}
+          'testModel': {'id': '123', 'name': 'John', 'value': 42}
         };
-        final result = adapter.testParseFindOne(data, 'test_model');
+        final result = adapter.testParseFindOne(data, 'testModel');
         expect(result, equals(TestModel(id: '123', name: 'John', value: 42)));
       });
 
       test('returns null for null field value', () {
-        final data = {'test_model': null};
-        final result = adapter.testParseFindOne(data, 'test_model');
+        final data = {'testModel': null};
+        final result = adapter.testParseFindOne(data, 'testModel');
         expect(result, isNull);
       });
 
-      test('returns null when field is missing', () {
+      test('throws ApiException when field is missing (H10)', () {
         final data = <String, dynamic>{};
-        final result = adapter.testParseFindOne(data, 'test_model');
-        expect(result, isNull);
+        expect(
+          () => adapter.testParseFindOne(data, 'testModel'),
+          throwsA(isA<ApiException>()),
+        );
       });
 
       test('throws on invalid data type (non-Map)', () {
-        final data = {'test_model': 'invalid_string'};
+        final data = {'testModel': 'invalid_string'};
         expect(
-          () => adapter.testParseFindOne(data, 'test_model'),
+          () => adapter.testParseFindOne(data, 'testModel'),
           throwsA(isA<ApiException>()),
         );
       });
@@ -136,39 +138,41 @@ void main() {
     group('findAll Parsing', () {
       test('extracts list from named field', () {
         final data = {
-          'test_models': [
+          'testModels': [
             {'id': '1', 'name': 'John', 'value': 42},
             {'id': '2', 'name': 'Doe', 'value': 24}
           ]
         };
-        final result = adapter.testParseFindAll(data, 'test_models');
+        final result = adapter.testParseFindAll(data, 'testModels');
         expect(result, hasLength(2));
         expect(result[0], equals(TestModel(id: '1', name: 'John', value: 42)));
         expect(result[1], equals(TestModel(id: '2', name: 'Doe', value: 24)));
       });
 
       test('returns empty list for null field', () {
-        final data = {'test_models': null};
-        final result = adapter.testParseFindAll(data, 'test_models');
+        final data = {'testModels': null};
+        final result = adapter.testParseFindAll(data, 'testModels');
         expect(result, isEmpty);
       });
 
-      test('returns empty list for missing field', () {
+      test('throws ApiException for missing field (H10)', () {
         final data = <String, dynamic>{};
-        final result = adapter.testParseFindAll(data, 'test_models');
-        expect(result, isEmpty);
+        expect(
+          () => adapter.testParseFindAll(data, 'testModels'),
+          throwsA(isA<ApiException>()),
+        );
       });
 
       test('returns empty list for empty array', () {
-        final data = {'test_models': []};
-        final result = adapter.testParseFindAll(data, 'test_models');
+        final data = {'testModels': []};
+        final result = adapter.testParseFindAll(data, 'testModels');
         expect(result, isEmpty);
       });
 
       test('throws on non-list field', () {
-        final data = {'test_models': 'not_a_list'};
+        final data = {'testModels': 'not_a_list'};
         expect(
-          () => adapter.testParseFindAll(data, 'test_models'),
+          () => adapter.testParseFindAll(data, 'testModels'),
           throwsA(isA<ApiException>()),
         );
       });
@@ -176,7 +180,7 @@ void main() {
       test('handles nested data structure (overridable for Relay-style)', () {
         final relayAdapter = RelayParsingAdapter();
         final data = {
-          'test_models': {
+          'testModels': {
             'edges': [
               {
                 'node': {'id': '1', 'name': 'John', 'value': 42}
@@ -187,7 +191,7 @@ void main() {
             ]
           }
         };
-        final result = relayAdapter.testParseFindAll(data, 'test_models');
+        final result = relayAdapter.testParseFindAll(data, 'testModels');
         expect(result, hasLength(2));
         expect(result[0], equals(TestModel(id: '1', name: 'John', value: 42)));
         expect(result[1], equals(TestModel(id: '2', name: 'Doe', value: 24)));

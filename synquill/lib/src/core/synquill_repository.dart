@@ -3,8 +3,6 @@ import 'package:drift/drift.dart';
 import 'package:logging/logging.dart';
 import 'package:meta/meta.dart';
 import 'package:synquill/src/adapters/api_adapter.dart';
-import 'package:synquill/src/core/exceptions.dart';
-import 'package:synquill/src/core/query_parameters.dart';
 import 'package:synquill/src/core/repository_mixins/repository_delete_operations.dart';
 import 'package:synquill/src/core/repository_mixins/repository_local_operations.dart';
 import 'package:synquill/src/core/repository_mixins/repository_query_operations.dart';
@@ -42,6 +40,9 @@ abstract class SynquillRepositoryBase<T extends SynquillDataModel<T>>
   /// The queue manager for handling API operations.
   late final RequestQueueManager _queueManager;
 
+  /// Whether this repository created and owns [_queueManager].
+  late final bool _ownsQueueManager;
+
   /// The stream controller for repository change events.
   final StreamController<RepositoryChange<T>> _changeController =
       StreamController<RepositoryChange<T>>.broadcast();
@@ -53,9 +54,11 @@ abstract class SynquillRepositoryBase<T extends SynquillDataModel<T>>
     log = Logger('SynquillRepository<${T.toString()}>');
     try {
       _queueManager = SynquillStorage.queueManager;
+      _ownsQueueManager = false;
     } catch (_) {
       // For tests or when SynquillStorage is not initialized
       _queueManager = RequestQueueManager(config: SynquillStorage.config);
+      _ownsQueueManager = true;
     }
   }
 
@@ -93,6 +96,15 @@ abstract class SynquillRepositoryBase<T extends SynquillDataModel<T>>
   /// });
   /// ```
   Stream<RepositoryChange<T>> get changes => _changeController.stream;
+
+  /// Safely emits a [RepositoryChange] event if [changeController] is still
+  /// open.
+  @override
+  void emitChange(RepositoryChange<T> change) {
+    if (!_changeController.isClosed) {
+      _changeController.add(change);
+    }
+  }
 
   /// Gets the stream controller for emitting change events.
   /// This is used by the mixins to emit change events.
@@ -132,42 +144,31 @@ abstract class SynquillRepositoryBase<T extends SynquillDataModel<T>>
       );
 
   /// Finds an item by ID.
-  ///
-  /// Throws [NotFoundException] if the item doesn't exist.
-  ///
-  /// [id] The unique identifier of the item to find.
-  /// [loadPolicy] Controls whether to load from local storage, remote API,
-  /// or both.
-  /// [QueryParams] Additional query parameters for filtering, sorting,
-  /// and pagination (applied to local queries).
-  @override
-  Future<T> findOneOrFail(
-    String id, {
-    DataLoadPolicy? loadPolicy,
-    QueryParams? queryParams,
-    Map<String, dynamic>? extra,
-    Map<String, String>? headers,
-  }) async {
-    final result = await findOne(
-      id,
-      loadPolicy: loadPolicy,
-      queryParams: queryParams,
-      extra: extra,
-      headers: headers,
-    );
-    if (result == null) {
-      throw NotFoundException('$T with ID $id not found');
-    }
-    return result;
-  }
-
   /// Whether this repository is local-only (no remote sync).
   @override
   bool get localOnly;
 
+  /// Disposes of resources used by this repository asynchronously.
+  ///
+  /// Idempotent: concurrent or repeated calls share the same future.
+  Future<void> disposeAsync({bool includeRealtime = true}) {
+    return _disposeFuture ??= _disposeInOrder(includeRealtime: includeRealtime);
+  }
+
   /// Disposes of resources used by this repository.
+  ///
+  /// Preserves synchronous `void` signature for backwards compatibility;
+  /// prefer awaiting [disposeAsync] when deterministic shutdown is required.
   void dispose() {
-    unawaited(_dispose());
+    unawaited(
+      disposeAsync().catchError((Object error, StackTrace stackTrace) {
+        log.warning(
+          'Error disposing repository $runtimeType: $error',
+          error,
+          stackTrace,
+        );
+      }),
+    );
   }
 
   /// Disposes realtime subscriptions owned by this repository.
@@ -175,14 +176,23 @@ abstract class SynquillRepositoryBase<T extends SynquillDataModel<T>>
     return disposeRealtimeSubscriptions();
   }
 
-  Future<void> _dispose() {
-    return _disposeFuture ??= _disposeInOrder();
-  }
+  /// Disposes the underlying API adapter if it has been initialized.
+  ///
+  /// Subclasses (including generated repositories) may override this to avoid
+  /// eagerly instantiating lazy adapters during disposal.
+  @protected
+  FutureOr<void> disposeAdapterIfInitialized() {}
 
-  Future<void> _disposeInOrder() async {
-    await disposeRealtime();
+  Future<void> _disposeInOrder({bool includeRealtime = true}) async {
+    if (includeRealtime) {
+      await disposeRealtime();
+    }
     if (!_changeController.isClosed) {
       await _changeController.close();
+    }
+    await disposeAdapterIfInitialized();
+    if (_ownsQueueManager) {
+      await _queueManager.dispose();
     }
   }
 }

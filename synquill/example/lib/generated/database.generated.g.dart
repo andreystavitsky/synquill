@@ -164,7 +164,7 @@ class $SyncQueueItemsTable extends SyncQueueItems
         false,
         type: DriftSqlType.string,
         requiredDuringInsert: false,
-        defaultValue: const Constant('complete'),
+        defaultValue: const Constant('completed'),
       );
   static const VerificationMeta _payloadMeta = const VerificationMeta(
     'payload',
@@ -254,7 +254,7 @@ class $SyncQueueItemsTable extends SyncQueueItems
     false,
     type: DriftSqlType.string,
     requiredDuringInsert: false,
-    defaultValue: const Constant('synced'),
+    defaultValue: const Constant('pending'),
   );
   static const VerificationMeta _headersMeta = const VerificationMeta(
     'headers',
@@ -276,6 +276,29 @@ class $SyncQueueItemsTable extends SyncQueueItems
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _leaseExpiresAtMeta = const VerificationMeta(
+    'leaseExpiresAt',
+  );
+  @override
+  late final GeneratedColumn<int> leaseExpiresAt = GeneratedColumn<int>(
+    'lease_expires_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _revisionMeta = const VerificationMeta(
+    'revision',
+  );
+  @override
+  late final GeneratedColumn<int> revision = GeneratedColumn<int>(
+    'revision',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(1),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -293,6 +316,8 @@ class $SyncQueueItemsTable extends SyncQueueItems
     status,
     headers,
     extra,
+    leaseExpiresAt,
+    revision,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -416,15 +441,26 @@ class $SyncQueueItemsTable extends SyncQueueItems
         extra.isAcceptableOrUnknown(data['extra']!, _extraMeta),
       );
     }
+    if (data.containsKey('lease_expires_at')) {
+      context.handle(
+        _leaseExpiresAtMeta,
+        leaseExpiresAt.isAcceptableOrUnknown(
+          data['lease_expires_at']!,
+          _leaseExpiresAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('revision')) {
+      context.handle(
+        _revisionMeta,
+        revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
+      );
+    }
     return context;
   }
 
   @override
   Set<GeneratedColumn> get $primaryKey => {id};
-  @override
-  List<Set<GeneratedColumn>> get uniqueKeys => [
-    {modelId, operation},
-  ];
   @override
   SyncQueueItem map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
@@ -489,6 +525,14 @@ class $SyncQueueItemsTable extends SyncQueueItems
         DriftSqlType.string,
         data['${effectivePrefix}extra'],
       ),
+      leaseExpiresAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}lease_expires_at'],
+      ),
+      revision: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}revision'],
+      )!,
     );
   }
 
@@ -513,7 +557,7 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
   final String? temporaryClientId;
 
   /// ID negotiation status for server-generated ID models.
-  /// Values: 'complete', 'pending', 'failed'
+  /// Values: 'completed', 'pending', 'inprogress', 'conflict', 'failed'
   final String idNegotiationStatus;
 
   /// JSON string representation of the model data.
@@ -541,7 +585,7 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
   /// operation.
   final String? idempotencyKey;
 
-  /// Status of the sync queue item (pending, synced, dead).
+  /// Status of the sync queue item (pending, processing, dead).
   final String status;
 
   /// JSON string representation of HTTP headers for the sync operation.
@@ -551,6 +595,12 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
   /// JSON string representation of extra parameters for the sync operation.
   /// Stored as nullable text to preserve extra data for retry operations.
   final String? extra;
+
+  /// Execution lease expiration timestamp in UTC epoch milliseconds.
+  final int? leaseExpiresAt;
+
+  /// Monotonically increasing data revision counter for CAS updates.
+  final int revision;
   const SyncQueueItem({
     required this.id,
     required this.modelType,
@@ -567,6 +617,8 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
     required this.status,
     this.headers,
     this.extra,
+    this.leaseExpiresAt,
+    required this.revision,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -598,6 +650,10 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
     if (!nullToAbsent || extra != null) {
       map['extra'] = Variable<String>(extra);
     }
+    if (!nullToAbsent || leaseExpiresAt != null) {
+      map['lease_expires_at'] = Variable<int>(leaseExpiresAt);
+    }
+    map['revision'] = Variable<int>(revision);
     return map;
   }
 
@@ -630,6 +686,10 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
       extra: extra == null && nullToAbsent
           ? const Value.absent()
           : Value(extra),
+      leaseExpiresAt: leaseExpiresAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(leaseExpiresAt),
+      revision: Value(revision),
     );
   }
 
@@ -658,6 +718,8 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
       status: serializer.fromJson<String>(json['status']),
       headers: serializer.fromJson<String?>(json['headers']),
       extra: serializer.fromJson<String?>(json['extra']),
+      leaseExpiresAt: serializer.fromJson<int?>(json['leaseExpiresAt']),
+      revision: serializer.fromJson<int>(json['revision']),
     );
   }
   @override
@@ -679,6 +741,8 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
       'status': serializer.toJson<String>(status),
       'headers': serializer.toJson<String?>(headers),
       'extra': serializer.toJson<String?>(extra),
+      'leaseExpiresAt': serializer.toJson<int?>(leaseExpiresAt),
+      'revision': serializer.toJson<int>(revision),
     };
   }
 
@@ -698,6 +762,8 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
     String? status,
     Value<String?> headers = const Value.absent(),
     Value<String?> extra = const Value.absent(),
+    Value<int?> leaseExpiresAt = const Value.absent(),
+    int? revision,
   }) => SyncQueueItem(
     id: id ?? this.id,
     modelType: modelType ?? this.modelType,
@@ -718,6 +784,10 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
     status: status ?? this.status,
     headers: headers.present ? headers.value : this.headers,
     extra: extra.present ? extra.value : this.extra,
+    leaseExpiresAt: leaseExpiresAt.present
+        ? leaseExpiresAt.value
+        : this.leaseExpiresAt,
+    revision: revision ?? this.revision,
   );
   SyncQueueItem copyWithCompanion(SyncQueueItemsCompanion data) {
     return SyncQueueItem(
@@ -746,6 +816,10 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
       status: data.status.present ? data.status.value : this.status,
       headers: data.headers.present ? data.headers.value : this.headers,
       extra: data.extra.present ? data.extra.value : this.extra,
+      leaseExpiresAt: data.leaseExpiresAt.present
+          ? data.leaseExpiresAt.value
+          : this.leaseExpiresAt,
+      revision: data.revision.present ? data.revision.value : this.revision,
     );
   }
 
@@ -766,7 +840,9 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('status: $status, ')
           ..write('headers: $headers, ')
-          ..write('extra: $extra')
+          ..write('extra: $extra, ')
+          ..write('leaseExpiresAt: $leaseExpiresAt, ')
+          ..write('revision: $revision')
           ..write(')'))
         .toString();
   }
@@ -788,6 +864,8 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
     status,
     headers,
     extra,
+    leaseExpiresAt,
+    revision,
   );
   @override
   bool operator ==(Object other) =>
@@ -807,7 +885,9 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
           other.idempotencyKey == this.idempotencyKey &&
           other.status == this.status &&
           other.headers == this.headers &&
-          other.extra == this.extra);
+          other.extra == this.extra &&
+          other.leaseExpiresAt == this.leaseExpiresAt &&
+          other.revision == this.revision);
 }
 
 class SyncQueueItemsCompanion extends UpdateCompanion<SyncQueueItem> {
@@ -826,6 +906,8 @@ class SyncQueueItemsCompanion extends UpdateCompanion<SyncQueueItem> {
   final Value<String> status;
   final Value<String?> headers;
   final Value<String?> extra;
+  final Value<int?> leaseExpiresAt;
+  final Value<int> revision;
   const SyncQueueItemsCompanion({
     this.id = const Value.absent(),
     this.modelType = const Value.absent(),
@@ -842,6 +924,8 @@ class SyncQueueItemsCompanion extends UpdateCompanion<SyncQueueItem> {
     this.status = const Value.absent(),
     this.headers = const Value.absent(),
     this.extra = const Value.absent(),
+    this.leaseExpiresAt = const Value.absent(),
+    this.revision = const Value.absent(),
   });
   SyncQueueItemsCompanion.insert({
     this.id = const Value.absent(),
@@ -859,6 +943,8 @@ class SyncQueueItemsCompanion extends UpdateCompanion<SyncQueueItem> {
     this.status = const Value.absent(),
     this.headers = const Value.absent(),
     this.extra = const Value.absent(),
+    this.leaseExpiresAt = const Value.absent(),
+    this.revision = const Value.absent(),
   }) : modelType = Value(modelType),
        modelId = Value(modelId),
        payload = Value(payload),
@@ -879,6 +965,8 @@ class SyncQueueItemsCompanion extends UpdateCompanion<SyncQueueItem> {
     Expression<String>? status,
     Expression<String>? headers,
     Expression<String>? extra,
+    Expression<int>? leaseExpiresAt,
+    Expression<int>? revision,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -897,6 +985,8 @@ class SyncQueueItemsCompanion extends UpdateCompanion<SyncQueueItem> {
       if (status != null) 'status': status,
       if (headers != null) 'headers': headers,
       if (extra != null) 'extra': extra,
+      if (leaseExpiresAt != null) 'lease_expires_at': leaseExpiresAt,
+      if (revision != null) 'revision': revision,
     });
   }
 
@@ -916,6 +1006,8 @@ class SyncQueueItemsCompanion extends UpdateCompanion<SyncQueueItem> {
     Value<String>? status,
     Value<String?>? headers,
     Value<String?>? extra,
+    Value<int?>? leaseExpiresAt,
+    Value<int>? revision,
   }) {
     return SyncQueueItemsCompanion(
       id: id ?? this.id,
@@ -933,6 +1025,8 @@ class SyncQueueItemsCompanion extends UpdateCompanion<SyncQueueItem> {
       status: status ?? this.status,
       headers: headers ?? this.headers,
       extra: extra ?? this.extra,
+      leaseExpiresAt: leaseExpiresAt ?? this.leaseExpiresAt,
+      revision: revision ?? this.revision,
     );
   }
 
@@ -986,6 +1080,12 @@ class SyncQueueItemsCompanion extends UpdateCompanion<SyncQueueItem> {
     if (extra.present) {
       map['extra'] = Variable<String>(extra.value);
     }
+    if (leaseExpiresAt.present) {
+      map['lease_expires_at'] = Variable<int>(leaseExpiresAt.value);
+    }
+    if (revision.present) {
+      map['revision'] = Variable<int>(revision.value);
+    }
     return map;
   }
 
@@ -1006,7 +1106,9 @@ class SyncQueueItemsCompanion extends UpdateCompanion<SyncQueueItem> {
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('status: $status, ')
           ..write('headers: $headers, ')
-          ..write('extra: $extra')
+          ..write('extra: $extra, ')
+          ..write('leaseExpiresAt: $leaseExpiresAt, ')
+          ..write('revision: $revision')
           ..write(')'))
         .toString();
   }
@@ -1068,6 +1170,7 @@ class $FavoritePlaceTableTable extends FavoritePlaceTable
     true,
     type: DriftSqlType.dateTime,
     requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
   );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
@@ -1387,6 +1490,7 @@ class $GraphqlPostTableTable extends GraphqlPostTable
     true,
     type: DriftSqlType.dateTime,
     requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
   );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
@@ -1741,6 +1845,7 @@ class $LocalNoteTableTable extends LocalNoteTable
     true,
     type: DriftSqlType.dateTime,
     requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
   );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
@@ -2071,6 +2176,7 @@ class $PlainModelTableTable extends PlainModelTable
     true,
     type: DriftSqlType.dateTime,
     requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
   );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
@@ -2387,6 +2493,7 @@ class $PostTableTable extends PostTable with TableInfo<$PostTableTable, Post> {
     true,
     type: DriftSqlType.dateTime,
     requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
   );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
@@ -2797,6 +2904,7 @@ class $TodoTableTable extends TodoTable with TableInfo<$TodoTableTable, Todo> {
     true,
     type: DriftSqlType.dateTime,
     requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
   );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
@@ -3237,6 +3345,7 @@ class $UserTableTable extends UserTable with TableInfo<$UserTableTable, User> {
     true,
     type: DriftSqlType.dateTime,
     requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
   );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
@@ -3508,13 +3617,17 @@ abstract class _$SynquillDatabase extends GeneratedDatabase {
     'idx_created_at',
     'CREATE INDEX idx_created_at ON sync_queue_items (created_at)',
   );
-  late final Index idxTemporaryClientId = Index(
-    'idx_temporary_client_id',
-    'CREATE UNIQUE INDEX idx_temporary_client_id ON sync_queue_items (temporary_client_id)',
-  );
   late final Index idxIdNegotiationStatus = Index(
     'idx_id_negotiation_status',
     'CREATE INDEX idx_id_negotiation_status ON sync_queue_items (id_negotiation_status)',
+  );
+  late final Index idxSyncQueueActiveOp = Index(
+    'idx_sync_queue_active_op',
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_queue_active_op ON sync_queue_items (model_type, model_id, op) WHERE status != \'dead\'',
+  );
+  late final Index idxTemporaryClientId = Index(
+    'idx_temporary_client_id',
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_temporary_client_id ON sync_queue_items (temporary_client_id) WHERE temporary_client_id IS NOT NULL AND status != \'dead\'',
   );
   late final Index idxLocalNotesOwnerId = Index(
     'idx_local_notes_ownerId',
@@ -3560,8 +3673,9 @@ abstract class _$SynquillDatabase extends GeneratedDatabase {
     idxStatus,
     idxNextRetryAt,
     idxCreatedAt,
-    idxTemporaryClientId,
     idxIdNegotiationStatus,
+    idxSyncQueueActiveOp,
+    idxTemporaryClientId,
     idxLocalNotesOwnerId,
     idxPostsUserId,
     idxTodosUserId,
@@ -3585,6 +3699,8 @@ typedef $$SyncQueueItemsTableCreateCompanionBuilder =
       Value<String> status,
       Value<String?> headers,
       Value<String?> extra,
+      Value<int?> leaseExpiresAt,
+      Value<int> revision,
     });
 typedef $$SyncQueueItemsTableUpdateCompanionBuilder =
     SyncQueueItemsCompanion Function({
@@ -3603,6 +3719,8 @@ typedef $$SyncQueueItemsTableUpdateCompanionBuilder =
       Value<String> status,
       Value<String?> headers,
       Value<String?> extra,
+      Value<int?> leaseExpiresAt,
+      Value<int> revision,
     });
 
 class $$SyncQueueItemsTableFilterComposer
@@ -3686,6 +3804,16 @@ class $$SyncQueueItemsTableFilterComposer
 
   ColumnFilters<String> get extra => $composableBuilder(
     column: $table.extra,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get leaseExpiresAt => $composableBuilder(
+    column: $table.leaseExpiresAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get revision => $composableBuilder(
+    column: $table.revision,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -3773,6 +3901,16 @@ class $$SyncQueueItemsTableOrderingComposer
     column: $table.extra,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get leaseExpiresAt => $composableBuilder(
+    column: $table.leaseExpiresAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$SyncQueueItemsTableAnnotationComposer
@@ -3838,6 +3976,14 @@ class $$SyncQueueItemsTableAnnotationComposer
 
   GeneratedColumn<String> get extra =>
       $composableBuilder(column: $table.extra, builder: (column) => column);
+
+  GeneratedColumn<int> get leaseExpiresAt => $composableBuilder(
+    column: $table.leaseExpiresAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get revision =>
+      $composableBuilder(column: $table.revision, builder: (column) => column);
 }
 
 class $$SyncQueueItemsTableTableManager
@@ -3892,6 +4038,8 @@ class $$SyncQueueItemsTableTableManager
                 Value<String> status = const Value.absent(),
                 Value<String?> headers = const Value.absent(),
                 Value<String?> extra = const Value.absent(),
+                Value<int?> leaseExpiresAt = const Value.absent(),
+                Value<int> revision = const Value.absent(),
               }) => SyncQueueItemsCompanion(
                 id: id,
                 modelType: modelType,
@@ -3908,6 +4056,8 @@ class $$SyncQueueItemsTableTableManager
                 status: status,
                 headers: headers,
                 extra: extra,
+                leaseExpiresAt: leaseExpiresAt,
+                revision: revision,
               ),
           createCompanionCallback:
               ({
@@ -3926,6 +4076,8 @@ class $$SyncQueueItemsTableTableManager
                 Value<String> status = const Value.absent(),
                 Value<String?> headers = const Value.absent(),
                 Value<String?> extra = const Value.absent(),
+                Value<int?> leaseExpiresAt = const Value.absent(),
+                Value<int> revision = const Value.absent(),
               }) => SyncQueueItemsCompanion.insert(
                 id: id,
                 modelType: modelType,
@@ -3942,6 +4094,8 @@ class $$SyncQueueItemsTableTableManager
                 status: status,
                 headers: headers,
                 extra: extra,
+                leaseExpiresAt: leaseExpiresAt,
+                revision: revision,
               ),
           withReferenceMapper: (p0) => p0
               .map(

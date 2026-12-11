@@ -1,24 +1,74 @@
 // ignore_for_file: deprecated_member_use, depend_on_referenced_packages
 
 import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/dart/element/type.dart';
+import 'package:json_annotation/json_annotation.dart';
 import 'package:source_gen/source_gen.dart';
 
 import 'package:synquill_gen/src/model_info.dart';
 
+const _jsonSerializableChecker = TypeChecker.typeNamed(
+  JsonSerializable,
+  inPackage: 'json_annotation',
+);
+
+const _freezedChecker = TypeChecker.typeNamedLiterally(
+  'Freezed',
+  inPackage: 'freezed_annotation',
+);
+
+/// Supported primitive and Synquill-native field types (H8 allowlist).
+const Set<String> _supportedFieldTypes = {
+  'String',
+  'int',
+  'double',
+  'bool',
+  'DateTime',
+  'Uint8List',
+  'SyncStatus',
+};
+
 /// Validates that models meet the requirements for code generation
 class FieldValidator {
-  /// Validates that all models have required methods
+  /// Validates that all models have required methods and supported field types
   static Future<void> validateModelRequirements(
     List<ModelInfo> models,
     Future<ClassElement?> Function(String className) getClassElement,
   ) async {
     for (final model in models) {
       final classElement = await getClassElement(model.className);
+      validateSupportedFieldTypes(model, element: classElement);
       if (classElement == null) continue;
 
       await validateJsonMethods(classElement, model.localOnly);
       validateFromDbConstructor(classElement);
     }
+  }
+
+  /// Validates that all model fields use supported Drift/Synquill types (H8).
+  static void validateSupportedFieldTypes(
+    ModelInfo model, {
+    ClassElement? element,
+  }) {
+    for (final field in model.fields) {
+      if (field.isOneToMany) continue;
+      if (!isSupportedFieldType(field.dartType)) {
+        final typeStr = field.dartType.getDisplayString(withNullability: true);
+        throw InvalidGenerationSourceError(
+          'Field "${field.name}" in model "${model.className}" has '
+          'unsupported type "$typeStr". Supported types are: '
+          '${_supportedFieldTypes.join(', ')} (and their nullable variants) '
+          'or types with a Drift TypeConverter.',
+          element: element,
+        );
+      }
+    }
+  }
+
+  /// Returns true if [type] is in the H8 allowlist of supported field types.
+  static bool isSupportedFieldType(DartType type) {
+    final baseType = type.getDisplayString(withNullability: false);
+    return _supportedFieldTypes.contains(baseType);
   }
 
   /// Validates that the model has required toJson and fromJson methods
@@ -34,29 +84,35 @@ class FieldValidator {
       return;
     }
 
-    // Check if model has @JsonSerializable annotation
-    final hasJsonSerializable = element.metadata.annotations.any((annotation) {
-      final source = annotation.toSource();
-      return source.contains('JsonSerializable');
-    });
+    // Check if model has @JsonSerializable or @Freezed / @freezed annotation
+    final hasJsonSerializable =
+        _jsonSerializableChecker.hasAnnotationOf(element) ||
+            _freezedChecker.hasAnnotationOf(element);
 
     if (hasJsonSerializable) {
-      // For @JsonSerializable models, the methods will be generated
-      // We don't need to check for manual implementation
+      // For @JsonSerializable / @freezed models, the methods are generated
       return;
     }
 
     // For plain models, both methods must be manually implemented
 
-    // Check for toJson method (instance method returning Map<String, dynamic>)
-    final hasToJson = element.methods.any(
-      (method) =>
-          !method.isStatic &&
-          method.name == 'toJson' &&
-          method.formalParameters.isEmpty &&
-          method.returnType.getDisplayString(withNullability: false) ==
-              'Map<String, dynamic>',
+    // Check for toJson method on the class or any supertype/mixin
+    bool matchesToJson(MethodElement method) =>
+        !method.isStatic &&
+        !method.isAbstract &&
+        method.name == 'toJson' &&
+        method.formalParameters.isEmpty &&
+        method.returnType.getDisplayString(withNullability: false) ==
+            'Map<String, dynamic>';
+
+    final hasOwnToJson = element.methods.any(matchesToJson);
+    final hasInheritedToJson = element.allSupertypes.any(
+      (supertype) =>
+          !supertype.isDartCoreObject &&
+          supertype.element.name != 'SynquillDataModel' &&
+          supertype.methods.any(matchesToJson),
     );
+    final hasToJson = hasOwnToJson || hasInheritedToJson;
 
     // Check for fromJson method (factory constructor or static method)
     final hasFactoryFromJson = element.constructors.any(

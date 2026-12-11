@@ -1,28 +1,24 @@
 import 'dart:async';
 import 'dart:convert' as convert;
-import 'dart:math' as math;
 import 'package:cuid2/cuid2.dart';
 import 'package:drift/drift.dart';
 import 'package:meta/meta.dart';
 import 'package:synquill/src/adapters/api_adapter.dart';
+import 'package:synquill/src/core/database_provider.dart';
 import 'package:synquill/src/core/model_info_registry_provider.dart';
 import 'package:synquill/src/core/repository_mixins/repository_local_operations.dart';
-import 'package:synquill/src/core/repository_mixins/repository_query_operations.dart';
 import 'package:synquill/src/core/repository_mixins/repository_remote_operations.dart';
 import 'package:synquill/src/core/repository_mixins/repository_server_id_mixin.dart';
 import 'package:synquill/src/core/repository_mixins/repository_sync_operations.dart';
 import 'package:synquill/src/core/repository_mixins/repository_types.dart';
+import 'package:synquill/src/core/sync_status.dart';
 import 'package:synquill/src/core/synquill_data_model.dart';
 import 'package:synquill/src/core/synquill_repository.dart';
 import 'package:synquill/src/core/synquill_repository_provider.dart';
-import 'package:synquill/src/core/synquill_storage.dart';
 import 'package:synquill/src/drift/sync_queue_dao.dart';
-import 'package:synquill/src/runtime/id_conflict_resolver.dart';
 import 'package:synquill/src/runtime/id_negotiation_service.dart';
-import 'package:synquill/src/runtime/network_task.dart';
 import 'package:synquill/src/runtime/request_queue.dart';
-import 'package:synquill/src/runtime/retry_policy.dart';
-import 'package:synquill_utils/synquill_utils.dart';
+import 'package:synquill/src/runtime/server_id_coordinator.dart';
 
 /// Mixin providing save operations for repositories.
 mixin RepositorySaveOperations<T extends SynquillDataModel<T>>
@@ -30,6 +26,10 @@ mixin RepositorySaveOperations<T extends SynquillDataModel<T>>
         RepositoryLocalOperations<T>,
         RepositoryRemoteOperations<T>,
         RepositorySyncOperations<T> {
+  /// The database connection used for atomic local+outbox transactions.
+  @override
+  GeneratedDatabase get db => DatabaseProvider.instance;
+
   /// Gets the default save policy from global configuration.
   @protected
   DataSavePolicy get defaultSavePolicy;
@@ -62,6 +62,15 @@ mixin RepositorySaveOperations<T extends SynquillDataModel<T>>
     Map<String, String>? headers,
     bool updateTimestamps = true,
   }) async {
+    // Transparently redirect stale temporary IDs to their resolved server ID.
+    final resolvedId = IdNegotiationService.resolveTemporaryId(item.id);
+    if (resolvedId != null && resolvedId != item.id) {
+      final idJsonKey = ModelInfoRegistryProvider.getIdJsonKey(T.toString());
+      final json = item.toJson();
+      json[idJsonKey] = resolvedId;
+      item = item.fromJson(json);
+    }
+
     // Check if this repository supports server ID negotiation and if the item
     // needs it. We check if 'this' is a RepositoryServerIdMixin
 
@@ -184,15 +193,28 @@ mixin RepositorySaveOperations<T extends SynquillDataModel<T>>
         final operation =
             isExisting ? SyncOperation.update : SyncOperation.create;
 
-        // Save to local database first
-        await saveToLocal(item);
+        // Atomically write local model and outbox row in a single SQLite
+        // transaction, then notify RetryExecutor after commit.
+        await db.transaction(() async {
+          await saveToLocal(item);
+          if (!localOnly) {
+            await processBackgroundSync(
+              item,
+              operation,
+              headers,
+              extra,
+              notify: false,
+            );
+          }
+        });
         emitSavedChange(item, isExisting: isExisting);
+        await Future<void>.microtask(() {});
         log.fine(
           'Local save for ${item.id} successful.',
         );
 
         if (!localOnly) {
-          await processBackgroundSync(item, operation, headers, extra);
+          notifyRetryExecutorWorkAvailable();
         }
 
         resultItem = item;
@@ -303,75 +325,84 @@ mixin RepositorySaveOperations<T extends SynquillDataModel<T>>
       item.updatedAt = now;
     }
 
-    // Save locally with temporary ID
-    await saveToLocal(item);
+    // Atomically write local model and ID-negotiation outbox row in one
+    // SQLite transaction (Single-Writer Outbox).
+    await db.transaction(() async {
+      await saveToLocal(item);
+      if (localOnly) {
+        return;
+      }
+
+      final syncQueueDao = SyncQueueDao(db);
+      final idempotencyKey = '${item.id}-create-${cuid()}';
+      final sanitizedHeaders = sanitizeHeadersForQueue(headers);
+      final encodedHeaders = sanitizedHeaders != null
+          ? convert.jsonEncode(sanitizedHeaders)
+          : null;
+      final encodedExtra = extra != null ? convert.jsonEncode(extra) : null;
+      final encodedPayload = convert.jsonEncode(item.toJson());
+
+      final existingTaskId =
+          await syncQueueDao.findPendingSyncTaskWithNegotiation(
+        T.toString(),
+        item.id,
+        SyncOperation.create.name,
+      );
+
+      if (existingTaskId != null) {
+        final existingRow = await syncQueueDao.getTaskById(existingTaskId);
+        final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
+        final isActiveLease = existingRow != null &&
+            existingRow['status'] == SyncStatus.processing.name &&
+            ((existingRow['lease_expires_at'] as int?) ?? 0) > nowMs;
+
+        await syncQueueDao.updateItem(
+          id: existingTaskId,
+          payload: encodedPayload,
+          idempotencyKey: idempotencyKey,
+          attemptCount: 0,
+          clearNextRetryAt: true,
+          clearLastError: true,
+          headers: encodedHeaders,
+          clearHeaders: sanitizedHeaders == null,
+          extra: encodedExtra,
+          clearExtra: extra == null,
+          status: isActiveLease ? null : SyncStatus.pending.name,
+          clearLeaseExpiresAt: !isActiveLease,
+          incrementRevision: true,
+        );
+        await syncQueueDao.recomputeModelSyncStatus(T.toString(), item.id);
+        log.fine(
+          'Updated existing ID negotiation task $existingTaskId for ${item.id}',
+        );
+      } else {
+        final syncQueueId = await syncQueueDao.insertItemWithIdNegotiation(
+          modelId: item.id,
+          modelType: T.toString(),
+          payload: encodedPayload,
+          operation: SyncOperation.create.name,
+          temporaryClientId: item.id,
+          idNegotiationStatus: 'pending',
+          idempotencyKey: idempotencyKey,
+          headers: encodedHeaders,
+          extra: encodedExtra,
+        );
+        log.fine('Created sync queue entry $syncQueueId with ID negotiation');
+      }
+    });
+
     emitSavedChange(item, isExisting: false);
     log.fine('Local save with temporary ID ${item.id} successful');
 
-    if (localOnly) {
-      return item;
+    if (!localOnly) {
+      notifyRetryExecutorWorkAvailable();
     }
-
-    // Create sync queue entry with ID negotiation tracking
-    final syncQueueDao = SyncQueueDao(SynquillStorage.database);
-    final idempotencyKey = '${item.id}-create-${cuid()}';
-
-    // Check if there's already a pending negotiation for this model
-    final existingTaskId =
-        await syncQueueDao.findPendingSyncTaskWithNegotiation(
-      T.toString(),
-      item.id,
-      SyncOperation.create.name,
-    );
-
-    int syncQueueId;
-    if (existingTaskId != null) {
-      // Update existing task with new payload
-      await syncQueueDao.updateItem(
-        id: existingTaskId,
-        payload: convert.jsonEncode(item.toJson()),
-        idempotencyKey: idempotencyKey,
-        attemptCount: 0, // Reset attempt count for the new payload
-        clearNextRetryAt: true, // Allow immediate retry
-        lastError: null, // Clear any previous errors
-        headers: headers != null ? convert.jsonEncode(headers) : null,
-        extra: extra != null ? convert.jsonEncode(extra) : null,
-      );
-      syncQueueId = existingTaskId;
-      log.fine('Updated existing ID negotiation task $syncQueueId for '
-          '${item.id}');
-    } else {
-      // Create new sync queue entry
-      syncQueueId = await syncQueueDao.insertItemWithIdNegotiation(
-        modelId: item.id,
-        modelType: T.toString(),
-        payload: convert.jsonEncode(item.toJson()),
-        operation: SyncOperation.create.name,
-        temporaryClientId: item.id, // Store the temporary ID
-        idNegotiationStatus: 'pending', // Mark as pending negotiation
-        idempotencyKey: idempotencyKey,
-        headers: headers != null ? convert.jsonEncode(headers) : null,
-        extra: extra != null ? convert.jsonEncode(extra) : null,
-      );
-      log.fine('Created sync queue entry $syncQueueId with ID negotiation');
-    }
-
-    // Try immediate sync in background for ID negotiation
-    final syncTask = NetworkTask<void>(
-      exec: () => _executeIdNegotiationSync(item, headers, extra, syncQueueId),
-      idempotencyKey: idempotencyKey,
-      operation: SyncOperation.create,
-      modelType: T.toString(),
-      modelId: item.id,
-      taskName: 'IdNegotiation-${T.toString()}-${item.id}',
-    );
-
-    startBackgroundTaskAndCleanup(syncTask, syncQueueId);
 
     return item;
   }
 
-  /// Handles remote-first save with ID negotiation.
+  /// Handles remote-first save with ID negotiation via [ServerIdCoordinator]
+  /// without silent fallback to `localFirst` (H5).
   Future<T> _handleRemoteFirstWithIdNegotiation(
     T item, {
     Map<String, dynamic>? extra,
@@ -387,621 +418,12 @@ mixin RepositorySaveOperations<T extends SynquillDataModel<T>>
       item.updatedAt = now;
     }
 
-    try {
-      // Create on server first to get permanent ID
-      final serverItem = await apiAdapter.createOne(
-        item,
-        headers: headers,
-        extra: extra,
-      );
-
-      if (serverItem == null) {
-        throw Exception('Server returned null for create operation');
-      }
-
-      // If server returned a different ID, replace it everywhere
-      if (serverItem.id != item.id) {
-        final updatedItem = await _replaceIdEverywhere(item, serverItem.id);
-
-        // Save to local with permanent ID
-        await saveToLocal(updatedItem);
-        changeController.add(RepositoryChange.created(updatedItem));
-
-        // Emit ID change event
-        changeController.add(
-          RepositoryChange.idChanged(updatedItem, item.id, serverItem.id),
-        );
-
-        log.info('ID negotiation complete: ${item.id} -> ${serverItem.id}');
-        return updatedItem;
-      } else {
-        // Server used the same ID, just save locally
-        await saveToLocal(serverItem);
-        changeController.add(RepositoryChange.created(serverItem));
-        return serverItem;
-      }
-    } catch (e, stack) {
-      log.severe('Remote-first ID negotiation failed for ${item.id}', e, stack);
-
-      // Fall back to local-first approach
-      log.info('Falling back to local-first approach');
-      return await _handleLocalFirstWithIdNegotiation(
-        item,
-        extra: extra,
-        headers: headers,
-        updateTimestamps: false, // Already set timestamps
-      );
-    }
-  }
-
-  /// Executes ID negotiation sync operation.
-  Future<void> _executeIdNegotiationSync(
-    T item,
-    Map<String, String>? headers,
-    Map<String, dynamic>? extra,
-    int syncQueueId,
-  ) async {
-    final syncQueueDao = SyncQueueDao(SynquillStorage.database);
-    final conflictResolver = IdConflictResolver(SynquillStorage.database);
-
-    try {
-      log.fine('Executing ID negotiation sync for ${item.id}');
-
-      // 1. Check for concurrent operations on the same model
-      if (await _hasConcurrentIdNegotiation(item.id, syncQueueId)) {
-        log.warning(
-          'Concurrent ID negotiation detected for ${item.id}, aborting',
-        );
-        await syncQueueDao.updateItem(
-          id: syncQueueId,
-          idNegotiationStatus: IdNegotiationStatus.failed.name,
-          lastError: 'Concurrent ID negotiation detected',
-        );
-        return;
-      }
-
-      // 2. Mark negotiation as in progress to prevent concurrent modifications
-      await syncQueueDao.updateItem(
-        id: syncQueueId,
-        idNegotiationStatus: IdNegotiationStatus.inprogress.name,
-      );
-
-      // 3. Execute server create operation with timeout
-      final serverItem = await _executeCreateWithTimeout(
-        item,
-        headers,
-        extra,
-      );
-
-      if (serverItem == null) {
-        throw Exception('Server returned null for create operation');
-      }
-
-      // 4. If server assigned a different ID, handle ID replacement with
-      // conflict resolution
-      if (serverItem.id != item.id) {
-        log.info(
-          'Server assigned different ID: ${item.id} -> ${serverItem.id}',
-        );
-
-        // Check for potential ID collision before proceeding
-        if (await _wouldCauseConstraintViolation(serverItem.id)) {
-          log.warning(
-            'Server ID ${serverItem.id} would cause constraint violation',
-          );
-
-          // Resolve conflict using conflict resolver
-          final resolvedId = await conflictResolver.resolveIdConflict(
-            temporaryId: item.id,
-            proposedServerId: serverItem.id,
-            modelType: T.toString(),
-          );
-
-          // Check if conflict was resolved through merge
-          if (resolvedId == serverItem.id) {
-            // This means the conflict was resolved through merge
-            // The temporary record was cleaned up by the resolver
-            // We just need to mark the sync as complete
-            log.info(
-              'ID conflict resolved through merge: ${item.id} -> $resolvedId',
-            );
-
-            // Check if temp record still exists (might have been cleaned up)
-            final tempStillExists = await _validateModelExists(item.id);
-            if (!tempStillExists) {
-              // Record was merged and cleaned up, just mark sync complete
-              await syncQueueDao.deleteTask(syncQueueId);
-              log.info('Sync marked complete after successful merge');
-              return;
-            }
-          }
-
-          // If we reach here, either:
-          // 1. Conflict was resolved but temp record still exists
-          // 2. Resolved ID is different (fallback scenario)
-          // Proceed with atomic replacement
-          final finalId = resolvedId;
-
-          // 5. Perform atomic ID replacement within transaction
-          await _performAtomicIdReplacement(
-            syncQueueId: syncQueueId,
-            oldId: item.id,
-            newId: finalId,
-            updatedItem: finalId == serverItem.id ? serverItem : item,
-          );
-
-          log.info('ID negotiation successful: ${item.id} -> $finalId');
-        } else {
-          // No conflict, proceed with direct replacement
-          await _performAtomicIdReplacement(
-            syncQueueId: syncQueueId,
-            oldId: item.id,
-            newId: serverItem.id,
-            updatedItem: serverItem,
-          );
-
-          log.info(
-            'ID negotiation successful: ${item.id} -> ${serverItem.id}',
-          );
-        }
-      } else {
-        // Server used the same ID, just mark as complete
-        log.fine('Server used same ID: ${item.id}');
-        await syncQueueDao.updateItem(
-          id: syncQueueId,
-          idNegotiationStatus: IdNegotiationStatus.completed.name,
-        );
-      }
-
-      // 6. Mark sync as successful by removing from queue
-      await syncQueueDao.deleteTask(syncQueueId);
-    } catch (e, stack) {
-      log.severe('ID negotiation sync failed for ${item.id}', e, stack);
-
-      // Enhanced error handling with retry logic
-      await _handleIdNegotiationFailure(syncQueueId, item.id, e);
-
-      rethrow;
-    }
-  }
-
-  /// Checks if there are concurrent ID negotiations for the same model.
-  Future<bool> _hasConcurrentIdNegotiation(
-    String modelId,
-    int currentSyncQueueId,
-  ) async {
-    try {
-      final syncQueueDao = SyncQueueDao(SynquillStorage.database);
-      final pendingTasks = await syncQueueDao.getTasksForModelId(
-        T.toString(),
-        modelId,
-      );
-
-      // Check for other pending ID negotiation tasks for the same model
-      final concurrentTasks = pendingTasks
-          .where((task) =>
-              task['id'] != currentSyncQueueId &&
-              task['id_negotiation_status'] == 'pending' &&
-              task['status'] == 'pending')
-          .toList();
-
-      return concurrentTasks.isNotEmpty;
-    } catch (e) {
-      log.warning('Error checking concurrent ID negotiations: $e');
-      return false;
-    }
-  }
-
-  /// Executes the create operation with timeout protection.
-  Future<T?> _executeCreateWithTimeout(
-    T item,
-    Map<String, String>? headers,
-    Map<String, dynamic>? extra,
-  ) async {
-    const timeoutDuration = Duration(seconds: 30);
-
-    try {
-      return await apiAdapter
-          .createOne(
-        item,
-        headers: headers,
-        extra: extra,
-      )
-          .timeout(
-        timeoutDuration,
-        onTimeout: () {
-          throw TimeoutException(
-            'Create operation timed out after '
-            '${timeoutDuration.inSeconds} seconds',
-            timeoutDuration,
-          );
-        },
-      );
-    } catch (e) {
-      log.warning('Create operation failed or timed out: $e');
-      rethrow;
-    }
-  }
-
-  /// Performs atomic ID replacement within a database transaction.
-  Future<void> _performAtomicIdReplacement({
-    required int syncQueueId,
-    required String oldId,
-    required String newId,
-    required T updatedItem,
-  }) async {
-    final syncQueueDao = SyncQueueDao(SynquillStorage.database);
-
-    await SynquillStorage.database.transaction(() async {
-      try {
-        // 1. Validate that the old ID still exists before replacement
-        if (!await _validateModelExists(oldId)) {
-          throw StateError('Model with ID $oldId no longer exists');
-        }
-
-        // 2. Check for constraint violations before proceeding
-        if (await _wouldCauseConstraintViolation(newId)) {
-          throw StateError(
-            'ID replacement would cause constraint violation for ID $newId',
-          );
-        }
-
-        // 3. Validate foreign key integrity before replacement
-        await _validateForeignKeyIntegrityBeforeReplacement(
-          oldId,
-          newId,
-          T.toString(),
-        );
-
-        // 4. Replace ID in model table, sync queue, and relationships
-        await syncQueueDao.replaceIdEverywhere(
-          taskId: syncQueueId,
-          oldId: oldId,
-          newId: newId,
-          modelType: T.toString(),
-        );
-
-        // 5. Validate foreign key integrity after replacement
-        await _validateForeignKeyIntegrityAfterReplacement(
-          oldId,
-          newId,
-          T.toString(),
-        );
-
-        // 6. Create updated model instance and emit change event
-        final updatedModelWithNewId =
-            await _replaceIdEverywhere(updatedItem, newId);
-        changeController.add(
-          RepositoryChange.idChanged(updatedModelWithNewId, oldId, newId),
-        );
-
-        log.fine('Atomic ID replacement completed successfully');
-      } catch (e, stackTrace) {
-        log.severe(
-          'Atomic ID replacement failed, transaction will rollback',
-          e,
-          stackTrace,
-        );
-        rethrow;
-      }
-    });
-  }
-
-  /// Validates that a model with the given ID exists in the database.
-  Future<bool> _validateModelExists(String modelId) async {
-    try {
-      // Cast to query operations to access findOne
-      if (this is RepositoryQueryOperations<T>) {
-        final queryOps = this as RepositoryQueryOperations<T>;
-        final existingModel = await queryOps.findOne(modelId);
-        return existingModel != null;
-      }
-      return false;
-    } catch (e) {
-      log.warning('Error validating model existence for $modelId: $e');
-      return false;
-    }
-  }
-
-  /// Checks if using the new ID would cause a constraint violation.
-  Future<bool> _wouldCauseConstraintViolation(String newId) async {
-    try {
-      // Cast to query operations to access findOne
-      if (this is RepositoryQueryOperations<T>) {
-        final queryOps = this as RepositoryQueryOperations<T>;
-        final existingModel = await queryOps.findOne(newId);
-        return existingModel != null;
-      }
-      return false;
-    } catch (e) {
-      log.warning('Error checking constraint violation for $newId: $e');
-      return false;
-    }
-  }
-
-  /// Validates foreign key integrity before ID replacement.
-  Future<void> _validateForeignKeyIntegrityBeforeReplacement(
-    String oldId,
-    String newId,
-    String modelType,
-  ) async {
-    try {
-      // Get all foreign key relations that reference this model type
-      final foreignKeyRelations =
-          ModelInfoRegistryProvider.getForeignKeyRelations(modelType);
-
-      if (foreignKeyRelations.isEmpty) {
-        log.fine('No foreign key relations to validate for $modelType');
-        return;
-      }
-
-      log.fine(
-        'Validating foreign key integrity before ID replacement for '
-        '${foreignKeyRelations.length} relations',
-      );
-
-      // Check each relation for potential conflicts with the new ID
-      for (final relation in foreignKeyRelations) {
-        await _validateSingleForeignKeyBeforeReplacement(
-          relation,
-          oldId,
-          newId,
-        );
-      }
-
-      log.fine(
-        'Foreign key integrity validation before replacement completed',
-      );
-    } catch (e, stackTrace) {
-      log.severe(
-        'Foreign key integrity validation failed before replacement '
-        'for $oldId -> $newId',
-        e,
-        stackTrace,
-      );
-      rethrow;
-    }
-  }
-
-  /// Validates a single foreign key relation before ID replacement.
-  Future<void> _validateSingleForeignKeyBeforeReplacement(
-    ForeignKeyRelation relation,
-    String oldId,
-    String newId,
-  ) async {
-    final sourceTable = relation.sourceTable;
-    final foreignKeyField = relation.fieldName;
-
-    try {
-      final relationColumnName =
-          PluralizationUtils.toSnakeCase(foreignKeyField);
-
-      // Check if there are existing references to the new ID
-      final existingReferences = await SynquillStorage.database.customSelect(
-        '''
-        SELECT COUNT(*) as count FROM $sourceTable 
-        WHERE $relationColumnName = ?
-        ''',
-        variables: [Variable.withString(newId)],
-      ).getSingleOrNull();
-
-      final count = existingReferences?.data['count'] as int? ?? 0;
-      if (count > 0) {
-        log.warning(
-          'Existing foreign key references found for new ID $newId '
-          'in $sourceTable.$relationColumnName (count: $count)',
-        );
-
-        // This might be legitimate if the server ID already has references
-        // We'll log it but not fail the validation unless it causes issues
-      }
-
-      // Check if the old ID has references that need to be updated
-      final oldReferences = await SynquillStorage.database.customSelect(
-        '''
-        SELECT COUNT(*) as count FROM $sourceTable 
-        WHERE $relationColumnName = ?
-        ''',
-        variables: [Variable.withString(oldId)],
-      ).getSingleOrNull();
-
-      final oldCount = oldReferences?.data['count'] as int? ?? 0;
-      if (oldCount > 0) {
-        log.info(
-          'Found $oldCount foreign key references to update from $oldId '
-          'to $newId in $sourceTable.$relationColumnName',
-        );
-      }
-    } catch (e) {
-      log.warning(
-        'Failed to validate foreign key relation before replacement '
-        '$sourceTable.$foreignKeyField: $e',
-      );
-      // Continue with other relations even if one fails
-    }
-  }
-
-  /// Validates foreign key integrity after ID replacement.
-  Future<void> _validateForeignKeyIntegrityAfterReplacement(
-    String oldId,
-    String newId,
-    String modelType,
-  ) async {
-    try {
-      // Get all foreign key relations that reference this model type
-      final foreignKeyRelations =
-          ModelInfoRegistryProvider.getForeignKeyRelations(modelType);
-
-      if (foreignKeyRelations.isEmpty) {
-        return;
-      }
-
-      log.fine(
-        'Validating foreign key integrity after ID replacement for '
-        '${foreignKeyRelations.length} relations',
-      );
-
-      // Check each relation to ensure references were properly updated
-      for (final relation in foreignKeyRelations) {
-        await _validateSingleForeignKeyAfterReplacement(
-          relation,
-          oldId,
-          newId,
-        );
-      }
-
-      log.fine(
-        'Foreign key integrity validation after replacement completed',
-      );
-    } catch (e, stackTrace) {
-      log.severe(
-        'Foreign key integrity validation failed after replacement '
-        'for $oldId -> $newId',
-        e,
-        stackTrace,
-      );
-
-      // Don't rethrow here - the ID replacement already happened
-      // Log the issue for monitoring but don't roll back the transaction
-    }
-  }
-
-  /// Validates a single foreign key relation after ID replacement.
-  Future<void> _validateSingleForeignKeyAfterReplacement(
-    ForeignKeyRelation relation,
-    String oldId,
-    String newId,
-  ) async {
-    final sourceTable = relation.sourceTable;
-    final foreignKeyField = relation.fieldName;
-
-    try {
-      final relationColumnName =
-          PluralizationUtils.toSnakeCase(foreignKeyField);
-
-      // Check if any references to the old ID still exist
-      final remainingOldReferences =
-          await SynquillStorage.database.customSelect(
-        '''
-        SELECT COUNT(*) as count FROM $sourceTable 
-        WHERE $relationColumnName = ?
-        ''',
-        variables: [Variable.withString(oldId)],
-      ).getSingleOrNull();
-
-      final oldCount = remainingOldReferences?.data['count'] as int? ?? 0;
-      if (oldCount > 0) {
-        log.warning(
-          'Foreign key integrity issue: $oldCount references to old ID '
-          '$oldId still exist in $sourceTable.$relationColumnName '
-          'after replacement with $newId',
-        );
-      }
-
-      // Check if references to the new ID exist (should be > 0 if updated)
-      final newReferences = await SynquillStorage.database.customSelect(
-        '''
-        SELECT COUNT(*) as count FROM $sourceTable 
-        WHERE $relationColumnName = ?
-        ''',
-        variables: [Variable.withString(newId)],
-      ).getSingleOrNull();
-
-      final newCount = newReferences?.data['count'] as int? ?? 0;
-      log.fine(
-        'Foreign key validation: $newCount references to new ID $newId '
-        'found in $sourceTable.$relationColumnName',
-      );
-    } catch (e) {
-      log.warning(
-        'Failed to validate foreign key relation after replacement '
-        '$sourceTable.$foreignKeyField: $e',
-      );
-    }
-  }
-
-  /// Handles ID negotiation failures with enhanced error handling and
-  /// retry logic.
-  Future<void> _handleIdNegotiationFailure(
-    int syncQueueId,
-    String modelId,
-    Object error,
-  ) async {
-    final syncQueueDao = SyncQueueDao(SynquillStorage.database);
-
-    try {
-      // Get current sync queue item to check retry count
-      final queueItem = await syncQueueDao.getItemById(syncQueueId);
-      if (queueItem == null) {
-        log.warning(
-          'Sync queue item $syncQueueId not found during error handling',
-        );
-        return;
-      }
-
-      final currentAttemptCount = queueItem['attempt_count'] as int? ?? 0;
-      const maxRetryAttempts = 3;
-
-      if (currentAttemptCount < maxRetryAttempts && _isRetryableError(error)) {
-        // Schedule retry with exponential backoff
-        final nextRetryAt = DateTime.now().add(
-          Duration(seconds: math.pow(2, currentAttemptCount).toInt() * 60),
-        );
-
-        await syncQueueDao.updateTaskRetry(
-          syncQueueId,
-          nextRetryAt,
-          currentAttemptCount + 1,
-          error.toString(),
-        );
-
-        log.info(
-          'Scheduled retry for ID negotiation of $modelId '
-          '(attempt ${currentAttemptCount + 1}/$maxRetryAttempts) '
-          'at $nextRetryAt',
-        );
-      } else {
-        // Mark as permanently failed
-        await syncQueueDao.markIdNegotiationAsFailed(
-          taskId: syncQueueId,
-          error: 'Max retry attempts exceeded: ${error.toString()}',
-        );
-
-        log.severe(
-          'ID negotiation permanently failed for $modelId after '
-          '$maxRetryAttempts attempts',
-        );
-      }
-    } catch (e, stackTrace) {
-      log.severe(
-        'Error handling ID negotiation failure for $modelId',
-        e,
-        stackTrace,
-      );
-    }
-  }
-
-  /// Determines if an error is retryable.
-  bool _isRetryableError(Object error) {
-    return RetryPolicy.evaluate(
-          error,
-          operation: SyncOperation.create,
-        ).action ==
-        RetryDecisionAction.retry;
-  }
-
-  /// Replaces an item's ID everywhere it's referenced.
-  /// This method uses the repository's ID negotiation service.
-  Future<T> _replaceIdEverywhere(T item, String newId) async {
-    if (this is RepositoryServerIdMixin<T>) {
-      final idMixin = this as RepositoryServerIdMixin<T>;
-      return idMixin.replaceIdEverywhere(item, newId);
-    } else {
-      // For models without server ID support, throw an error
-      throw UnsupportedError(
-        'ID replacement is not supported for models that do not use '
-        'server-generated IDs. Model: ${item.runtimeType}',
-      );
-    }
+    final coordinator = ServerIdCoordinator(db, logger: log);
+    return coordinator.completeRemoteFirstCreate<T>(
+      repository: this as SynquillRepositoryBase<T>,
+      item: item,
+      extra: extra,
+      headers: headers,
+    );
   }
 }

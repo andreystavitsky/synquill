@@ -1,7 +1,7 @@
-import 'package:analyzer/dart/element/nullability_suffix.dart';
-import 'package:analyzer/dart/element/type.dart';
 import 'package:synquill_gen/synquill_gen.dart';
 import 'package:test/test.dart';
+
+import 'test_utils.dart';
 
 void main() {
   group('ModelInfoRegistryGenerator custom id JSON keys', () {
@@ -10,10 +10,11 @@ void main() {
         ModelInfo(
           className: 'FavoritePlace',
           tableName: 'favorite_places',
+          // ignore: deprecated_member_use_from_same_package
           endpoint: '/favorite_places',
           importPath: 'package:example/favorite_place.dart',
           fields: [
-            FieldInfo(name: 'id', dartType: _MockDartType('String')),
+            FieldInfo(name: 'id', dartType: MockDartType('String')),
           ],
           idJsonKey: 'placeId',
         ),
@@ -33,10 +34,11 @@ void main() {
         ModelInfo(
           className: 'User',
           tableName: 'users',
+          // ignore: deprecated_member_use_from_same_package
           endpoint: '/users',
           importPath: 'package:example/user.dart',
           fields: [
-            FieldInfo(name: 'id', dartType: _MockDartType('String')),
+            FieldInfo(name: 'id', dartType: MockDartType('String')),
           ],
         ),
       ]);
@@ -49,10 +51,11 @@ void main() {
         ModelInfo(
           className: 'FavoritePlace',
           tableName: 'favorite_places',
+          // ignore: deprecated_member_use_from_same_package
           endpoint: '/favorite_places',
           importPath: 'package:example/favorite_place.dart',
           fields: [
-            FieldInfo(name: 'id', dartType: _MockDartType('String')),
+            FieldInfo(name: 'id', dartType: MockDartType('String')),
           ],
           idJsonKey: r"place'Id$bad\name",
         ),
@@ -66,23 +69,4 @@ void main() {
       );
     });
   });
-}
-
-class _MockDartType implements DartType {
-  final String _displayString;
-
-  _MockDartType(this._displayString);
-
-  @override
-  String getDisplayString({
-    bool withNullability = true,
-    bool includePositionalParameterNames = false,
-  }) =>
-      _displayString;
-
-  @override
-  NullabilitySuffix get nullabilitySuffix => NullabilitySuffix.none;
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

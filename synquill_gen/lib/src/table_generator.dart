@@ -1,7 +1,9 @@
 // ignore_for_file: deprecated_member_use, depend_on_referenced_packages
 
 import 'package:analyzer/dart/element/nullability_suffix.dart';
+import 'package:synquill_utils/synquill_utils.dart';
 
+import 'package:synquill_gen/src/builder_utils.dart';
 import 'package:synquill_gen/src/model_info.dart';
 
 /// Generates Drift table classes from model information
@@ -46,7 +48,8 @@ class TableGenerator {
     for (final field in uniqueIndexedFields.values) {
       final indexName =
           field.indexName ?? 'idx_${model.tableName}_${field.name}';
-      buffer.write('@TableIndex(name: \'$indexName\', ');
+      final indexNameLiteral = BuilderUtils.dartStringLiteral(indexName);
+      buffer.write('@TableIndex(name: $indexNameLiteral, ');
       buffer.write('columns: {#${field.name}}');
       if (field.isUniqueIndex) {
         buffer.write(', unique: true');
@@ -144,11 +147,16 @@ class TableGenerator {
 @TableIndex(name: 'idx_status', columns: {#status})
 @TableIndex(name: 'idx_next_retry_at', columns: {#nextRetryAt})
 @TableIndex(name: 'idx_created_at', columns: {#createdAt})
-@TableIndex(
-  name: 'idx_temporary_client_id', 
-  columns: {#temporaryClientId},
-  unique: true)
 @TableIndex(name: 'idx_id_negotiation_status', columns: {#idNegotiationStatus})
+@TableIndex.sql(
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_queue_active_op "
+  "ON sync_queue_items (model_type, model_id, op) WHERE status != 'dead'",
+)
+@TableIndex.sql(
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_temporary_client_id "
+  "ON sync_queue_items (temporary_client_id) "
+  "WHERE temporary_client_id IS NOT NULL AND status != 'dead'",
+)
 class SyncQueueItems extends Table {
   /// Unique identifier for the queue item.
   IntColumn get id => integer().autoIncrement()();
@@ -166,9 +174,9 @@ class SyncQueueItems extends Table {
     .nullable()();
   
   /// ID negotiation status for server-generated ID models.
-  /// Values: 'complete', 'pending', 'failed'
+  /// Values: 'completed', 'pending', 'inprogress', 'conflict', 'failed'
   TextColumn get idNegotiationStatus => text().named('id_negotiation_status')
-      .withDefault(const Constant('complete'))();
+      .withDefault(const Constant('completed'))();
 
   /// JSON string representation of the model data.
   /// For 'delete' operations, this might store the ID or key fields.
@@ -199,8 +207,8 @@ class SyncQueueItems extends Table {
   TextColumn get idempotencyKey =>
       text().named('idempotency_key').nullable().unique()();
 
-  /// Status of the sync queue item (pending, synced, dead).
-  TextColumn get status => text().withDefault(const Constant('synced'))();
+  /// Status of the sync queue item (pending, processing, dead).
+  TextColumn get status => text().withDefault(const Constant('pending'))();
 
   /// JSON string representation of HTTP headers for the sync operation.
   /// Stored as nullable text to preserve headers for retry operations.
@@ -210,10 +218,12 @@ class SyncQueueItems extends Table {
   /// Stored as nullable text to preserve extra data for retry operations.
   TextColumn get extra => text().nullable()();
 
-  @override
-  List<Set<Column>> get uniqueKeys => [
-    {modelId, operation}, // Ensure only one operation per model ID
-  ];
+  /// Execution lease expiration timestamp in UTC epoch milliseconds.
+  IntColumn get leaseExpiresAt =>
+      integer().named('lease_expires_at').nullable()();
+
+  /// Monotonically increasing data revision counter for CAS updates.
+  IntColumn get revision => integer().withDefault(const Constant(1))();
 }
 
 ''';
@@ -270,8 +280,17 @@ class SyncQueueItems extends Table {
         return 'BoolColumn get ${field.name} => '
             '$baseColumn${isNullable ? '.nullable()' : ''}();';
       case 'DateTime':
+        if (field.name == 'createdAt') {
+          return 'DateTimeColumn get ${field.name} => '
+              'dateTime()${isNullable ? '.nullable()' : ''}'
+              '.withDefault(currentDateAndTime)();';
+        }
         const baseColumn = 'dateTime()';
         return 'DateTimeColumn get ${field.name} => '
+            '$baseColumn${isNullable ? '.nullable()' : ''}();';
+      case 'Uint8List':
+        const baseColumn = 'blob()';
+        return 'BlobColumn get ${field.name} => '
             '$baseColumn${isNullable ? '.nullable()' : ''}();';
       default:
         // For custom types, store as text with JSON serialization
@@ -279,5 +298,50 @@ class SyncQueueItems extends Table {
         return 'TextColumn get ${field.name} => '
             '$baseColumn${isNullable ? '.nullable()' : ''}();';
     }
+  }
+
+  /// Generates `CREATE INDEX IF NOT EXISTS` SQL statements for `mappedBy`
+  /// foreign-key columns and `created_at` columns across [models] (H7).
+  static List<String> generateIndexStatements(List<ModelInfo> models) {
+    final statements = <String>[];
+    final seen = <String>{};
+    final modelByName = <String, ModelInfo>{
+      for (final model in models) model.className: model,
+    };
+
+    void addIndex(String tableName, String indexName, String sqlColumn) {
+      if (!seen.add(indexName)) return;
+      statements.add(
+        'CREATE INDEX IF NOT EXISTS "$indexName" '
+        'ON "$tableName" ("$sqlColumn")',
+      );
+    }
+
+    for (final model in models) {
+      // Automatic created_at index for every model table
+      addIndex(
+        model.tableName,
+        'idx_${model.tableName}_created_at',
+        'created_at',
+      );
+
+      // Indexes for OneToMany mappedBy fields on target tables
+      for (final relation in model.relations) {
+        if (relation.relationType == RelationType.oneToMany &&
+            relation.mappedBy != null) {
+          final targetModel = modelByName[relation.targetType];
+          if (targetModel != null) {
+            final sqlCol = PluralizationUtils.toSnakeCase(relation.mappedBy!);
+            addIndex(
+              targetModel.tableName,
+              'idx_${targetModel.tableName}_${relation.mappedBy}',
+              sqlCol,
+            );
+          }
+        }
+      }
+    }
+
+    return statements;
   }
 }

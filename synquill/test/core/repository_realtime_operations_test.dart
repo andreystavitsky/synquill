@@ -136,6 +136,7 @@ void main() {
             '{"id":"1","name":"Pending local","email":"local@example.com"}',
         operation: 'update',
         idempotencyKey: 'pending-1',
+        nextRetryAt: DateTime.now().add(const Duration(hours: 1)),
       );
 
       final values = <List<TestUser>>[];
@@ -659,6 +660,35 @@ void main() {
       await watchSubscription.cancel();
       await changesSubscription.cancel();
     });
+
+    test('watchOne(watchRemote: true) throws synchronously when adapter is not '
+        'RealtimeApiAdapter (H6)', () {
+      final plainRepo = _RealtimeRepository(database, _PlainAdapter());
+      addTearDown(plainRepo.dispose);
+
+      expect(
+        () => plainRepo.watchOne('u-1', watchRemote: true),
+        throwsA(isA<SynquillStorageException>()),
+      );
+    });
+
+    test('redacts sensitive headers in active realtime subscription key '
+        'toString()', () async {
+      final sub = repository
+          .watchAll(
+            watchRemote: true,
+            headers: const {'Authorization': 'Bearer super-secret-token'},
+          )
+          .listen((_) {});
+      addTearDown(sub.cancel);
+      await pumpEventQueue();
+
+      final keys = repository.activeRealtimeSubscriptionsForTesting.keys;
+      expect(keys, isNotEmpty);
+      final keyStr = keys.first.toString();
+      expect(keyStr, isNot(contains('super-secret-token')));
+      expect(keyStr, contains('REDACTED'));
+    });
   });
 }
 
@@ -979,6 +1009,15 @@ class _RealtimeRepository extends SynquillRepositoryBase<TestUser> {
     _local.remove(id);
     _oneWatchers[id]?.add(null);
     _allWatcher.add(_local.values.toList());
+  }
+
+  @override
+  Future<void> truncateLocalStorage() async {
+    _local.clear();
+    for (final controller in _oneWatchers.values) {
+      controller.add(null);
+    }
+    _allWatcher.add(const []);
   }
 
   @override

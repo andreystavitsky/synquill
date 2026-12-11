@@ -107,12 +107,11 @@ void main() {
         expect(recordsAfter, greaterThan(0),
             reason: 'Expected at least one log record during init/close cycle');
 
-        final ratio = recordsAfter / recordsBefore;
         expect(
-          ratio,
-          lessThan(2.0),
-          reason: 'Emission count should not double between cycles — '
-              'got before=$recordsBefore, after=$recordsAfter (ratio≈$ratio). '
+          recordsAfter,
+          equals(recordsBefore),
+          reason: 'Emission count must be identical between cycles — '
+              'got before=$recordsBefore, after=$recordsAfter. '
               'This indicates listener accumulation.',
         );
       },
@@ -145,18 +144,18 @@ void main() {
             reason: 'Each init/close cycle must emit ≥1 log record '
                 '(got $emissionCounts)');
 
-        // The emission count should not grow between cycles.
-        // We allow for minor variance (log messages can differ by phase),
-        // but the ratio between the last and the first cycle must be < 2×
-        // (i.e. emissions did NOT double, which would happen with 2 built-in
-        // listeners on the 3rd cycle vs 1 on the 1st cycle).
-        final ratio = emissionCounts.last / emissionCounts.first;
+        // The emission count must remain exact across cycles.
         expect(
-          ratio,
-          lessThan(2.0),
-          reason: 'Emissions per cycle should not grow — '
-              'got counts $emissionCounts (ratio ≈ $ratio). '
-              'This would indicate listener accumulation.',
+          emissionCounts[1],
+          equals(emissionCounts[0]),
+          reason: 'Emissions per cycle must remain exact — '
+              'got counts $emissionCounts.',
+        );
+        expect(
+          emissionCounts[2],
+          equals(emissionCounts[0]),
+          reason: 'Emissions per cycle must remain exact — '
+              'got counts $emissionCounts.',
         );
       },
     );

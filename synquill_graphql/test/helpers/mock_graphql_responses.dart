@@ -22,8 +22,8 @@ Map<String, dynamic> graphqlError(
         'message': message,
         if (code != null || extensions != null)
           'extensions': {
-            if (code != null) 'code': code,
-            if (extensions != null) ...extensions,
+            'code': ?code,
+            ...?extensions,
           },
       },
     ],

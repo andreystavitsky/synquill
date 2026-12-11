@@ -11,8 +11,10 @@ import 'package:synquill/src/core/synquill_data_model.dart';
 import 'package:synquill/src/core/synquill_repository.dart';
 import 'package:synquill/src/core/synquill_repository_provider.dart';
 import 'package:synquill/src/drift/sync_queue_dao.dart';
+import 'package:synquill/src/drift/synquill_migrations.dart';
 import 'package:synquill/src/runtime/background_sync.dart';
 import 'package:synquill/src/runtime/dependency_resolver.dart';
+import 'package:synquill/src/runtime/id_negotiation_service.dart';
 import 'package:synquill/src/runtime/request_queue.dart';
 import 'package:synquill/src/runtime/retry_executor.dart';
 
@@ -117,6 +119,22 @@ class SynquillStorageConfig {
   /// Maximum network timeout for HTTP requests.
   final Duration maximumNetworkTimeout;
 
+  /// Whether background sync should pause on HTTP 401 authentication errors
+  /// until `SynquillStorage.resumeSync()` is called.
+  ///
+  /// When `null`, resolves via [effectivePauseSyncOnAuthError] to
+  /// `onAuthRequired != null`.
+  final bool? pauseSyncOnAuthError;
+
+  /// Optional callback invoked when a sync operation fails with an
+  /// authentication error (HTTP 401 / `AuthenticationException`).
+  final void Function(Object error, {String? modelType})? onAuthRequired;
+
+  /// Effective pause-on-auth-error setting: defaults to `true` when
+  /// [onAuthRequired] is provided and `false` otherwise.
+  bool get effectivePauseSyncOnAuthError =>
+      pauseSyncOnAuthError ?? (onAuthRequired != null);
+
   /// Creates a new [SynquillStorageConfig].
   const SynquillStorageConfig({
     this.dio,
@@ -144,6 +162,8 @@ class SynquillStorageConfig {
     this.maxForegroundQueueCapacity = 50,
     this.maxLoadQueueCapacity = 50,
     this.maxBackgroundQueueCapacity = 50,
+    this.pauseSyncOnAuthError,
+    this.onAuthRequired,
   });
 }
 
@@ -153,6 +173,8 @@ class SynquillStorageConfig {
 class SynquillStorage {
   static final SynquillStorage _facade = SynquillStorage._();
   static _SynquillRuntime? _runtime;
+  static Future<void>? _initFuture;
+  static GeneratedDatabase? _initializingDatabase;
   static SynquillStorageConfig? _configForTesting;
 
   /// Default logger — initialized once as a static final to prevent
@@ -262,6 +284,21 @@ class SynquillStorage {
     return runtime.isConnected;
   }
 
+  /// Whether background sync is currently paused due to an authentication
+  /// error (D4) or an explicit [pauseSync] call.
+  static bool get isAuthPaused =>
+      _runtime?.retryExecutor?.isAuthPaused ?? false;
+
+  /// Pauses background sync until [resumeSync] is called (D4).
+  static void pauseSync() {
+    retryExecutor.pauseSync();
+  }
+
+  /// Resumes background sync after authentication has been refreshed (D4).
+  static void resumeSync() {
+    retryExecutor.resumeSync();
+  }
+
   /// Initializes the synced storage system.
   ///
   /// This method must be called once before any other operations.
@@ -288,25 +325,49 @@ class SynquillStorage {
     Future<bool> Function()? connectivityChecker,
     bool enableInternetMonitoring = true,
   }) async {
-    if (_runtime != null) {
-      _runtime?.logger.info('SynquillStorage already initialized');
-      return;
+    final inFlight = _initFuture;
+    if (inFlight != null) {
+      if (!identical(database, _initializingDatabase)) {
+        throw StateError(
+          'SynquillStorage.init() is already in progress with a different '
+          'database instance.',
+        );
+      }
+      return inFlight;
     }
+
+    if (_runtime != null) {
+      if (identical(database, _runtime!.database)) {
+        _runtime!.logger.info('SynquillStorage already initialized');
+        return;
+      }
+      throw StateError(
+        'SynquillStorage is already initialized with a different database '
+        'instance. Call SynquillStorage.close() before re-initializing.',
+      );
+    }
+
+    final initCompleter = Completer<void>();
+    _initFuture = initCompleter.future;
+    _initializingDatabase = database;
 
     final runtime = _SynquillRuntime(
       database: database,
       config: config ?? const SynquillStorageConfig(),
       logger: logger ?? _defaultLogger,
     );
+    // Publish _runtime before starting background services (D5b).
     _runtime = runtime;
 
     try {
+      await SynquillMigrations.migrateInternalTables(database);
       await runtime.initialize(
         initializeFn: initializeFn,
         connectivityStream: connectivityStream,
         connectivityChecker: connectivityChecker,
         enableInternetMonitoring: enableInternetMonitoring,
       );
+      initCompleter.complete();
     } catch (error, stackTrace) {
       try {
         await runtime.close();
@@ -319,8 +380,15 @@ class SynquillStorage {
       } finally {
         _runtime = null;
         _configForTesting = null;
+        _resetGlobalProviders();
       }
+      initCompleter.completeError(error, stackTrace);
+      // Prevent unhandled error if no concurrent caller awaited initCompleter.
+      unawaited(initCompleter.future.catchError((Object _) {}));
       Error.throwWithStackTrace(error, stackTrace);
+    } finally {
+      _initFuture = null;
+      _initializingDatabase = null;
     }
   }
 
@@ -360,7 +428,14 @@ class SynquillStorage {
       runtime.logger.info('Disposing realtime subscriptions');
       await runtime.repositoryRegistry.disposeCachedRealtimeSubscriptions();
 
-      // 1. Clear all request queues to prevent any pending operations
+      // 1. Stop RetryExecutor and reset auth-pause state + ID mappings.
+      if (runtime.retryExecutor != null) {
+        await runtime.retryExecutor!.stop();
+        runtime.retryExecutor!.resumeSync();
+      }
+      IdNegotiationService.clearTemporaryIdMappings();
+
+      // 2. Clear all request queues to prevent any pending operations.
       runtime.logger.info('Clearing all request queues');
       try {
         await runtime.queueManager?.clearQueuesOnDisconnect();
@@ -369,22 +444,15 @@ class SynquillStorage {
           runtime.logger.warning('Unexpected error while clearing queues: $e');
           rethrow;
         }
-        // QueueCancelledException is expected during queue disposal
         runtime.logger.info('Request queues cleared (tasks cancelled)');
       }
 
-      // 2. Reset background sync manager to stop any running sync operations
+      // 3. Reset background sync manager to stop any running sync operations.
       runtime.logger.info('Resetting background sync manager');
       await BackgroundSyncManager.reset();
 
-      // 3 + 4. Clear sync queue and all model data atomically in
-      // one transaction.
-      // This guarantees consistency if the device loses power mid-operation:
-      // SQLite's WAL ensures the transaction is either fully committed or fully
-      // rolled back on the next startup.
-      // Without this, a crash between step 3 and 4 would leave model rows with
-      // no corresponding sync queue entries — unsynced data that would never
-      // be retried.
+      // 4. Clear sync queue and all model data atomically in reverse
+      // dependency order (children before parents) without swallowing errors.
       runtime.logger.info(
         'Clearing sync queue and model data (atomic transaction)',
       );
@@ -393,14 +461,9 @@ class SynquillStorage {
         await _truncateAllRepositoryData();
       });
 
-      // 5. Clear all cached repository instances (but preserve registrations)
+      // 5. Clear all cached repository instances (but preserve registrations).
       runtime.logger.info('Clearing cached repository instances');
       runtime.repositoryRegistry.clearInstances();
-
-      // 6. Re-initialize background sync manager to ensure clean state
-      runtime.logger.info('Re-initializing background sync manager');
-      await runtime.initializeBackgroundSync();
-      runtime.retryExecutor!.start();
 
       runtime.logger.warning(
         'Local storage obliteration completed successfully',
@@ -412,61 +475,56 @@ class SynquillStorage {
         stackTrace,
       );
       rethrow;
+    } finally {
+      // Do not restart background services if storage was closed concurrently.
+      if (!runtime._isClosed && identical(_runtime, runtime)) {
+        runtime.logger.info('Re-initializing background sync manager');
+        await runtime.initializeBackgroundSync();
+        runtime.retryExecutor?.start();
+      }
     }
   }
 
   /// Clears all sync queue data from the database.
   static Future<void> _clearSyncQueueData() async {
     final runtime = _requireRuntime();
-    try {
-      // Delete all tasks in a single atomic statement.
-      // We intentionally use deleteAllTasks() here instead of the per-row
-      // deleteTask(), which additionally updates each model's syncStatus.
-      // That side-effect is unnecessary during obliteration because
-      // _truncateAllRepositoryData() deletes all model data immediately after.
-      final count = await runtime.syncQueueDao!.deleteAllTasks();
-      runtime.logger.info('Cleared $count sync queue tasks');
-    } catch (e) {
-      runtime.logger.warning('Error clearing sync queue data: $e');
-      // Continue execution - this is not critical enough to stop obliteration
-    }
+    final count = await runtime.syncQueueDao!.deleteAllTasks();
+    runtime.logger.info('Cleared $count sync queue tasks');
   }
 
-  /// Truncates local storage data for all registered repositories.
+  /// Truncates local storage data for all registered repositories in reverse
+  /// dependency order (children before parents).
   static Future<void> _truncateAllRepositoryData() async {
     final runtime = _requireRuntime();
-    try {
-      // Get all registered repository type names using the public API
-      final repositoryTypeNames =
-          runtime.repositoryRegistry.getAllRegisteredTypeNames();
+    final repositoryTypeNames =
+        runtime.repositoryRegistry.getAllRegisteredTypeNames().toList();
 
-      runtime.logger.info(
-        'Found ${repositoryTypeNames.length} registered repository types',
-      );
+    // Sort descending by dependency level so child tables are truncated before
+    // parent tables under PRAGMA foreign_keys = ON.
+    repositoryTypeNames.sort((a, b) {
+      final levelA = DependencyResolver.getDependencyLevel(a);
+      final levelB = DependencyResolver.getDependencyLevel(b);
+      final cmp = levelB.compareTo(levelA);
+      return cmp != 0 ? cmp : a.compareTo(b);
+    });
 
-      // Truncate local storage for each repository
-      for (final typeName in repositoryTypeNames) {
-        try {
-          final repository = runtime.repositoryRegistry.getByTypeName(typeName);
-          if (repository != null) {
-            await repository.truncateLocalStorage();
-            runtime.logger.fine(
-              'Truncated local storage for repository: $typeName',
-            );
-          } else {
-            runtime.logger.warning('Repository not found for type: $typeName');
-          }
-        } catch (e) {
-          runtime.logger.warning('Error truncating storage for $typeName: $e');
-          // Continue with other repositories even if one fails
-        }
+    runtime.logger.info(
+      'Found ${repositoryTypeNames.length} registered repository types',
+    );
+
+    for (final typeName in repositoryTypeNames) {
+      final repository = runtime.repositoryRegistry.getByTypeName(typeName);
+      if (repository != null) {
+        await repository.truncateLocalStorage();
+        runtime.logger.fine(
+          'Truncated local storage for repository: $typeName',
+        );
+      } else {
+        runtime.logger.warning('Repository not found for type: $typeName');
       }
-
-      runtime.logger.info('Completed truncation for all repositories');
-    } catch (e) {
-      runtime.logger.warning('Error during repository data truncation: $e');
-      // Continue execution - this is not critical enough to stop obliteration
     }
+
+    runtime.logger.info('Completed truncation for all repositories');
   }
 
   /// Closes the synced storage system and releases all resources.

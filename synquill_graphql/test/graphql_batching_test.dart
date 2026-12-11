@@ -123,7 +123,7 @@ void main() {
     test('is disabled by default and keeps the existing object body', () async {
       final adapter = TestGraphQLAdapter();
       stubPost(
-        graphqlSuccess('test_model', {
+        graphqlSuccess('testModel', {
           'id': '1',
           'name': 'One',
           'value': 1,
@@ -149,12 +149,12 @@ void main() {
       fakeAsync((async) {
         final adapter = BatchingTestAdapter();
         stubPost([
-          graphqlSuccess('test_model', {
+          graphqlSuccess('testModel', {
             'id': '1',
             'name': 'One',
             'value': 1,
           }),
-          graphqlSuccess('test_model', {
+          graphqlSuccess('testModel', {
             'id': '2',
             'name': 'Two',
             'value': 2,
@@ -217,7 +217,7 @@ void main() {
         );
         stubPost(
           [
-            graphqlSuccess('test_model', {
+            graphqlSuccess('testModel', {
               'id': '1',
               'name': 'One',
               'value': 1,
@@ -268,12 +268,12 @@ void main() {
         ),
       );
       stubPost([
-        graphqlSuccess('test_model', {
+        graphqlSuccess('testModel', {
           'id': '1',
           'name': 'One',
           'value': 1,
         }),
-        graphqlSuccess('test_model', {
+        graphqlSuccess('testModel', {
           'id': '2',
           'name': 'Two',
           'value': 2,
@@ -298,7 +298,7 @@ void main() {
         final variables = operations.single as Map<String, dynamic>;
         final id = (variables['variables'] as Map<String, dynamic>)['id'];
         return [
-          graphqlSuccess('test_model', {
+          graphqlSuccess('testModel', {
             'id': id,
             'name': 'Item $id',
             'value': int.parse(id as String),
@@ -326,7 +326,7 @@ void main() {
     test('does not batch mutations', () async {
       final adapter = BatchingTestAdapter();
       final model = TestModel(id: '1', name: 'One', value: 1);
-      stubPost(graphqlSuccess('createTest_model', model.toJson()));
+      stubPost(graphqlSuccess('createTestModel', model.toJson()));
 
       final result = await adapter.createOne(model);
 
@@ -348,7 +348,7 @@ query GetTestModel(\$id: ID!) {
 }
 ''';
         stubPost([
-          graphqlSuccess('test_model', {
+          graphqlSuccess('testModel', {
             'id': '1',
             'name': 'One',
             'value': 1,
@@ -375,7 +375,7 @@ query GetTestModel(\$id: ID!) {
         expect(
             result,
             equals({
-              'test_model': {'id': '1', 'name': 'One', 'value': 1}
+              'testModel': {'id': '1', 'name': 'One', 'value': 1}
             }));
         final posts = capturePosts();
         expect(posts, hasLength(1));
@@ -392,7 +392,7 @@ mutation CreateTestModel(\$input: CreateInput!) {
 }
 ''';
       stubPost(
-        graphqlSuccess('createTest_model', {
+        graphqlSuccess('createTestModel', {
           'id': '1',
           'name': 'One',
           'value': 1,
@@ -458,7 +458,7 @@ subscription WatchTestModel {
     test('does not batch requests with non-null extra by default', () async {
       final adapter = BatchingTestAdapter();
       stubPost(
-        graphqlSuccess('test_model', {
+        graphqlSuccess('testModel', {
           'id': '1',
           'name': 'One',
           'value': 1,
@@ -477,7 +477,7 @@ subscription WatchTestModel {
         () async {
       final adapter = BatchingTestAdapter();
       stubPost([
-        graphqlSuccess('test_model', {
+        graphqlSuccess('testModel', {
           'id': '1',
           'name': 'One',
           'value': 1,
@@ -553,7 +553,7 @@ subscription WatchTestModel {
           ),
         );
         stubPost([
-          graphqlSuccess('test_model', {
+          graphqlSuccess('testModel', {
             'id': '1',
             'name': 'One',
             'value': 1,
@@ -651,12 +651,12 @@ subscription WatchTestModel {
       responseCompleter.complete(
         Response<dynamic>(
           data: [
-            graphqlSuccess('test_model', {
+            graphqlSuccess('testModel', {
               'id': '1',
               'name': 'One',
               'value': 1,
             }),
-            graphqlSuccess('test_model', {
+            graphqlSuccess('testModel', {
               'id': '2',
               'name': 'Two',
               'value': 2,

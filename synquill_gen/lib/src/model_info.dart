@@ -13,6 +13,7 @@ class ModelInfo {
   final String tableName;
 
   /// The API endpoint for this model.
+  @Deprecated('Unused in v1 codegen; will be removed in v2.')
   final String endpoint;
 
   /// The import path for the model file.
@@ -44,7 +45,8 @@ class ModelInfo {
   const ModelInfo({
     required this.className,
     required this.tableName,
-    required this.endpoint,
+    @Deprecated('Unused in v1 codegen; will be removed in v2.')
+    this.endpoint = '',
     required this.importPath,
     required this.fields,
     this.adapters,
@@ -76,12 +78,14 @@ class FieldInfo {
   final String? foreignKeyColumn;
 
   /// For OneToMany relations, the field in the target model that maps back
+  @Deprecated('Use RelationInfo.mappedBy on ModelInfo.relations instead.')
   final String? mappedBy;
 
   /// The target type for relations
   final String? relationTarget;
 
   /// Whether cascade delete is enabled for this relation
+  @Deprecated('Use RelationInfo.cascadeDelete on ModelInfo.relations instead.')
   final bool cascadeDelete;
 
   /// Whether this field should be indexed in the database
@@ -93,6 +97,9 @@ class FieldInfo {
   /// Whether the index should be unique (if indexed)
   final bool isUniqueIndex;
 
+  /// The JSON key name for this field (from @JsonKey or @JsonSerializable).
+  final String? jsonKey;
+
   /// Creates a new instance of [FieldInfo].
   const FieldInfo({
     required this.name,
@@ -100,12 +107,17 @@ class FieldInfo {
     this.isOneToMany = false,
     this.isManyToOne = false,
     this.foreignKeyColumn,
+    @Deprecated('Use RelationInfo.mappedBy on ModelInfo.relations instead.')
     this.mappedBy,
     this.relationTarget,
+    @Deprecated(
+      'Use RelationInfo.cascadeDelete on ModelInfo.relations instead.',
+    )
     this.cascadeDelete = false,
     this.isIndexed = false,
     this.indexName,
     this.isUniqueIndex = false,
+    this.jsonKey,
   });
 }
 
@@ -128,6 +140,12 @@ class RelationInfo {
   /// Whether cascade delete is enabled for this relation
   final bool cascadeDelete;
 
+  /// The source model class name owning this relation.
+  final String? sourceModelType;
+
+  /// The JSON key of the foreign key field (if different from field name).
+  final String? jsonKey;
+
   /// Creates a new [RelationInfo]
   const RelationInfo({
     required this.relationType,
@@ -135,6 +153,8 @@ class RelationInfo {
     this.mappedBy,
     this.foreignKeyColumn,
     this.cascadeDelete = false,
+    this.sourceModelType,
+    this.jsonKey,
   });
 }
 

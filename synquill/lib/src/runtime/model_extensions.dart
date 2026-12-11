@@ -5,7 +5,6 @@ import 'package:synquill/src/core/database_provider.dart';
 import 'package:synquill/src/core/sync_status.dart';
 import 'package:synquill/src/core/synquill_data_model.dart';
 import 'package:synquill/src/core/synquill_repository_provider.dart';
-import 'package:synquill/src/core/synquill_storage.dart';
 
 /// Runtime extensions for [SynquillDataModel] instances.
 ///
@@ -133,90 +132,29 @@ extension SynquillDataModelExtensions<T extends SynquillDataModel<T>>
   /// If there are no sync queue entries for this model, returns
   /// [SyncDetails.synced()].
   Future<SyncDetails> get getSyncDetails async {
-    try {
-      final database = SynquillStorage.database;
+    final database = DatabaseProvider.instance;
 
-      // Get ALL tasks for this model, including dead ones for getSyncDetails
-      final result = await database.customSelect(
-        '''
-        SELECT * FROM sync_queue_items 
-        WHERE model_type = ? AND model_id = ?
-        ORDER BY 
-          CASE WHEN created_at IS NOT NULL THEN created_at ELSE 0 END DESC,
-          id DESC
-        LIMIT 1
-        ''',
-        variables: [
-          Variable.withString(T.toString()),
-          Variable.withString(id),
-        ],
-      ).getSingleOrNull();
+    // Get ALL tasks for this model, including dead ones for getSyncDetails
+    final result = await database.customSelect(
+      '''
+      SELECT * FROM sync_queue_items 
+      WHERE model_type = ? AND model_id = ?
+      ORDER BY 
+        CASE WHEN created_at IS NOT NULL THEN created_at ELSE 0 END DESC,
+        id DESC
+      LIMIT 1
+      ''',
+      variables: [
+        Variable.withString(T.toString()),
+        Variable.withString(id),
+      ],
+    ).getSingleOrNull();
 
-      if (result == null) {
-        return const SyncDetails.synced();
-      }
-
-      final mostRecentTask = result.data;
-      return SyncDetails.fromSyncQueueTask(mostRecentTask);
-    } catch (e) {
-      // If we can't access the sync queue, return synced status
+    if (result == null) {
       return const SyncDetails.synced();
     }
+
+    final mostRecentTask = result.data;
+    return SyncDetails.fromSyncQueueTask(mostRecentTask);
   }
-
-  /// Refreshes this model instance by fetching the latest data.
-  ///
-  /// Returns the refreshed instance if found, or null if the instance
-  /// no longer exists.
-  ///
-  /// Throws [StateError] if no repository is associated with this model
-  /// instance.
-  ///
-  /// Example:
-  /// ```dart
-  /// final user = await userRepository.findOne('user123');
-  /// if (user != null) {
-  ///   final refreshedUser = await user.refresh();
-  ///   if (refreshedUser != null) {
-  ///     // Use the refreshed data
-  ///   }
-  /// }
-  /// ```
-  /// Disabled due to potential issues with the current implementation.
-  /*
-  Future<T?> refresh({
-    DataLoadPolicy loadPolicy = DataLoadPolicy.remoteFirst,
-    Map<String, dynamic>? extra,
-  }) async {
-    _log.fine(
-      'refresh() called on ${T.toString()} instance with ID $id'
-      ' using policy ${loadPolicy.name}',
-    );
-
-    try {
-      // Get the database instance
-      final database = DatabaseProvider.instance;
-
-      // Get repository using RepositoryProvider
-      final repository = SynquillRepositoryProvider.getFrom<T>(database);
-
-      final result = await repository.findOne(id, loadPolicy: loadPolicy, 
-        extra: extra);
-
-      if (result != null) {
-        _log.fine('Successfully refreshed ${T.toString()} with ID $id');
-      } else {
-        _log.info('${T.toString()} with ID $id no longer exists');
-      }
-
-      return result;
-    } catch (e, stackTrace) {
-      _log.severe(
-        'Failed to refresh ${T.toString()} with ID $id',
-        e,
-        stackTrace,
-      );
-      rethrow;
-    }
-  }*/
 }

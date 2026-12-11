@@ -29,7 +29,8 @@ mixin ResponseParsingMixin<TModel extends SynquillDataModel<TModel>>
   @protected
   TModel? parseFindOneResponse(dynamic responseData, Response response) {
     try {
-      if (responseData == null) {
+      if (responseData == null ||
+          (responseData is String && responseData.isEmpty)) {
         return null;
       }
 
@@ -61,7 +62,8 @@ mixin ResponseParsingMixin<TModel extends SynquillDataModel<TModel>>
   @protected
   List<TModel> parseFindAllResponse(dynamic responseData, Response response) {
     try {
-      if (responseData == null) {
+      if (responseData == null ||
+          (responseData is String && responseData.isEmpty)) {
         return [];
       }
 
@@ -90,9 +92,16 @@ mixin ResponseParsingMixin<TModel extends SynquillDataModel<TModel>>
         );
       }
 
-      return items
-          .map((item) => fromJson(item as Map<String, dynamic>))
-          .toList();
+      return items.map((item) {
+        if (item is! Map<String, dynamic>) {
+          throw ApiException(
+            'Failed to parse findAll response item: Expected '
+            'Map<String, dynamic>, got ${item.runtimeType}',
+            statusCode: response.statusCode,
+          );
+        }
+        return fromJson(item);
+      }).toList();
     } catch (e, st) {
       if (e is SynquillStorageException) rethrow;
 
@@ -111,8 +120,9 @@ mixin ResponseParsingMixin<TModel extends SynquillDataModel<TModel>>
   @protected
   TModel? parseCreateResponse(dynamic responseData, Response response) {
     try {
-      if (responseData == null) {
-        // For 204 No Content, data will be null. This is a valid success.
+      if (responseData == null ||
+          (responseData is String && responseData.isEmpty)) {
+        // For 204 No Content, data will be null or empty string.
         return null;
       }
 
@@ -143,7 +153,8 @@ mixin ResponseParsingMixin<TModel extends SynquillDataModel<TModel>>
   @protected
   TModel? parseUpdateResponse(dynamic responseData, Response response) {
     try {
-      if (responseData == null) {
+      if (responseData == null ||
+          (responseData is String && responseData.isEmpty)) {
         return null;
       }
 
@@ -174,7 +185,8 @@ mixin ResponseParsingMixin<TModel extends SynquillDataModel<TModel>>
   @protected
   TModel? parseReplaceResponse(dynamic responseData, Response response) {
     try {
-      if (responseData == null) {
+      if (responseData == null ||
+          (responseData is String && responseData.isEmpty)) {
         return null;
       }
 

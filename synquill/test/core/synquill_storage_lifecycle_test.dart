@@ -69,6 +69,7 @@ void main() {
       'cleans owned resources when a late initialization step fails',
       () async {
         final database = TestDatabase(NativeDatabase.memory());
+        await database.customSelect('select 1').get();
         final initFailure = StateError('connectivity listener failed');
 
         await expectLater(
@@ -95,6 +96,7 @@ void main() {
       'failed late initialization clears runtime repository registry',
       () async {
         final database = TestDatabase(NativeDatabase.memory());
+        await database.customSelect('select 1').get();
         final initFailure = StateError('connectivity listener failed');
 
         await expectLater(
@@ -334,7 +336,101 @@ void main() {
 
       expect(SynquillStorage.config, isNull);
     });
+
+    test(
+      'parallel init with same database is idempotent and different database '
+      'throws StateError',
+      () async {
+        final db1 = TestDatabase(NativeDatabase.memory());
+        final db2 = TestDatabase(NativeDatabase.memory());
+
+        await Future.wait([
+          SynquillStorage.init(
+            database: db1,
+            logger: Logger('ParallelInit1'),
+            enableInternetMonitoring: false,
+          ),
+          SynquillStorage.init(
+            database: db1,
+            logger: Logger('ParallelInit2'),
+            enableInternetMonitoring: false,
+          ),
+        ]);
+
+        // Re-init with same database is idempotent.
+        await SynquillStorage.init(
+          database: db1,
+          logger: Logger('ReInitSameDb'),
+          enableInternetMonitoring: false,
+        );
+
+        // Re-init with a different database throws StateError.
+        await expectLater(
+          SynquillStorage.init(
+            database: db2,
+            logger: Logger('ReInitDiffDb'),
+            enableInternetMonitoring: false,
+          ),
+          throwsA(isA<StateError>()),
+        );
+
+        await SynquillStorage.close();
+        await db2.close();
+      },
+    );
+
+    test('disposeAsync invokes disposeAdapterIfInitialized and closes changes',
+        () async {
+      final db = TestDatabase(NativeDatabase.memory());
+      var adapterDisposed = 0;
+      final repo = _DisposableAdapterTestRepository(
+        db,
+        MockApiAdapter(),
+        onDisposeAdapter: () => adapterDisposed++,
+      );
+
+      await repo.disposeAsync();
+      await repo.disposeAsync(); // idempotent
+
+      expect(adapterDisposed, equals(1));
+      await db.close();
+    });
+
+    test('SynquillStorage pauseSync / resumeSync / isAuthPaused facade',
+        () async {
+      final db = TestDatabase(NativeDatabase.memory());
+      expect(SynquillStorage.isAuthPaused, isFalse);
+
+      await SynquillStorage.init(
+        database: db,
+        logger: Logger('AuthFacadeTest'),
+        enableInternetMonitoring: false,
+      );
+
+      expect(SynquillStorage.isAuthPaused, isFalse);
+      SynquillStorage.pauseSync();
+      expect(SynquillStorage.isAuthPaused, isTrue);
+      SynquillStorage.resumeSync();
+      expect(SynquillStorage.isAuthPaused, isFalse);
+
+      await SynquillStorage.close();
+    });
   });
+}
+
+class _DisposableAdapterTestRepository extends TestUserRepository {
+  final void Function() onDisposeAdapter;
+
+  _DisposableAdapterTestRepository(
+    super.db,
+    super.mockAdapter, {
+    required this.onDisposeAdapter,
+  });
+
+  @override
+  FutureOr<void> disposeAdapterIfInitialized() {
+    onDisposeAdapter();
+  }
 }
 
 class _TaggedTestUserRepository extends TestUserRepository {

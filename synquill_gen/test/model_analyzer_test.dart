@@ -1,44 +1,70 @@
+import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
-import 'package:analyzer/dart/element/nullability_suffix.dart';
 import 'package:source_gen/source_gen.dart';
 import 'package:test/test.dart';
 import 'package:synquill_gen/synquill_gen.dart';
 
+import 'test_utils.dart';
+
 void main() {
   group('ModelAnalyzer relation field validation', () {
     test('should automatically index ManyToOne fields', () {
-      // Create a FieldInfo representing a ManyToOne field that should be
-      // automatically indexed
-      final manyToOneField = FieldInfo(
-        name: 'categoryId',
-        dartType: _MockDartType('String'),
-        isManyToOne: true,
-        isIndexed: true, // This should be automatically set by ModelAnalyzer
-        relationTarget: 'Category',
+      final classElement = _MockClassElement(
+        name: 'Product',
+        fields: [
+          _MockFieldElement(
+            name: 'categoryId',
+            type: MockDartType('String'),
+          ),
+        ],
       );
+      final relations = [
+        const RelationInfo(
+          targetType: 'Category',
+          relationType: RelationType.manyToOne,
+          foreignKeyColumn: 'categoryId',
+        ),
+      ];
 
-      // Verify that the field is marked as indexed
+      final extracted = ModelAnalyzer.extractFields(classElement, relations);
+      expect(extracted, hasLength(1));
+
+      final manyToOneField = extracted.single;
+      expect(manyToOneField.name, 'categoryId');
       expect(manyToOneField.isIndexed, isTrue);
       expect(manyToOneField.isManyToOne, isTrue);
-      expect(manyToOneField.indexName, isNull); // Should use default naming
+      expect(manyToOneField.relationTarget, 'Category');
+      expect(manyToOneField.foreignKeyColumn, 'categoryId');
+      expect(manyToOneField.indexName, isNull);
       expect(manyToOneField.isUniqueIndex, isFalse);
     });
 
-    test('should not index OneToMany fields directly', () {
-      // OneToMany fields represent collections and should not create
-      // database columns, therefore they should not be indexed
-      final oneToManyField = FieldInfo(
-        name: 'products',
-        dartType: _MockDartType('List<Product>'),
-        isOneToMany: true,
-        isIndexed: false, // OneToMany fields should not be indexed
-        relationTarget: 'Product',
-        mappedBy: 'categoryId',
+    test('should not index non-foreign-key fields for OneToMany relations', () {
+      final classElement = _MockClassElement(
+        name: 'Category',
+        fields: [
+          _MockFieldElement(
+            name: 'title',
+            type: MockDartType('String'),
+          ),
+        ],
       );
+      final relations = [
+        const RelationInfo(
+          targetType: 'Product',
+          relationType: RelationType.oneToMany,
+          mappedBy: 'categoryId',
+        ),
+      ];
 
-      // Verify that OneToMany fields are not indexed
-      expect(oneToManyField.isIndexed, isFalse);
-      expect(oneToManyField.isOneToMany, isTrue);
+      final extracted = ModelAnalyzer.extractFields(classElement, relations);
+      expect(extracted, hasLength(1));
+
+      final field = extracted.single;
+      expect(field.name, 'title');
+      expect(field.isIndexed, isFalse);
+      expect(field.isManyToOne, isFalse);
+      expect(field.isOneToMany, isFalse);
     });
   });
 
@@ -142,23 +168,64 @@ void main() {
   });
 }
 
-// Mock DartType for testing
-class _MockDartType implements DartType {
-  final String _displayString;
-
-  _MockDartType(this._displayString);
-
-  @override
-  String getDisplayString({
-    bool withNullability = true,
-    bool includePositionalParameterNames = false,
-  }) =>
-      _displayString;
+// Mock analyzer elements for testing ModelAnalyzer.extractFields
+class _MockClassElement implements ClassElement {
+  _MockClassElement({
+    required this.name,
+    required this.fields,
+  });
 
   @override
-  NullabilitySuffix get nullabilitySuffix => NullabilitySuffix.none;
+  final String name;
 
-  // Implement required abstract methods with minimal implementations
+  @override
+  final List<FieldElement> fields;
+
+  @override
+  InterfaceType? get supertype => null;
+
+  @override
+  List<InterfaceType> get mixins => const [];
+
+  @override
+  Metadata get metadata => _EmptyMetadata();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _MockFieldElement implements FieldElement {
+  _MockFieldElement({
+    required this.name,
+    required this.type,
+  });
+
+  @override
+  final String name;
+
+  @override
+  final DartType type;
+
+  @override
+  bool get isStatic => false;
+
+  @override
+  bool get isPublic => true;
+
+  @override
+  bool get isOriginGetterSetter => false;
+
+  @override
+  Metadata get metadata => _EmptyMetadata();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _EmptyMetadata implements Metadata {
+  @override
+  List<ElementAnnotation> get annotations => const [];
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

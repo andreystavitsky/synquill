@@ -92,10 +92,13 @@ class SingleValue<T> extends FilterValue<T> {
 
   @override
   bool operator ==(Object other) =>
-      identical(this, other) || other is SingleValue<T> && value == other.value;
+      identical(this, other) ||
+      other is SingleValue &&
+          runtimeType == other.runtimeType &&
+          value == other.value;
 
   @override
-  int get hashCode => value.hashCode;
+  int get hashCode => Object.hash(runtimeType, value);
 
   @override
   String toString() => '$value';
@@ -112,29 +115,23 @@ class ListValue<T> extends FilterValue<T> {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is ListValue<T> && _listEquals(values, other.values);
+      other is ListValue &&
+          runtimeType == other.runtimeType &&
+          _listEquals(values, other.values);
 
   @override
-  int get hashCode => _listHashCode(values);
+  int get hashCode => Object.hash(runtimeType, Object.hashAll(values));
 
   @override
   String toString() => '$values';
 
   // Helper methods for list comparison
-  static bool _listEquals<T>(List<T> a, List<T> b) {
+  static bool _listEquals(List<dynamic> a, List<dynamic> b) {
     if (a.length != b.length) return false;
     for (int i = 0; i < a.length; i++) {
       if (a[i] != b[i]) return false;
     }
     return true;
-  }
-
-  static int _listHashCode<T>(List<T> list) {
-    int hash = 0;
-    for (final item in list) {
-      hash ^= item.hashCode;
-    }
-    return hash;
   }
 }
 
@@ -144,10 +141,12 @@ class NoValue<T> extends FilterValue<T> {
   const NoValue();
 
   @override
-  bool operator ==(Object other) => other is NoValue<T>;
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is NoValue && runtimeType == other.runtimeType;
 
   @override
-  int get hashCode => 0;
+  int get hashCode => runtimeType.hashCode;
 
   @override
   String toString() => '';
@@ -246,7 +245,15 @@ class PaginationParams {
   const PaginationParams.limit(int this.limit) : offset = null;
 
   /// The page number (1-based) based on current offset and limit.
-  int get page => limit != null && offset != null ? (offset! ~/ limit!) + 1 : 1;
+  ///
+  /// Returns `1` when [limit] is `null` or `<= 0`, or [offset] is `null` or
+  /// `< 0`.
+  int get page {
+    if (limit == null || limit! <= 0 || offset == null || offset! < 0) {
+      return 1;
+    }
+    return (offset! ~/ limit!) + 1;
+  }
 
   /// The page size (same as limit).
   int? get pageSize => limit;
@@ -316,15 +323,19 @@ class QueryParams {
   bool get hasPagination => pagination != null;
 
   /// Creates a copy of this typed query parameters with the given changes.
+  ///
+  /// Pass [clearPagination] as `true` to explicitly clear [pagination] to
+  /// `null`.
   QueryParams copyWith({
     List<FilterCondition>? filters,
     List<SortCondition>? sorts,
     PaginationParams? pagination,
+    bool clearPagination = false,
   }) {
     return QueryParams(
       filters: filters ?? this.filters,
       sorts: sorts ?? this.sorts,
-      pagination: pagination ?? this.pagination,
+      pagination: clearPagination ? null : (pagination ?? this.pagination),
     );
   }
 

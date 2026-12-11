@@ -8,3 +8,4 @@ export 'src/core/database_provider.dart';
 export 'src/core/mixins.dart';
 export 'src/core/sync_status.dart';
 export 'src/drift/sync_queue_dao.dart';
+export 'src/drift/synquill_migrations.dart';

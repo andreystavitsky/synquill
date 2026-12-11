@@ -23,11 +23,16 @@ void main() {
 
       // Set up logging
       logger = Logger('TruncateLocalIntegrationTest');
+      final previousLogLevel = Logger.root.level;
       Logger.root.level = Level.ALL;
-      Logger.root.onRecord.listen((record) {
+      final logSub = Logger.root.onRecord.listen((record) {
         // Uncomment for debugging:
         // print('[${record.level.name}] ${record.loggerName}: '
         //     '${record.message}');
+      });
+      addTearDown(() async {
+        await logSub.cancel();
+        Logger.root.level = previousLogLevel;
       });
 
       // Set up database provider
@@ -50,8 +55,12 @@ void main() {
         enableInternetMonitoring: false, // Disable for testing
       );
 
-      // Get repository with mock adapter
-      repository = _TestPlainModelRepository(database, mockApiAdapter);
+      // Register and get repository with mock adapter
+      SynquillRepositoryProvider.register<PlainModel>(
+        (db) => _TestPlainModelRepository(db, mockApiAdapter),
+      );
+      repository = SynquillRepositoryProvider.getFrom<PlainModel>(database)
+          as _TestPlainModelRepository;
     });
 
     tearDown(() async {
@@ -101,7 +110,10 @@ void main() {
         expect(model1BeforeTruncate!.name, equals('Test Model 1'));
 
         // Step 2: Create some sync queue entries by failing API operations
-        mockApiAdapter.setNextOperationToFail('API failure for testing');
+        mockApiAdapter.setPersistentFailureForModel(
+          'model-4',
+          'API failure for testing',
+        );
 
         final model4 = PlainModel(
           id: 'model-4',
@@ -116,7 +128,7 @@ void main() {
 
         // Verify sync queue has entries
         final syncQueueDao = SyncQueueDao(database);
-        final syncQueueBeforeTruncate = await syncQueueDao.getDueTasks();
+        final syncQueueBeforeTruncate = await syncQueueDao.getAllItems();
         expect(syncQueueBeforeTruncate.length, greaterThan(0));
 
         // Step 3: Call truncateLocal()
@@ -139,7 +151,7 @@ void main() {
         expect(model4AfterTruncate, isNull);
 
         // Step 5: Verify sync queue is preserved
-        final syncQueueAfterTruncate = await syncQueueDao.getDueTasks();
+        final syncQueueAfterTruncate = await syncQueueDao.getAllItems();
         expect(
           syncQueueAfterTruncate.length,
           equals(syncQueueBeforeTruncate.length),
@@ -245,7 +257,7 @@ void main() {
       await Future.delayed(const Duration(milliseconds: 100));
 
       // Step 3: Verify sync queue has entries for both model types
-      final allSyncTasks = await syncQueueDao.getDueTasks();
+      final allSyncTasks = await syncQueueDao.getAllItems();
       expect(allSyncTasks.length, equals(2));
 
       final plainModelTasks = allSyncTasks
@@ -267,7 +279,7 @@ void main() {
 
       // Step 6: Verify sync queue still has all entries
       // (truncateLocal should not affect sync queue at all)
-      final syncTasksAfterTruncate = await syncQueueDao.getDueTasks();
+      final syncTasksAfterTruncate = await syncQueueDao.getAllItems();
       expect(syncTasksAfterTruncate.length, equals(2));
 
       // Both PlainModel and DifferentModel sync entries should still exist

@@ -1,6 +1,9 @@
 import 'dart:async';
 
+import 'package:http/http.dart' as http;
 import 'package:supabase/supabase.dart' hide SortDirection;
+import 'package:synquill_supabase/src/socket_exception_stub.dart'
+    if (dart.library.io) 'package:synquill_supabase/src/socket_exception_io.dart';
 import 'package:synquill_supabase/src/supabase_transport.dart';
 
 /// Default Supabase SDK transport.
@@ -9,15 +12,19 @@ class SupabaseSdkTransport implements SupabaseTransport {
   const SupabaseSdkTransport(this.client);
 
   /// Headers owned by the Supabase SDK; adapter or per-call values for these
-  /// are ignored so the SDK keeps control over `Accept`, `Content-Type`, and
-  /// `Prefer` (for example `Prefer: return=representation`).
+  /// are ignored so the SDK keeps control over `Accept`, `Accept-Profile`,
+  /// `Content-Profile`, `Content-Type`, and `Prefer` (for example
+  /// `Prefer: return=representation`).
   static const Set<String> _sdkManagedHeaders = {
     'accept',
+    'accept-profile',
+    'content-profile',
     'content-type',
     'prefer',
   };
 
   static final RegExp _sqlStateCodePattern = RegExp(r'^[0-9A-Z]{5}$');
+  static final RegExp _zeroRowsPattern = RegExp(r'\b0 rows\b');
 
   static final RegExp _authorizationChannelErrorPattern = RegExp(
     r'\bdo\s+not\s+have\s+permissions?\b'
@@ -218,73 +225,108 @@ class SupabaseSdkTransport implements SupabaseTransport {
   ) {
     final controller = StreamController<SupabaseRealtimePayload>();
     var cancelled = false;
-    final scope = request.id ?? '*';
-    final channel = client.channel(
-      'synquill:${request.schema}:${request.table}:$scope:'
-      '${_nextRealtimeTopicSequence()}',
-    );
+    RealtimeChannel? channel;
 
-    void addErrorAndClose(SupabaseTransportException error) {
+    SupabaseTransportException? pendingError;
+    var pendingErrorPriority = -1;
+    var errorFlushScheduled = false;
+
+    // Priority: channelError (2) > timedOut (1) > closed (0).
+    // A single microtask buffer ensures a `channelError` (e.g. binding
+    // mismatch) is not masked by an immediately preceding `closed` status.
+    void scheduleErrorAndClose(
+      SupabaseTransportException error, {
+      required int priority,
+    }) {
+      if (cancelled || controller.isClosed) return;
+      if (pendingError == null || priority > pendingErrorPriority) {
+        pendingError = error;
+        pendingErrorPriority = priority;
+      }
+      if (errorFlushScheduled) return;
+      errorFlushScheduled = true;
       scheduleMicrotask(() {
         if (cancelled || controller.isClosed) return;
-        controller.addError(error);
+        final errorToEmit = pendingError;
+        if (errorToEmit != null) {
+          controller.addError(errorToEmit);
+        }
         unawaited(controller.close());
       });
     }
 
-    try {
-      channel
-          .onPostgresChanges(
-            event: PostgresChangeEvent.all,
-            schema: request.schema,
-            table: request.table,
-            filter: _postgresChangeFilter(request),
-            callback: (PostgresChangePayload payload) {
-              if (cancelled || controller.isClosed) return;
-              controller.add(SupabaseRealtimePayload.fromSdk(payload));
-            },
-          )
-          .subscribe((RealtimeSubscribeStatus status, [Object? error]) {
-            if (cancelled) return;
-            switch (status) {
-              case RealtimeSubscribeStatus.subscribed:
-                return;
-              case RealtimeSubscribeStatus.timedOut:
-                addErrorAndClose(
-                  const SupabaseTransportException(
-                    'Supabase realtime subscription timed out.',
-                    isNetworkError: true,
-                    isTimeout: true,
-                  ),
-                );
-              case RealtimeSubscribeStatus.closed:
-                addErrorAndClose(
-                  const SupabaseTransportException(
-                    'Supabase realtime subscription closed.',
-                    isNetworkError: true,
-                  ),
-                );
-              case RealtimeSubscribeStatus.channelError:
-                addErrorAndClose(_channelErrorToTransportException(error));
-            }
-          });
-    } on SupabaseTransportException catch (e, st) {
-      scheduleMicrotask(() {
-        if (cancelled || controller.isClosed) return;
-        controller.addError(e, st);
-        unawaited(controller.close());
-      });
-    } catch (e, st) {
-      scheduleMicrotask(() {
-        if (cancelled || controller.isClosed) return;
-        controller.addError(_transportExceptionFromSdk(e), st);
-        unawaited(controller.close());
-      });
-    }
+    controller.onListen = () {
+      if (cancelled || controller.isClosed) return;
+      try {
+        final filter = _postgresChangeFilter(request);
+        final scope = request.id ?? '*';
+        final createdChannel = client.channel(
+          'synquill:${request.schema}:${request.table}:$scope:'
+          '${_nextRealtimeTopicSequence()}',
+        );
+        channel = createdChannel;
+
+        createdChannel
+            .onPostgresChanges(
+              event: PostgresChangeEvent.all,
+              schema: request.schema,
+              table: request.table,
+              filter: filter,
+              callback: (PostgresChangePayload payload) {
+                if (cancelled || controller.isClosed) return;
+                controller.add(SupabaseRealtimePayload.fromSdk(payload));
+              },
+            )
+            .subscribe((RealtimeSubscribeStatus status, [Object? error]) {
+              if (cancelled) return;
+              switch (status) {
+                case RealtimeSubscribeStatus.subscribed:
+                  return;
+                case RealtimeSubscribeStatus.timedOut:
+                  scheduleErrorAndClose(
+                    const SupabaseTransportException(
+                      'Supabase realtime subscription timed out.',
+                      isNetworkError: true,
+                      isTimeout: true,
+                    ),
+                    priority: 1,
+                  );
+                case RealtimeSubscribeStatus.closed:
+                  scheduleErrorAndClose(
+                    const SupabaseTransportException(
+                      'Supabase realtime subscription closed.',
+                      isNetworkError: true,
+                    ),
+                    priority: 0,
+                  );
+                case RealtimeSubscribeStatus.channelError:
+                  scheduleErrorAndClose(
+                    _channelErrorToTransportException(error),
+                    priority: 2,
+                  );
+              }
+            });
+      } on SupabaseTransportException catch (e, st) {
+        scheduleMicrotask(() {
+          if (cancelled || controller.isClosed) return;
+          controller.addError(e, st);
+          unawaited(controller.close());
+        });
+      } catch (e, st) {
+        scheduleMicrotask(() {
+          if (cancelled || controller.isClosed) return;
+          controller.addError(_transportExceptionFromSdk(e), st);
+          unawaited(controller.close());
+        });
+      }
+    };
 
     controller.onCancel = () async {
       cancelled = true;
-      await client.removeChannel(channel);
+      final activeChannel = channel;
+      if (activeChannel != null) {
+        await client.removeChannel(activeChannel);
+      }
     };
     return controller.stream;
   }
@@ -405,7 +447,7 @@ class SupabaseSdkTransport implements SupabaseTransport {
       case 'PGRST116':
         final details = error.details?.toString() ?? '';
         return (
-          statusCode: details.contains('0 rows') ? 404 : 406,
+          statusCode: _zeroRowsPattern.hasMatch(details) ? 404 : 406,
           isValidationError: false,
         );
       case '40001' ||
@@ -415,6 +457,7 @@ class SupabaseSdkTransport implements SupabaseTransport {
           '53300' ||
           'PGRST000' ||
           'PGRST001' ||
+          'PGRST002' ||
           'PGRST003':
         return (statusCode: 503, isValidationError: false);
     }
@@ -551,17 +594,9 @@ class SupabaseSdkTransport implements SupabaseTransport {
     return SupabaseTransportException(message, isNetworkError: true);
   }
 
-  bool _isClientException(Object error) {
-    final typeName = error.runtimeType.toString();
-    return typeName == 'ClientException' ||
-        typeName.endsWith('ClientException');
-  }
+  bool _isClientException(Object? error) => error is http.ClientException;
 
-  bool _isSocketException(Object error) {
-    final typeName = error.runtimeType.toString();
-    return typeName == 'SocketException' ||
-        typeName.endsWith('SocketException');
-  }
+  bool _isSocketException(Object? error) => isSocketException(error);
 
   PostgresChangeFilter? _postgresChangeFilter(SupabaseRealtimeRequest request) {
     final id = request.id;
@@ -589,11 +624,37 @@ class SupabaseSdkTransport implements SupabaseTransport {
     }
 
     final filter = request.filters.single;
-    return PostgresChangeFilter(
-      type: _postgresChangeFilterType(filter.operator),
-      column: filter.field,
-      value: filter.value,
-    );
+    final type = _postgresChangeFilterType(filter.operator);
+    final value = _validateRealtimeFilterValue(filter, type);
+    return PostgresChangeFilter(type: type, column: filter.field, value: value);
+  }
+
+  bool _isRealtimeScalar(Object? value) =>
+      value is String || value is num || value is bool;
+
+  Object _validateRealtimeFilterValue(
+    SupabaseFilter filter,
+    PostgresChangeFilterType type,
+  ) {
+    final value = filter.value;
+    if (type == PostgresChangeFilterType.inFilter) {
+      if (value is! List ||
+          value.isEmpty ||
+          value.any((element) => !_isRealtimeScalar(element))) {
+        throw _invalidFilterValue(
+          filter,
+          'a non-empty list of non-null scalar values (String, num, or bool)',
+        );
+      }
+      return List<Object>.from(value);
+    }
+    if (!_isRealtimeScalar(value)) {
+      throw _invalidFilterValue(
+        filter,
+        'a non-null scalar value (String, num, or bool)',
+      );
+    }
+    return value!;
   }
 
   PostgresChangeFilterType _postgresChangeFilterType(String operator) {

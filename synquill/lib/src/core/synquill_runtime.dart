@@ -130,11 +130,14 @@ class _SynquillRuntime {
   /// Initializes or reinitializes the background sync manager.
   Future<void> initializeBackgroundSync() async {
     backgroundSyncManager = BackgroundSyncManager.instance;
-    await BackgroundSyncManager.initialize();
+    await BackgroundSyncManager.initialize(
+      retryExecutor: retryExecutor,
+      logger: logger,
+    );
     logger.info('Background sync manager initialized');
   }
 
-  /// Closes all resources owned by this runtime.
+  /// Closes all resources owned by this runtime in strict shutdown order.
   Future<void> close() async {
     if (_isClosed) return;
     _isClosed = true;
@@ -150,12 +153,15 @@ class _SynquillRuntime {
       // Reset background sync manager
       await BackgroundSyncManager.reset();
 
-      // Cancel connectivity subscription before reset
+      // Cancel connectivity subscription before queue disposal
       await connectivitySubscription?.cancel();
 
       await queueManager?.joinAll();
 
       await queueManager?.dispose();
+
+      // Dispose cached repositories (and their initialized adapters)
+      await repositoryRegistry.disposeCachedRepositories();
 
       // Close database after all operations are complete
       logger.info('Closing database connection');
@@ -187,7 +193,12 @@ class _SynquillRuntime {
     syncQueueDao ??= SyncQueueDao(database);
     logger.info('Sync queue DAO initialized');
 
-    retryExecutor ??= RetryExecutor(database, queueManager!);
+    retryExecutor ??= RetryExecutor(
+      database,
+      queueManager!,
+      config: config,
+      logger: logger,
+    );
     retryExecutor!.start();
     logger.info('Retry executor started');
   }
@@ -226,13 +237,39 @@ class _SynquillRuntime {
     // Handle transition to disconnected
     if (currentStatus == false && previousStatus == true) {
       logger.info('Connection lost - clearing request queues');
-      queueManager?.clearQueuesOnDisconnect();
+      final manager = queueManager;
+      if (manager != null) {
+        unawaited(
+          manager.clearQueuesOnDisconnect().catchError(
+            (Object error, StackTrace stackTrace) {
+              logger.warning(
+                'Error clearing request queues on disconnect: $error',
+                error,
+                stackTrace,
+              );
+            },
+          ),
+        );
+      }
     }
 
     // Handle transition to connected
     if (currentStatus == true && previousStatus == false) {
       logger.info('Connection restored - restoring queue processing');
-      queueManager?.restoreQueuesOnConnect();
+      final manager = queueManager;
+      if (manager != null) {
+        unawaited(
+          manager.restoreQueuesOnConnect().catchError(
+            (Object error, StackTrace stackTrace) {
+              logger.warning(
+                'Error restoring request queues on connect: $error',
+                error,
+                stackTrace,
+              );
+            },
+          ),
+        );
+      }
     }
   }
 }

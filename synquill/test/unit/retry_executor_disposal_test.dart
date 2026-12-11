@@ -70,8 +70,9 @@ void main() {
       'should handle rapid start/stop cycles without race conditions',
       () async {
         for (int cycle = 0; cycle < 3; cycle++) {
+          final cycleDb = TestDatabase(NativeDatabase.memory());
           await SynquillStorage.init(
-            database: database,
+            database: cycleDb,
             config: const SynquillStorageConfig(
               foregroundPollInterval: Duration(milliseconds: 50),
             ),

@@ -33,13 +33,11 @@ void main() async {
   // Initialize the SynquillStorage system
   @SynquillDatabaseVersion(4)
   final database = SynquillDatabase(
-    LazyDatabase(
-      () => driftDatabase(
-        name: 'synquill_storage.db',
-        native: DriftNativeOptions(
-          shareAcrossIsolates: true,
-          databaseDirectory: getApplicationSupportDirectory,
-        ),
+    driftDatabase(
+      name: 'synquill_storage.db',
+      native: DriftNativeOptions(
+        shareAcrossIsolates: true,
+        databaseDirectory: getApplicationSupportDirectory,
       ),
     ),
     onCustomMigration: _performMigration,
@@ -174,13 +172,11 @@ void callbackDispatcher() {
     try {
       // Create database instance for background isolate
       final database = SynquillDatabase(
-        LazyDatabase(
-          () => driftDatabase(
-            name: 'synquill_storage.db',
-            native: DriftNativeOptions(
-              shareAcrossIsolates: true,
-              databaseDirectory: getApplicationSupportDirectory,
-            ),
+        driftDatabase(
+          name: 'synquill_storage.db',
+          native: DriftNativeOptions(
+            shareAcrossIsolates: true,
+            databaseDirectory: getApplicationSupportDirectory,
           ),
         ),
         onCustomMigration: _performMigration,

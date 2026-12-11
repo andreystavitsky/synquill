@@ -1,11 +1,17 @@
+import 'package:drift/drift.dart';
 import 'package:synquill/synquill.dart';
+import 'package:synquill/synquill_drift.dart';
 import 'test_models.dart';
 import 'mock_test_user_api_adapter.dart';
 
 /// Test repository for queue system integration testing
 class TestUserRepository extends SynquillRepositoryBase<TestUser> {
   final MockApiAdapter _mockAdapter;
-  static final Map<String, TestUser> _localData = {};
+  static final Expando<Map<String, TestUser>> _localDataByDb =
+      Expando<Map<String, TestUser>>();
+
+  Map<String, TestUser> get _localData =>
+      _localDataByDb[db] ??= <String, TestUser>{};
 
   TestUserRepository(super.db, this._mockAdapter);
 
@@ -150,9 +156,16 @@ class TestUserRepository extends SynquillRepositoryBase<TestUser> {
     _localData[user.id] = user;
   }
 
-  /// Clear all local data
-  static void clearLocal() {
+  @override
+  Future<void> truncateLocalStorage() async {
     _localData.clear();
+  }
+
+  /// Clear all local data for the given database (no-op when [db] is null).
+  static void clearLocal([GeneratedDatabase? db]) {
+    if (db != null) {
+      _localDataByDb[db]?.clear();
+    }
   }
 
   /// Get local data count

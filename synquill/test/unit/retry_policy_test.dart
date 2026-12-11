@@ -150,7 +150,7 @@ void main() {
           StateError('unsupported operation'),
           const FormatException('bad json'),
           typeError,
-          SynquillStorageException('generic storage failure'),
+          const SynquillStorageException('generic storage failure'),
           BadCertificateException('bad certificate'),
           DioException(
             requestOptions: RequestOptions(path: '/test'),

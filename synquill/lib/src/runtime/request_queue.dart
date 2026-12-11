@@ -107,6 +107,7 @@ class RequestQueueManager {
     // Track idempotency key immediately to prevent race conditions
     idempotencyTasks[task.idempotencyKey] = task;
 
+    var taskStarted = false;
     try {
       // Check capacity limit with wait-based strategy
       await _waitForQueueCapacity(queue, queueType);
@@ -119,6 +120,10 @@ class RequestQueueManager {
         throw OfflineException(message);
       }
 
+      if (queue.isDisposed || !identical(_queues[queueType], queue)) {
+        throw QueueCancelledException();
+      }
+
       _log.fine('Enqueueing $task to ${queueType.name} queue');
 
       // Track the task for cancellation purposes
@@ -126,6 +131,8 @@ class RequestQueueManager {
       _releaseCancelledIdempotencyKey(task, idempotencyTasks);
 
       final result = await queue.addTask<T>(() async {
+        queue._activeTasks.add(task);
+        taskStarted = true;
         try {
           // Execute the task and return the result directly
           // The task.execute() will handle exceptions internally
@@ -133,13 +140,22 @@ class RequestQueueManager {
           // task.future is now completed, await it to get the result
           return await task.future;
         } finally {
-          // Remove from pending tasks when completed (success or failure)
+          // Remove from active and pending tasks when completed
+          queue._activeTasks.remove(task);
           queue._pendingTasks.remove(task);
         }
       }, taskName: task.toString());
 
       return result;
+    } on StateError {
+      if (!taskStarted &&
+          (queue.isDisposed || !identical(_queues[queueType], queue))) {
+        throw QueueCancelledException();
+      }
+      rethrow;
     } finally {
+      queue._activeTasks.remove(task);
+      queue._pendingTasks.remove(task);
       _releaseIdempotencyKeyAfterSettlement(task, idempotencyTasks);
     }
   }
@@ -237,37 +253,26 @@ class RequestQueueManager {
   Future<void> clearQueuesOnDisconnect() async {
     _log.info('Clearing all request queues due to connectivity loss');
 
-    // Use runZonedGuarded to catch any unhandled QueueCancelledException
-    final List<dynamic> disposalErrors = [];
-
-    await runZonedGuarded(() async {
-      // Dispose and recreate queues
-      await Future.wait(
-        _queues.values.map((queue) async {
-          try {
-            await queue.dispose();
-          } catch (e) {
-            if (e is! QueueCancelledException) {
-              // Only log non-cancellation exceptions as these are expected
-              _log.warning('Error disposing queue: $e');
-            }
-            // QueueCancelledException is expected when cancelling queues
+    await Future.wait(
+      _queues.values.map((queue) async {
+        try {
+          await queue.dispose();
+        } catch (e) {
+          if (e is! QueueCancelledException) {
+            // Only log non-cancellation exceptions as these are expected
+            _log.warning('Error disposing queue: $e');
           }
-        }),
-      );
-    }, (error, stack) {
-      // Capture any unhandled QueueCancelledException
-      disposalErrors.add(error);
-      _log.fine('Caught unhandled disposal error: ${error.runtimeType}');
-    });
+          // QueueCancelledException is expected when cancelling queues
+        }
+      }),
+    );
 
     // Give time for any async cleanup to complete
     await Future.delayed(const Duration(milliseconds: 20));
 
     _createQueues();
 
-    _log.info('All queues cleared and recreated (${disposalErrors.length} '
-        'disposal errors captured)');
+    _log.info('All queues cleared and recreated');
   }
 
   /// Restores queue processing when connectivity returns.
@@ -278,8 +283,15 @@ class RequestQueueManager {
     _log.info('Restoring queue processing due to connectivity return');
 
     try {
+      final retryExecutor = SynquillStorage.retryExecutor;
+      if (retryExecutor.isAuthPaused) {
+        _log.info(
+          'Skipping queue restoration while sync is paused for authentication',
+        );
+        return;
+      }
       // Trigger immediate processing of due tasks
-      await SynquillStorage.retryExecutor.processDueTasksNow();
+      await retryExecutor.processDueTasksNow();
       _log.info('Queue restoration completed');
     } catch (e, stackTrace) {
       _log.severe('Error during queue restoration', e, stackTrace);
@@ -413,9 +425,16 @@ class QueueStats {
 class RequestQueue {
   final Queue _queue;
   final Logger _log;
+  bool _isDisposed = false;
 
   /// Set to track pending NetworkTask instances for cancellation
   final Set<NetworkTask> _pendingTasks = <NetworkTask>{};
+
+  /// Set to track currently executing NetworkTask instances
+  final Set<NetworkTask> _activeTasks = <NetworkTask>{};
+
+  /// Whether this queue has been disposed.
+  bool get isDisposed => _isDisposed;
 
   /// Creates a new [RequestQueue].
   ///
@@ -461,26 +480,31 @@ class RequestQueue {
   }
 
   /// Returns the number of tasks currently active or waiting in the queue.
-  /// Note: The `queue` package (as of 3.4.0) primarily
-  /// exposes `remainingItemCount`
-  /// which includes both active and pending. A direct `activeTasks`
-  /// count isn't readily available.
-  int get activeAndPendingTasks => _queue.remainingItemCount;
+  int get activeAndPendingTasks {
+    final queueCount = _queue.remainingItemCount;
+    final trackedCount = _pendingTasks.length;
+    return queueCount > trackedCount ? queueCount : trackedCount;
+  }
 
-  /// Returns the number of tasks waiting in the queue.
-  /// This is equivalent to `activeAndPendingTasks` as `queue` package doesn't
-  /// differentiate between active and pending in its public API for counts.
-  int get pendingTasks => _queue.remainingItemCount;
+  /// Returns the number of tasks waiting in the queue (not yet executing).
+  int get pendingTasks {
+    final waiting = activeAndPendingTasks - _activeTasks.length;
+    return waiting > 0 ? waiting : 0;
+  }
 
   /// Disposes of the queue.
   ///
-  /// This will prevent new tasks from being added and cancel all pending tasks.
-  /// It's recommended to call [join] (or `await queue.onComplete`) before
-  /// disposing if you need to ensure all tasks complete.
-  Future<void> dispose() async {
+  /// Synchronously marks the queue disposed, cancels all pending tasks,
+  /// disposes the underlying queue, and awaits in-flight task settlement
+  /// with a bounded timeout.
+  Future<void> dispose({
+    Duration settlementTimeout = const Duration(milliseconds: 200),
+  }) async {
+    if (_isDisposed) return;
+    _isDisposed = true;
     _log.info('Disposing RequestQueue (remaining: $activeAndPendingTasks)...');
 
-    // First, cancel all pending NetworkTask instances
+    // Synchronously cancel all tracked NetworkTask instances
     final tasksToCancel = List<NetworkTask>.from(_pendingTasks);
     for (final task in tasksToCancel) {
       try {
@@ -491,12 +515,9 @@ class RequestQueue {
       }
     }
     _pendingTasks.clear();
+    _activeTasks.clear();
 
     try {
-      // The `dispose` method in `package:queue` closes the `remainingItems`
-      // stream controller and cancels pending tasks with
-      // QueueCancelledException.
-      await Future.delayed(Duration.zero); // Let any async exceptions settle
       _queue.dispose();
       _log.info('RequestQueue disposed.');
     } catch (e) {
@@ -508,8 +529,11 @@ class RequestQueue {
       _log.info('RequestQueue disposed (pending tasks cancelled).');
     }
 
-    // Give a small delay to allow any async cleanup to complete
-    await Future.delayed(const Duration(milliseconds: 10));
+    if (tasksToCancel.isNotEmpty) {
+      await Future.wait(
+        tasksToCancel.map((t) => t.executionSettled),
+      ).timeout(settlementTimeout, onTimeout: () => <void>[]);
+    }
   }
 
   /// Waits for all currently enqueued tasks to complete.

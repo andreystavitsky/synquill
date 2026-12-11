@@ -8,13 +8,13 @@ environment:
   sdk: ">=3.10.0 <4.0.0"
 
 dependencies:
+  http: ^1.6.0
   logging: ^1.3.0
   meta: ^1.3.0
   supabase: ^2.16.0
   synquill: ^0.10.0
 
 dev_dependencies:
-  http: ^1.6.0
   lints: ^6.0.0
   stream_channel: ^2.1.4
   test: any

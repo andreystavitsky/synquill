@@ -46,35 +46,52 @@ abstract class GraphQLApiAdapter<TModel extends SynquillDataModel<TModel>>
 
   /// Response JSON key for findOne queries.
   @override
-  String get findOneResponseField => type;
+  String get findOneResponseField => _toCamelCase(type);
 
   /// Response JSON key for findAll queries.
   @override
-  String get findAllResponseField => pluralType;
+  String get findAllResponseField => _toCamelCase(pluralType);
 
   /// Response JSON key for createOne mutations.
-  String get createResponseField => 'create${_capitalize(type)}';
+  String get createResponseField => 'create${_toPascalCase(type)}';
 
   /// Response JSON key for updateOne mutations.
-  String get updateResponseField => 'update${_capitalize(type)}';
+  String get updateResponseField => 'update${_toPascalCase(type)}';
 
   /// Response JSON key for replaceOne mutations.
   String get replaceResponseField => updateResponseField;
 
   /// Response JSON key for deleteOne mutations.
-  String get deleteResponseField => 'delete${_capitalize(type)}';
+  String get deleteResponseField => 'delete${_toPascalCase(type)}';
 
-  String _capitalize(String s) =>
-      s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+  String _toCamelCase(String s) {
+    if (s.isEmpty) return s;
+    final parts = s.split('_').where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return s;
+    final first = parts.first;
+    final camelFirst = first[0].toLowerCase() + first.substring(1);
+    final rest = parts.skip(1).map(
+          (p) => p[0].toUpperCase() + p.substring(1),
+        );
+    return '$camelFirst${rest.join()}';
+  }
+
+  String _toPascalCase(String s) {
+    final camel = _toCamelCase(s);
+    if (camel.isEmpty) return camel;
+    return camel[0].toUpperCase() + camel.substring(1);
+  }
 
   /// Disposes resources owned by this adapter.
   ///
   /// Pending GraphQL batch operations are completed with an [ApiException].
   /// In-flight HTTP requests are allowed to finish, but their responses are
   /// ignored for operations already completed during disposal.
+  @override
   void dispose() {
     disposeGraphQLBatching();
     disposeGraphQLSubscriptions();
+    super.dispose();
   }
 
   @override
@@ -84,10 +101,11 @@ abstract class GraphQLApiAdapter<TModel extends SynquillDataModel<TModel>>
     QueryParams? queryParams,
     Map<String, dynamic>? extra,
   }) {
-    return executeFindOneRequest(
+    return executeFindOneRequestWithQueryParams(
       query: findOneQuery,
       responseField: findOneResponseField,
       id: id,
+      queryParams: queryParams,
       headers: headers,
       extra: extra,
     );

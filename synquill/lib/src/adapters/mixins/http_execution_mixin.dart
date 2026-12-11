@@ -4,6 +4,7 @@ import 'package:meta/meta.dart';
 import 'package:synquill/src/adapters/api_adapter.dart';
 import 'package:synquill/src/adapters/mixins/dio_client_mixin.dart';
 import 'package:synquill/src/adapters/mixins/error_handling_mixin.dart';
+import 'package:synquill/src/core/query_normalizer.dart';
 import 'package:synquill/src/core/query_parameters.dart';
 import 'package:synquill/src/core/synquill_data_model.dart';
 import 'package:synquill/src/runtime/network_task.dart';
@@ -49,7 +50,7 @@ mixin HttpExecutionMixin<TModel extends SynquillDataModel<TModel>>
         queryParameters:
             queryParameters?.isNotEmpty == true ? queryParameters : null,
         cancelToken: NetworkTaskCancellationContext.current?.cancelToken,
-        options: Options(method: method, headers: headers),
+        options: Options(method: method, headers: headers, extra: extra),
       );
     } on DioException catch (e) {
       throw mapDioErrorToSynquillStorageException(e);
@@ -71,12 +72,23 @@ mixin HttpExecutionMixin<TModel extends SynquillDataModel<TModel>>
     QueryParams? queryParams,
     Map<String, dynamic>? extra,
   }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return null;
+    }
+    final effectiveQueryParams =
+        queryParams != null ? normalized.toQueryParams() : null;
+
     final mergedHeaders = await mergeHeaders(headers, extra: extra);
-    final httpQueryParams = queryParamsToHttpParams(queryParams);
-    final uri = await urlForFindOne(id, queryParams: queryParams, extra: extra);
+    final httpQueryParams = queryParamsToHttpParams(effectiveQueryParams);
+    final uri = await urlForFindOne(
+      id,
+      queryParams: effectiveQueryParams,
+      extra: extra,
+    );
 
     final response = await executeRequest<dynamic>(
-      method: methodForFind(queryParams: queryParams, extra: extra),
+      method: methodForFind(queryParams: effectiveQueryParams, extra: extra),
       uri: uri,
       headers: mergedHeaders,
       queryParameters: httpQueryParams.isNotEmpty ? httpQueryParams : null,
@@ -96,12 +108,22 @@ mixin HttpExecutionMixin<TModel extends SynquillDataModel<TModel>>
     QueryParams? queryParams,
     Map<String, dynamic>? extra,
   }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return [];
+    }
+    final effectiveQueryParams =
+        queryParams != null ? normalized.toQueryParams() : null;
+
     final mergedHeaders = await mergeHeaders(headers, extra: extra);
-    final httpQueryParams = queryParamsToHttpParams(queryParams);
-    final uri = await urlForFindAll(queryParams: queryParams, extra: extra);
+    final httpQueryParams = queryParamsToHttpParams(effectiveQueryParams);
+    final uri = await urlForFindAll(
+      queryParams: effectiveQueryParams,
+      extra: extra,
+    );
 
     final response = await executeRequest<dynamic>(
-      method: methodForFind(queryParams: queryParams, extra: extra),
+      method: methodForFind(queryParams: effectiveQueryParams, extra: extra),
       uri: uri,
       headers: mergedHeaders,
       queryParameters: httpQueryParams.isNotEmpty ? httpQueryParams : null,

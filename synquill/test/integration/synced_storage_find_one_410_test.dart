@@ -1,5 +1,7 @@
 // ignore_for_file: avoid_relative_lib_imports, avoid_print
 
+import 'dart:async';
+
 import 'package:test/test.dart';
 import '../support/synquill.generated.dart';
 import '../support/test_models/index.dart';
@@ -21,11 +23,16 @@ void main() {
 
       // Set up logging
       logger = Logger('FindOne410Test');
+      final previousLogLevel = Logger.root.level;
       Logger.root.level = Level.ALL;
-      Logger.root.onRecord.listen((record) {
+      final logSub = Logger.root.onRecord.listen((record) {
         // Uncomment for debugging:
         // print('[${record.level.name}] ${record.loggerName}: '
         //     '${record.message}');
+      });
+      addTearDown(() async {
+        await logSub.cancel();
+        Logger.root.level = previousLogLevel;
       });
 
       // Create mock API adapter
@@ -203,6 +210,12 @@ void main() {
         // Clear operation log to track only the upcoming operations
         mockApiAdapter.clearOperationLog();
 
+        // Watch for local deletion triggered by background refresh
+        final deletedInBackground = repository
+            .watchOne(testModel.id)
+            .firstWhere((m) => m == null)
+            .timeout(const Duration(seconds: 5));
+
         // Call findOne with localThenRemote policy
         // This should return local data immediately
         // and trigger background refresh
@@ -215,8 +228,8 @@ void main() {
         expect(foundModel, isNotNull);
         expect(foundModel!.name, equals('Test Model for 410 Local First'));
 
-        // Wait for background refresh to complete
-        await Future.delayed(const Duration(milliseconds: 500));
+        // Wait deterministically for background refresh to delete local record
+        await deletedInBackground;
 
         // Verify the 410 background refresh triggered local deletion
         final modelAfterRefresh = await repository.findOne(
@@ -370,11 +383,15 @@ void main() {
 
         // Capture log messages
         final logMessages = <String>[];
+        final firstLogReceived = Completer<void>();
         final subscription = Logger.root.onRecord.listen((record) {
           if (record.loggerName.contains('PlainModel') ||
               record.loggerName.contains('Repository') ||
               record.loggerName.contains('Sync')) {
             logMessages.add('${record.level.name}: ${record.message}');
+            if (!firstLogReceived.isCompleted) {
+              firstLogReceived.complete();
+            }
           }
         });
 
@@ -388,8 +405,8 @@ void main() {
           // Should return null due to 410
           expect(foundModel, isNull);
 
-          // Give some time for logging to complete
-          await Future.delayed(const Duration(milliseconds: 50));
+          // Wait deterministically for at least one matching log record
+          await firstLogReceived.future.timeout(const Duration(seconds: 5));
 
           // Check that appropriate logs were generated
           // (This may vary depending on the actual logging implementation)

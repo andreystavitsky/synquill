@@ -170,15 +170,31 @@ class Todo {
 
       expect(
         code,
-        contains(
-          'late final ApiAdapterBase<Todo> _apiAdapter = _TodoAdapter();',
-        ),
+        contains('ApiAdapterBase<Todo>? _apiAdapter;'),
+      );
+      expect(
+        code,
+        contains('bool _apiAdapterInitialized = false;'),
       );
       expect(
         code,
         contains('''
   ApiAdapterBase<Todo> get apiAdapter {
-    return _apiAdapter;
+    if (!_apiAdapterInitialized) {
+      _apiAdapter = _TodoAdapter();
+      _apiAdapterInitialized = true;
+    }
+    return _apiAdapter!;
+  }'''),
+      );
+      expect(
+        code,
+        contains('''
+  @override
+  FutureOr<void> disposeAdapterIfInitialized() {
+    if (_apiAdapterInitialized) {
+      return _apiAdapter?.dispose();
+    }
   }'''),
       );
       expect(
@@ -297,6 +313,7 @@ ModelInfo _modelWithAdapters(
   return ModelInfo(
     className: 'Todo',
     tableName: 'todos',
+    // ignore: deprecated_member_use_from_same_package
     endpoint: 'todos',
     importPath: 'package:example/todo.dart',
     fields: const [],

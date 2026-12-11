@@ -380,7 +380,7 @@ void main() {
           '(default partial error strategy)', () {
         final response = {
           'data': {
-            'test_model': {'id': '1', 'name': 'Partially Good'}
+            'testModel': {'id': '1', 'name': 'Partially Good'}
           },
           'errors': [
             {
@@ -399,7 +399,7 @@ void main() {
       test('checkGraphQLErrors does not throw when errors array is empty', () {
         final response = {
           'data': {
-            'test_model': {'id': '1'}
+            'testModel': {'id': '1'}
           },
           'errors': [],
         };
@@ -412,7 +412,7 @@ void main() {
       test('checkGraphQLErrors does not throw when errors key is absent', () {
         final response = {
           'data': {
-            'test_model': {'id': '1'}
+            'testModel': {'id': '1'}
           },
         };
         expect(

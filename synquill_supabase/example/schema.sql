@@ -32,6 +32,7 @@ create index if not exists todos_owner_id_idx on public.todos (owner_id);
 create or replace function public.synquill_touch_updated_at()
 returns trigger
 language plpgsql
+set search_path = ''
 as $$
 begin
   new.updated_at = now();
@@ -108,5 +109,6 @@ create policy "todos_delete_own"
   to authenticated
   using (owner_id = auth.uid());
 
+revoke all on public.todos from anon;
 grant select, insert, update, delete on public.todos to authenticated;
 grant all on public.todos to service_role;

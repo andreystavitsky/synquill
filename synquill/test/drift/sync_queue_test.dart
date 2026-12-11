@@ -23,7 +23,7 @@ class _TestDatabase extends GeneratedDatabase {
             model_type TEXT NOT NULL,
             model_id TEXT NOT NULL,
             temporary_client_id TEXT,
-            id_negotiation_status TEXT default 'complete',
+            id_negotiation_status TEXT NOT NULL DEFAULT 'completed',
             payload TEXT NOT NULL,
             op TEXT NOT NULL,
             attempt_count INTEGER NOT NULL DEFAULT 0,
@@ -33,9 +33,21 @@ class _TestDatabase extends GeneratedDatabase {
             headers TEXT,
             extra TEXT,
             status TEXT NOT NULL DEFAULT 'pending',
-            created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now'))
+            created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
+            lease_expires_at INTEGER,
+            revision INTEGER NOT NULL DEFAULT 1
           )
         ''');
+        await customStatement(
+          'CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_queue_active_op '
+          'ON sync_queue_items (model_type, model_id, op) '
+          "WHERE status != 'dead'",
+        );
+        await customStatement(
+          'CREATE UNIQUE INDEX IF NOT EXISTS idx_temporary_client_id '
+          'ON sync_queue_items (temporary_client_id) '
+          "WHERE temporary_client_id IS NOT NULL AND status != 'dead'",
+        );
       },
     );
   }
@@ -429,6 +441,306 @@ void main() {
 
       expect(parsedHeaders, isEmpty);
       expect(parsedExtra, isEmpty);
+    });
+
+    test('claimTaskForProcessing claims once and fences stale workers',
+        () async {
+      final itemId = await dao.insertItem(
+        modelId: 'lease-1',
+        modelType: 'TestModel',
+        payload: '{"id":"lease-1","name":"v1"}',
+        operation: 'create',
+      );
+
+      final claimed = await dao.claimTaskForProcessing(
+        itemId,
+        leaseDuration: const Duration(seconds: 30),
+      );
+      expect(claimed, isNotNull);
+      expect(claimed!['status'], equals('processing'));
+      expect(claimed['lease_expires_at'], isNotNull);
+
+      // Second claim while leased returns null.
+      final secondClaim = await dao.claimTaskForProcessing(
+        itemId,
+        leaseDuration: const Duration(seconds: 30),
+      );
+      expect(secondClaim, isNull);
+
+      // Stale worker with wrong lease_expires_at cannot complete the task.
+      final staleResult = await dao.completeTaskIfRevisionMatches(
+        itemId,
+        claimed['revision'] as int,
+        (claimed['lease_expires_at'] as int) - 1,
+        isCreate: true,
+      );
+      expect(staleResult, isFalse);
+      expect(await dao.getTaskById(itemId), isNotNull);
+
+      // Valid worker completes and deletes the task.
+      final validResult = await dao.completeTaskIfRevisionMatches(
+        itemId,
+        claimed['revision'] as int,
+        claimed['lease_expires_at'] as int,
+        isCreate: true,
+      );
+      expect(validResult, isFalse);
+      expect(await dao.getTaskById(itemId), isNull);
+    });
+
+    test('rapid save during active CREATE lease converts to UPDATE on complete',
+        () async {
+      final itemId = await dao.insertItem(
+        modelId: 'rapid-1',
+        modelType: 'TestModel',
+        payload: '{"id":"rapid-1","name":"v1"}',
+        operation: 'create',
+      );
+
+      final claimed = await dao.claimTaskForProcessing(
+        itemId,
+        leaseDuration: const Duration(seconds: 30),
+      );
+      final leaseMs = claimed!['lease_expires_at'] as int;
+      final rev1 = claimed['revision'] as int;
+
+      // Simulate rapid save(V2) preserving active lease and incrementing rev.
+      await dao.updateItem(
+        id: itemId,
+        payload: '{"id":"rapid-1","name":"v2"}',
+        incrementRevision: true,
+      );
+
+      final needsRerun = await dao.completeTaskIfRevisionMatches(
+        itemId,
+        rev1,
+        leaseMs,
+        isCreate: true,
+        assignedServerId: 'srv-1',
+      );
+      expect(needsRerun, isTrue);
+
+      final updated = await dao.getTaskById(itemId);
+      expect(updated, isNotNull);
+      expect(updated!['op'], equals('update'));
+      expect(updated['status'], equals('pending'));
+      expect(updated['lease_expires_at'], isNull);
+      expect(updated['model_id'], equals('srv-1'));
+      final payload = convert.jsonDecode(updated['payload'] as String)
+          as Map<String, dynamic>;
+      expect(payload['id'], equals('srv-1'));
+      expect(payload['name'], equals('v2'));
+    });
+
+    test('DELETE during active processing CREATE converts in-place to delete',
+        () async {
+      final itemId = await dao.insertItem(
+        modelId: 'del-race-1',
+        modelType: 'TestModel',
+        payload: '{"id":"del-race-1","name":"v1"}',
+        operation: 'create',
+      );
+
+      final claimed = await dao.claimTaskForProcessing(
+        itemId,
+        leaseDuration: const Duration(seconds: 30),
+      );
+      final leaseMs = claimed!['lease_expires_at'] as int;
+      final rev1 = claimed['revision'] as int;
+
+      final res = await dao.handleModelDeletion(
+        modelType: 'TestModel',
+        modelId: 'del-race-1',
+        payload: '{"id":"del-race-1"}',
+        scheduleDelete: true,
+      );
+      expect(res['action'], equals('converted_processing_create_to_delete'));
+
+      final midFlight = await dao.getTaskById(itemId);
+      expect(midFlight!['op'], equals('delete'));
+      expect(midFlight['status'], equals('processing'));
+      expect(midFlight['lease_expires_at'], equals(leaseMs));
+
+      final needsRerun = await dao.completeTaskIfRevisionMatches(
+        itemId,
+        rev1,
+        leaseMs,
+        isCreate: true,
+        assignedServerId: 'srv-del-1',
+      );
+      expect(needsRerun, isTrue);
+
+      final afterComplete = await dao.getTaskById(itemId);
+      expect(afterComplete!['op'], equals('delete'));
+      expect(afterComplete['status'], equals('pending'));
+      expect(afterComplete['model_id'], equals('srv-del-1'));
+    });
+
+    test(
+        'recomputeModelSyncStatus enforces '
+        'dead > processing > pending > synced', () async {
+      await db.customStatement(
+        'CREATE TABLE test_models (id TEXT PRIMARY KEY, sync_status TEXT)',
+      );
+      await db.customStatement(
+        "INSERT INTO test_models (id, sync_status) VALUES ('m1', 'synced')",
+      );
+
+      Future<String?> readStatus() async {
+        final rows = await db
+            .customSelect("SELECT sync_status FROM test_models WHERE id = 'm1'")
+            .get();
+        return rows.first.readNullable<String>('sync_status');
+      }
+
+      final t1 = await dao.insertItem(
+        modelId: 'm1',
+        modelType: 'TestModel',
+        payload: '{"id":"m1"}',
+        operation: 'create',
+      );
+      expect(await readStatus(), equals('pending'));
+
+      final claimed = await dao.claimTaskForProcessing(
+        t1,
+        leaseDuration: const Duration(seconds: 30),
+      );
+      expect(await readStatus(), equals('processing'));
+
+      // Insert a dead task alongside processing -> dead takes priority.
+      final t2 = await dao.insertItem(
+        modelId: 'm1',
+        modelType: 'TestModel',
+        payload: '{"id":"m1"}',
+        operation: 'update',
+        status: 'dead',
+      );
+      expect(await readStatus(), equals('dead'));
+
+      // Remove dead task -> falls back to processing.
+      await dao.deleteTask(t2);
+      expect(await readStatus(), equals('processing'));
+
+      // Complete processing task -> falls back to synced.
+      await dao.completeTaskIfRevisionMatches(
+        t1,
+        claimed!['revision'] as int,
+        claimed['lease_expires_at'] as int,
+        isCreate: true,
+      );
+      expect(await readStatus(), equals('synced'));
+    });
+
+    test(
+      'reclaimExpiredLeases reclaims processing rows with NULL '
+      'lease_expires_at and recomputes sync_status (L-1, M-12)',
+      () async {
+        await db.customStatement(
+          'CREATE TABLE test_models (id TEXT PRIMARY KEY, sync_status TEXT)',
+        );
+        await db.customStatement(
+          'INSERT INTO test_models (id, sync_status) '
+          "VALUES ('m-null', 'processing')",
+        );
+
+        final taskId = await dao.insertItem(
+          modelId: 'm-null',
+          modelType: 'TestModel',
+          payload: '{"id":"m-null"}',
+          operation: 'create',
+        );
+        await db.customStatement(
+          "UPDATE sync_queue_items SET status = 'processing', "
+          'lease_expires_at = NULL WHERE id = ?',
+          [taskId],
+        );
+
+        final reclaimed = await dao.reclaimExpiredLeases(
+          DateTime.now().millisecondsSinceEpoch,
+        );
+        expect(reclaimed, equals(1));
+
+        final row = await dao.getTaskById(taskId);
+        expect(row!['status'], equals('pending'));
+        expect(row['lease_expires_at'], isNull);
+
+        final statusRows = await db
+            .customSelect(
+              "SELECT sync_status FROM test_models WHERE id = 'm-null'",
+            )
+            .get();
+        expect(statusRows.first.read<String>('sync_status'), equals('pending'));
+      },
+    );
+
+    test(
+      'converting processing CREATE to delete clears temporary_client_id so '
+      're-inserting a CREATE does not hit SqliteException(2067) (H-7)',
+      () async {
+        final taskId = await dao.insertItemWithIdNegotiation(
+          modelId: 'temp-reuse-1',
+          modelType: 'TestModel',
+          payload: '{"id":"temp-reuse-1"}',
+          operation: 'create',
+          temporaryClientId: 'temp-reuse-1',
+          idNegotiationStatus: 'pending',
+        );
+
+        final claimed = await dao.claimTaskForProcessing(
+          taskId,
+          leaseDuration: const Duration(seconds: 30),
+        );
+        expect(claimed, isNotNull);
+
+        // Delete while CREATE is processing -> converts to op='delete' and
+        // must clear temporary_client_id.
+        await dao.handleModelDeletion(
+          modelType: 'TestModel',
+          modelId: 'temp-reuse-1',
+          payload: '{}',
+        );
+
+        final afterDelete = await dao.getTaskById(taskId);
+        expect(afterDelete!['op'], equals('delete'));
+        expect(afterDelete['temporary_client_id'], isNull);
+        expect(afterDelete['attempt_count'], equals(0));
+        expect(afterDelete['next_retry_at'], isNull);
+        expect(afterDelete['last_error'], isNull);
+
+        // Re-inserting a new CREATE with the same temporary_client_id must
+        // succeed without UNIQUE constraint violation (2067).
+        final newTaskId = await dao.insertItemWithIdNegotiation(
+          modelId: 'temp-reuse-1',
+          modelType: 'TestModel',
+          payload: '{"id":"temp-reuse-1","v":2}',
+          operation: 'create',
+          temporaryClientId: 'temp-reuse-1',
+          idNegotiationStatus: 'pending',
+        );
+        expect(newTaskId, isPositive);
+      },
+    );
+
+    test('updateItem supports clearHeaders and clearExtra (M-1)', () async {
+      final taskId = await dao.insertItem(
+        modelId: 'm-hdr',
+        modelType: 'TestModel',
+        payload: '{"id":"m-hdr"}',
+        operation: 'update',
+        headers: '{"Authorization":"Bearer x"}',
+        extra: '{"trace":"1"}',
+      );
+
+      await dao.updateItem(
+        id: taskId,
+        payload: '{"id":"m-hdr","v":2}',
+        clearHeaders: true,
+        clearExtra: true,
+      );
+
+      final updated = await dao.getTaskById(taskId);
+      expect(updated!['headers'], isNull);
+      expect(updated['extra'], isNull);
     });
   });
 }

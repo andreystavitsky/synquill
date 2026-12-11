@@ -130,26 +130,22 @@ class SynquillRepositoryRegistry {
   /// Retrieves a repository instance for the given model type [M] using the
   /// default database, or returns null if no default database is configured.
   SynquillRepositoryBase<M>? tryGet<M extends SynquillDataModel<M>>() {
-    try {
-      final db = DatabaseProvider.instance;
-      return getFrom<M>(db);
-    } on StateError {
-      // Database provider not initialized
+    final db = DatabaseProvider.instanceOrNull;
+    if (db == null) {
       return null;
     }
+    return getFrom<M>(db);
   }
 
   /// Retrieves a repository instance by model type string name.
   SynquillRepositoryBase<SynquillDataModel<dynamic>>? getByTypeName(
     String modelTypeName,
   ) {
-    try {
-      final db = DatabaseProvider.instance;
-      return getByTypeNameFrom(modelTypeName, db);
-    } on StateError {
-      // Database provider not initialized
+    final db = DatabaseProvider.instanceOrNull;
+    if (db == null) {
       return null;
     }
+    return getByTypeNameFrom(modelTypeName, db);
   }
 
   /// Retrieves a repository instance by model type string name for a specific
@@ -222,6 +218,26 @@ class SynquillRepositoryRegistry {
         _log.warning(
           'Failed to dispose realtime subscriptions for '
           '${repository.runtimeType}: $error',
+          error,
+          stackTrace,
+        );
+      }
+    }
+  }
+
+  /// Disposes all cached repository instances (including their initialized
+  /// adapters) with per-repository error isolation.
+  Future<void> disposeCachedRepositories() async {
+    final repositories = _instances.values
+        .expand((instancesByDb) => instancesByDb.values)
+        .toSet()
+        .toList();
+    for (final repository in repositories) {
+      try {
+        await repository.disposeAsync(includeRealtime: false);
+      } catch (error, stackTrace) {
+        _log.warning(
+          'Failed to dispose repository ${repository.runtimeType}: $error',
           error,
           stackTrace,
         );
@@ -459,6 +475,7 @@ class SynquillRepositoryProvider {
   ///
   /// Primarily used for cleaning up state in tests.
   static void reset() {
-    _registry.reset();
+    _activeRegistry?.reset();
+    _fallbackRegistry.reset();
   }
 }

@@ -4,13 +4,14 @@
 part of 'database.generated.dart';
 
 /// Helper mixin for DAO classes to provide filtering and query operations
-mixin DaoHelpersMixin<Tbl extends Table, D>
-    on DatabaseAccessor<SynquillDatabase> {
+mixin DaoHelpersMixin<Tbl extends Table, D> 
+  on DatabaseAccessor<SynquillDatabase> {
   /// Apply query parameters (filters, sorting, pagination) to a query
   void applyQueryParams(
     SimpleSelectStatement<Tbl, D> query,
-    QueryParams queryParams,
-  ) {
+    QueryParams queryParams, {
+    bool applyPagination = true,
+  }) {
     // Apply filters
     for (final filter in queryParams.filters) {
       applyFilter(query, filter);
@@ -25,7 +26,7 @@ mixin DaoHelpersMixin<Tbl extends Table, D>
     }
 
     // Apply pagination
-    if (queryParams.pagination != null) {
+    if (applyPagination && queryParams.pagination != null) {
       final pagination = queryParams.pagination!;
       final limit = pagination.limit;
       final offset = pagination.offset;
@@ -33,8 +34,18 @@ mixin DaoHelpersMixin<Tbl extends Table, D>
         query.limit(limit, offset: offset);
       } else if (limit != null) {
         query.limit(limit);
+      } else if (offset != null) {
+        query.limit(-1, offset: offset);
       }
     }
+  }
+
+  /// Escapes SQL LIKE wildcards (%, _, \) for safe literal matching.
+  String _escapeLike(String value) {
+    return value
+        .replaceAll(r'\', r'\\')
+        .replaceAll('%', r'\%')
+        .replaceAll('_', r'\_');
   }
 
   /// Get column expression for a field name
@@ -66,46 +77,63 @@ mixin DaoHelpersMixin<Tbl extends Table, D>
   ) {
     switch (filter.operator) {
       case FilterOperator.equals:
-        _applySingleValueFilter(
-            query, column, filter, fieldType, (col, val) => col.equals(val));
+        _applySingleValueFilter(query, column, filter, fieldType, 
+          (col, val) => col.equals(val));
         break;
       case FilterOperator.notEquals:
-        _applySingleValueFilter(query, column, filter, fieldType,
-            (col, val) => col.equals(val).not());
+        _applySingleValueFilter(query, column, filter, fieldType, 
+          (col, val) => col.equals(val).not());
         break;
       case FilterOperator.contains:
-        if (fieldType == 'String' && filter.value is SingleValue) {
-          final value = (filter.value as SingleValue).value as String;
-          query.where((t) => (column as Expression<String>).contains(value));
+        if (fieldType != 'String' || filter.value is! SingleValue) {
+          throw ArgumentError(
+            'Operator ${filter.operator.name} is not supported for '
+            'field "${filter.field.fieldName}" of type "$fieldType".',
+          );
         }
+        final value = _escapeLike((filter.value as SingleValue).value as String);
+        query.where(
+          (t) => (column as Expression<String>).like(
+            '%$value%',
+            escapeChar: r'\',
+          ),
+        );
         break;
       case FilterOperator.startsWith:
-        if (fieldType == 'String' && filter.value is SingleValue) {
-          final value = (filter.value as SingleValue).value as String;
-          query.where((t) => (column as Expression<String>).like('$value%'));
+        if (fieldType != 'String' || filter.value is! SingleValue) {
+          throw ArgumentError(
+            'Operator ${filter.operator.name} is not supported for '
+            'field "${filter.field.fieldName}" of type "$fieldType".',
+          );
         }
+        final value = _escapeLike((filter.value as SingleValue).value as String);
+        query.where(
+          (t) => (column as Expression<String>).like(
+            '$value%',
+            escapeChar: r'\',
+          ),
+        );
         break;
       case FilterOperator.endsWith:
-        if (fieldType == 'String' && filter.value is SingleValue) {
-          final value = (filter.value as SingleValue).value as String;
-          query.where((t) => (column as Expression<String>).like('%$value'));
+        if (fieldType != 'String' || filter.value is! SingleValue) {
+          throw ArgumentError(
+            'Operator ${filter.operator.name} is not supported for '
+            'field "${filter.field.fieldName}" of type "$fieldType".',
+          );
         }
+        final value = _escapeLike((filter.value as SingleValue).value as String);
+        query.where(
+          (t) => (column as Expression<String>).like(
+            '%$value',
+            escapeChar: r'\',
+          ),
+        );
         break;
       case FilterOperator.greaterThan:
-        _applyComparisonFilter(
-            query, column, filter, fieldType, _applyGreaterThan);
-        break;
       case FilterOperator.greaterThanOrEqual:
-        _applyComparisonFilter(
-            query, column, filter, fieldType, _applyGreaterThanOrEqual);
-        break;
       case FilterOperator.lessThan:
-        _applyComparisonFilter(
-            query, column, filter, fieldType, _applyLessThan);
-        break;
       case FilterOperator.lessThanOrEqual:
-        _applyComparisonFilter(
-            query, column, filter, fieldType, _applyLessThanOrEqual);
+        _applyComparisonFilter(query, column, filter, fieldType);
         break;
       case FilterOperator.isNull:
         query.where((t) => column.isNull());
@@ -130,15 +158,24 @@ mixin DaoHelpersMixin<Tbl extends Table, D>
     String? fieldType,
     Expression<bool> Function(Expression<Object>, Object) operation,
   ) {
-    if (filter.value is SingleValue) {
-      if (fieldType == 'SyncStatus') {
-        final value = (filter.value as SingleValue).value;
-        final statusName = value is SyncStatus ? value.name : value;
-        query.where((t) => operation(column, statusName));
-      } else {
-        final value = (filter.value as SingleValue).value;
-        query.where((t) => operation(column, value));
-      }
+    if (fieldType == 'Uint8List') {
+      throw ArgumentError(
+        'Operator ${filter.operator.name} is not supported for '
+        'BlobColumn field "${filter.field.fieldName}" (Uint8List).',
+      );
+    }
+    if (filter.value is! SingleValue) {
+      throw ArgumentError(
+        'Operator ${filter.operator.name} requires a SingleValue.',
+      );
+    }
+    if (fieldType == 'SyncStatus') {
+      final value = (filter.value as SingleValue).value;
+      final statusName = value is SyncStatus ? value.name : value;
+      query.where((t) => operation(column, statusName));
+    } else {
+      final value = (filter.value as SingleValue).value;
+      query.where((t) => operation(column, value));
     }
   }
 
@@ -148,110 +185,52 @@ mixin DaoHelpersMixin<Tbl extends Table, D>
     Expression<Object> column,
     FilterCondition filter,
     String? fieldType,
-    void Function(
-            SimpleSelectStatement<Tbl, D>, Expression<Object>, Object, String)
-        operation,
   ) {
-    if (filter.value is SingleValue) {
-      final value = (filter.value as SingleValue).value;
-      if (fieldType != null &&
-          (fieldType == 'int' ||
-              fieldType == 'double' ||
-              fieldType == 'DateTime')) {
-        operation(query, column, value, fieldType);
-      }
+    if (filter.value is! SingleValue ||
+        (fieldType != 'int' &&
+            fieldType != 'double' &&
+            fieldType != 'DateTime')) {
+      throw ArgumentError(
+        'Operator ${filter.operator.name} is not supported for '
+        'field "${filter.field.fieldName}" of type "$fieldType".',
+      );
     }
-  }
-
-  /// Apply greater than operation with type safety
-  void _applyGreaterThan(
-    SimpleSelectStatement<Tbl, D> query,
-    Expression<Object> column,
-    Object value,
-    String fieldType,
-  ) {
+    final value = (filter.value as SingleValue).value;
     switch (fieldType) {
       case 'int':
-        query.where((t) => (column as Expression<int>)
-            .isBiggerThan(Variable<int>(value as int)));
+        final col = column as Expression<int>;
+        final v = Variable<int>(value as int);
+        query.where((t) => _compareExpression(col, v, filter.operator));
         break;
       case 'double':
-        query.where((t) => (column as Expression<double>)
-            .isBiggerThan(Variable<double>(value as double)));
+        final col = column as Expression<double>;
+        final v = Variable<double>(value as double);
+        query.where((t) => _compareExpression(col, v, filter.operator));
         break;
       case 'DateTime':
-        query.where((t) => (column as Expression<DateTime>)
-            .isBiggerThan(Variable<DateTime>(value as DateTime)));
+        final col = column as Expression<DateTime>;
+        final v = Variable<DateTime>(value as DateTime);
+        query.where((t) => _compareExpression(col, v, filter.operator));
         break;
     }
   }
 
-  /// Apply greater than or equal operation with type safety
-  void _applyGreaterThanOrEqual(
-    SimpleSelectStatement<Tbl, D> query,
-    Expression<Object> column,
-    Object value,
-    String fieldType,
+  Expression<bool> _compareExpression<T extends Comparable<Object>>(
+    Expression<T> column,
+    Variable<T> value,
+    FilterOperator operator,
   ) {
-    switch (fieldType) {
-      case 'int':
-        query.where((t) => (column as Expression<int>)
-            .isBiggerOrEqual(Variable<int>(value as int)));
-        break;
-      case 'double':
-        query.where((t) => (column as Expression<double>)
-            .isBiggerOrEqual(Variable<double>(value as double)));
-        break;
-      case 'DateTime':
-        query.where((t) => (column as Expression<DateTime>)
-            .isBiggerOrEqual(Variable<DateTime>(value as DateTime)));
-        break;
-    }
-  }
-
-  /// Apply less than operation with type safety
-  void _applyLessThan(
-    SimpleSelectStatement<Tbl, D> query,
-    Expression<Object> column,
-    Object value,
-    String fieldType,
-  ) {
-    switch (fieldType) {
-      case 'int':
-        query.where((t) => (column as Expression<int>)
-            .isSmallerThan(Variable<int>(value as int)));
-        break;
-      case 'double':
-        query.where((t) => (column as Expression<double>)
-            .isSmallerThan(Variable<double>(value as double)));
-        break;
-      case 'DateTime':
-        query.where((t) => (column as Expression<DateTime>)
-            .isSmallerThan(Variable<DateTime>(value as DateTime)));
-        break;
-    }
-  }
-
-  /// Apply less than or equal operation with type safety
-  void _applyLessThanOrEqual(
-    SimpleSelectStatement<Tbl, D> query,
-    Expression<Object> column,
-    Object value,
-    String fieldType,
-  ) {
-    switch (fieldType) {
-      case 'int':
-        query.where((t) => (column as Expression<int>)
-            .isSmallerOrEqual(Variable<int>(value as int)));
-        break;
-      case 'double':
-        query.where((t) => (column as Expression<double>)
-            .isSmallerOrEqual(Variable<double>(value as double)));
-        break;
-      case 'DateTime':
-        query.where((t) => (column as Expression<DateTime>)
-            .isSmallerOrEqual(Variable<DateTime>(value as DateTime)));
-        break;
+    switch (operator) {
+      case FilterOperator.greaterThan:
+        return column.isBiggerThan(value);
+      case FilterOperator.greaterThanOrEqual:
+        return column.isBiggerOrEqual(value);
+      case FilterOperator.lessThan:
+        return column.isSmallerThan(value);
+      case FilterOperator.lessThanOrEqual:
+        return column.isSmallerOrEqual(value);
+      default:
+        throw ArgumentError('Unsupported comparison operator: ${operator.name}');
     }
   }
 
@@ -263,58 +242,62 @@ mixin DaoHelpersMixin<Tbl extends Table, D>
     String? fieldType,
     bool isInList,
   ) {
+    if (fieldType == 'Uint8List') {
+      throw ArgumentError(
+        'Operator ${isInList ? "inList" : "notInList"} is not supported for '
+        'BlobColumn field "${filter.field.fieldName}" (Uint8List).',
+      );
+    }
     if (filter.value is ListValue) {
       final listValues = (filter.value as ListValue).values;
-
+      
       switch (fieldType) {
         case 'String':
           final values = listValues.cast<String>();
-          query.where((t) => isInList
-              ? (column as Expression<String>).isIn(values)
-              : (column as Expression<String>).isNotIn(values));
+          query.where((t) => isInList 
+            ? (column as Expression<String>).isIn(values)
+            : (column as Expression<String>).isNotIn(values));
           break;
         case 'int':
           final values = listValues.cast<int>();
           query.where((t) => isInList
-              ? (column as Expression<int>).isIn(values)
-              : (column as Expression<int>).isNotIn(values));
+            ? (column as Expression<int>).isIn(values)
+            : (column as Expression<int>).isNotIn(values));
           break;
         case 'double':
           final values = listValues.cast<double>();
           query.where((t) => isInList
-              ? (column as Expression<double>).isIn(values)
-              : (column as Expression<double>).isNotIn(values));
+            ? (column as Expression<double>).isIn(values)
+            : (column as Expression<double>).isNotIn(values));
           break;
         case 'bool':
           final values = listValues.cast<bool>();
           query.where((t) => isInList
-              ? (column as Expression<bool>).isIn(values)
-              : (column as Expression<bool>).isNotIn(values));
+            ? (column as Expression<bool>).isIn(values)
+            : (column as Expression<bool>).isNotIn(values));
           break;
         case 'DateTime':
           final values = listValues.cast<DateTime>();
           query.where((t) => isInList
-              ? (column as Expression<DateTime>).isIn(values)
-              : (column as Expression<DateTime>).isNotIn(values));
+            ? (column as Expression<DateTime>).isIn(values)
+            : (column as Expression<DateTime>).isNotIn(values));
           break;
         case 'SyncStatus':
-          final statusNames = listValues
-              .map((e) => e is SyncStatus ? e.name : e.toString())
-              .toList();
+          final statusNames = listValues.map((e) => e is SyncStatus ?
+            e.name : e.toString()).toList();
           query.where((t) => isInList
-              ? (column as Expression<String>).isIn(statusNames)
-              : (column as Expression<String>).isNotIn(statusNames));
+            ? (column as Expression<String>).isIn(statusNames)
+            : (column as Expression<String>).isNotIn(statusNames));
           break;
         default:
-          // Fallback for unhandled types
-          final values = listValues.cast<Object>();
-          query.where(
-              (t) => isInList ? column.isIn(values) : column.isNotIn(values));
-          break;
+          throw ArgumentError(
+            'Operator ${isInList ? "inList" : "notInList"} is not supported '
+            'for field "${filter.field.fieldName}" of type "$fieldType".',
+          );
       }
     } else {
       throw ArgumentError('${isInList ? "inList" : "notInList"} '
-          'operator requires a ListValue');
+      'operator requires a ListValue');
     }
   }
 
@@ -325,407 +308,153 @@ mixin DaoHelpersMixin<Tbl extends Table, D>
   TableInfo<Tbl, D> get table;
 }
 
-/// Typed field selectors for Contact model
-class ContactFields {
-  /// Field selector for importedContactId
-  static const FieldSelector<String> importedContactId =
-      FieldSelector<String>('importedContactId', String);
 
-  /// Field selector for userId
-  static const FieldSelector<String> userId =
-      FieldSelector<String>('userId', String);
-
+/// Typed field selectors for Category model
+class CategoryFields {
   /// Field selector for id
-  static const FieldSelector<String> id = FieldSelector<String>('id', String);
+  static const FieldSelector<String> id = 
+      FieldSelector<String>('id', String);
 
-  /// Field selector for birthday
-  static const FieldSelector<DateTime> birthday =
-      FieldSelector<DateTime>('birthday', DateTime);
+  /// Field selector for name
+  static const FieldSelector<String> name = 
+      FieldSelector<String>('name', String);
 
-  /// Field selector for fullName
-  static const FieldSelector<String> fullName =
-      FieldSelector<String>('fullName', String);
-
-  /// Field selector for avatarUrl
-  static const FieldSelector<String> avatarUrl =
-      FieldSelector<String>('avatarUrl', String);
-
-  /// Field selector for phoneNumber
-  static const FieldSelector<String> phoneNumber =
-      FieldSelector<String>('phoneNumber', String);
-
-  /// Field selector for email
-  static const FieldSelector<String> email =
-      FieldSelector<String>('email', String);
-
-  /// Field selector for fetchedAt
-  static const FieldSelector<DateTime> fetchedAt =
-      FieldSelector<DateTime>('fetchedAt', DateTime);
+  /// Field selector for color
+  static const FieldSelector<String> color = 
+      FieldSelector<String>('color', String);
 
   /// Field selector for lastSyncedAt
-  static const FieldSelector<DateTime> lastSyncedAt =
+  static const FieldSelector<DateTime> lastSyncedAt = 
       FieldSelector<DateTime>('lastSyncedAt', DateTime);
 
   /// Field selector for createdAt
-  static const FieldSelector<DateTime> createdAt =
+  static const FieldSelector<DateTime> createdAt = 
       FieldSelector<DateTime>('createdAt', DateTime);
 
   /// Field selector for updatedAt
-  static const FieldSelector<DateTime> updatedAt =
+  static const FieldSelector<DateTime> updatedAt = 
       FieldSelector<DateTime>('updatedAt', DateTime);
 
   /// Field selector for syncStatus
-  static const FieldSelector<SyncStatus> syncStatus =
+  static const FieldSelector<SyncStatus> syncStatus = 
       FieldSelector<SyncStatus>('syncStatus', SyncStatus);
+
 }
 
-/// Data Access Object for Contact operations
-///
-/// Provides CRUD operations and query methods for Contact entities
+
+
+/// Data Access Object for Category operations
+/// 
+/// Provides CRUD operations and query methods for Category entities
 /// in the SQLite database using Drift ORM.
-@DriftAccessor(tables: [ContactTable])
-class ContactDao extends DatabaseAccessor<SynquillDatabase>
-    with
-        _$ContactDaoMixin,
-        DaoHelpersMixin<ContactTable, Contact>,
-        BaseDaoMixin<Contact> {
-  /// Creates a new Contact DAO instance
-  ContactDao(super.attachedDatabase);
+@DriftAccessor(tables: [CategoryTable])
+class CategoryDao extends DatabaseAccessor<SynquillDatabase>
+    with _$CategoryDaoMixin,
+       DaoHelpersMixin<CategoryTable, Category>, 
+       BaseDaoMixin<Category> {
+  /// Creates a new Category DAO instance
+  CategoryDao(super.attachedDatabase);
 
-  /// Get all contacts as Drift data
-  Future<List<Contact>> getAllData() => select(contactTable).get();
+  /// Get all categorys as Drift data
+  Future<List<Category>> getAllData() => select(categoryTable).get();
 
-  /// Get contact data by ID
-  Future<Contact?> getDataById(String id) =>
-      (select(contactTable)..where((t) => t.id.equals(id))).getSingleOrNull();
+  /// Get category data by ID
+  Future<Category?> getDataById(String id) =>
+      (select(categoryTable)..where((t) =>
+        t.id.equals(id))).getSingleOrNull();
 
-  /// Get all contacts as model objects
-  Future<List<Contact>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(contactTable);
-    applyQueryParams(query, queryParams);
+  /// Get all categorys as model objects
+  Future<List<Category>> getAll({QueryParams? queryParams}) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <Category>[];
+    }
+    final query = select(categoryTable);
+    applyQueryParams(query, normalized.queryParams);
     final dataList = await query.get();
     return dataList;
   }
 
-  /// Get contact by ID as model object
-  Future<Contact?> getById(String id, {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(contactTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+  /// Get category by ID as model object
+  Future<Category?> getById(String id, {QueryParams? queryParams}) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return null;
+    }
+    final query = select(categoryTable)..where((t) => t.id.equals(id));
+    applyQueryParams(query, normalized.queryParams);
     final data = await query.getSingleOrNull();
     return data;
   }
 
-  /// Insert or update contact
-  Future<int> insertOrUpdate(ContactTableCompanion entry) =>
-      into(contactTable).insertOnConflictUpdate(entry);
+  /// Insert or update category
+  Future<int> insertOrUpdate(CategoryTableCompanion entry) =>
+      into(categoryTable).insertOnConflictUpdate(entry);
 
-  /// Save contact model
+  /// Save category model
   @override
-  Future<Contact> saveModel(Contact model) async {
-    final companion = ContactTableCompanion(
-        importedContactId: Value(model.importedContactId),
-        userId: Value(model.userId),
-        id: Value(model.id),
-        birthday: Value(model.birthday),
-        fullName: Value(model.fullName),
-        avatarUrl: Value(model.avatarUrl),
-        phoneNumber: Value(model.phoneNumber),
-        email: Value(model.email),
-        fetchedAt: Value(model.fetchedAt),
+  Future<Category> saveModel(Category model) async {
+    final companion = 
+     CategoryTableCompanion(id: Value(model.id),
+        name: Value(model.name),
+        color: Value(model.color),
         lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
+        createdAt: Value.absentIfNull(model.createdAt),
         updatedAt: Value(model.updatedAt ?? DateTime.now()),
         syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
     await insertOrUpdate(companion);
     return model;
   }
 
-  /// Delete contact by ID
+  /// Delete category by ID
   @override
   Future<int> deleteById(String id) =>
-      (delete(contactTable)..where((t) => t.id.equals(id))).go();
+      (delete(categoryTable)..where((t) => t.id.equals(id))).go();
 
-  /// Watch all contacts as a stream
-  Stream<List<Contact>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(contactTable);
-    applyQueryParams(query, queryParams);
+  /// Watch all categorys as a stream
+  Stream<List<Category>> watchAll({QueryParams? queryParams}) {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(<Category>[]);
+    }
+    final query = select(categoryTable);
+    applyQueryParams(query, normalized.queryParams);
     return query.watch();
   }
 
-  /// Watch contact by ID as a stream
-  Stream<Contact?> watchById(String id, {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(contactTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+  /// Watch category by ID as a stream
+  Stream<Category?> watchById(String id, {QueryParams? queryParams}) {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(null);
+    }
+    final query = select(categoryTable)..where((t) => t.id.equals(id));
+    applyQueryParams(query, normalized.queryParams);
     return query.watchSingleOrNull();
   }
 
   /// The primary table this DAO operates on.
   @override
-  TableInfo<ContactTable, Contact> get table => contactTable;
-
-  /// Get column expression for a field name
-  @override
-  Expression<Object>? getColumnForField(String fieldName) {
-    switch (fieldName) {
-      case 'importedContactId':
-        return contactTable.importedContactId;
-      case 'userId':
-        return contactTable.userId;
-      case 'id':
-        return contactTable.id;
-      case 'birthday':
-        return contactTable.birthday;
-      case 'fullName':
-        return contactTable.fullName;
-      case 'avatarUrl':
-        return contactTable.avatarUrl;
-      case 'phoneNumber':
-        return contactTable.phoneNumber;
-      case 'email':
-        return contactTable.email;
-      case 'fetchedAt':
-        return contactTable.fetchedAt;
-      case 'lastSyncedAt':
-        return contactTable.lastSyncedAt;
-      case 'createdAt':
-        return contactTable.createdAt;
-      case 'updatedAt':
-        return contactTable.updatedAt;
-      case 'syncStatus':
-        return contactTable.syncStatus;
-      default:
-        return null;
-    }
-  }
-
-  /// Get the data type for a field name
-  @override
-  String? getFieldType(String fieldName) {
-    switch (fieldName) {
-      case 'importedContactId':
-        return 'String';
-      case 'userId':
-        return 'String';
-      case 'id':
-        return 'String';
-      case 'birthday':
-        return 'DateTime';
-      case 'fullName':
-        return 'String';
-      case 'avatarUrl':
-        return 'String';
-      case 'phoneNumber':
-        return 'String';
-      case 'email':
-        return 'String';
-      case 'fetchedAt':
-        return 'DateTime';
-      case 'lastSyncedAt':
-        return 'DateTime';
-      case 'createdAt':
-        return 'DateTime';
-      case 'updatedAt':
-        return 'DateTime';
-      case 'syncStatus':
-        return 'SyncStatus';
-      default:
-        return null;
-    }
-  }
-
-  /// Create ordering term for sorting
-  @override
-  OrderingTerm createOrderingTerm(SortCondition sort, ContactTable table) {
-    final column = getColumnForField(sort.field.fieldName);
-    if (column == null) {
-      throw ArgumentError('Unknown field for sorting: ${sort.field.fieldName}');
-    }
-
-    return OrderingTerm(
-      expression: column,
-      mode: sort.direction == SortDirection.ascending
-          ? OrderingMode.asc
-          : OrderingMode.desc,
-    );
-  }
-
-  // Implementation of BaseDaoMixin methods
-  @override
-  Future<Contact?> getByIdTyped(String id, {QueryParams? queryParams}) async {
-    return await getById(id, queryParams: queryParams);
-  }
-
-  @override
-  Future<List<Contact>> getAllTyped({QueryParams? queryParams}) async {
-    return await getAll(queryParams: queryParams);
-  }
-
-  @override
-  Stream<Contact?> watchByIdTyped(String id, {QueryParams? queryParams}) {
-    return watchById(id, queryParams: queryParams);
-  }
-
-  @override
-  Stream<List<Contact>> watchAllTyped({QueryParams? queryParams}) {
-    return watchAll(queryParams: queryParams);
-  }
-
-  /// Returns all contacts whose IDs are not in [excludedIds].
-  @override
-  Future<List<Contact>> getAllExcludingIds(
-    Set<String> excludedIds, {
-    QueryParams? queryParams,
-  }) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(contactTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
-    return query.get();
-  }
-
-  /// Delete all contacts from the table
-  @override
-  Future<int> deleteAll() => delete(contactTable).go();
-}
-
-/// Typed field selectors for Post model
-class PostFields {
-  /// Field selector for id
-  static const FieldSelector<String> id = FieldSelector<String>('id', String);
-
-  /// Field selector for title
-  static const FieldSelector<String> title =
-      FieldSelector<String>('title', String);
-
-  /// Field selector for body
-  static const FieldSelector<String> body =
-      FieldSelector<String>('body', String);
-
-  /// Field selector for userId
-  static const FieldSelector<String> userId =
-      FieldSelector<String>('userId', String);
-
-  /// Field selector for lastSyncedAt
-  static const FieldSelector<DateTime> lastSyncedAt =
-      FieldSelector<DateTime>('lastSyncedAt', DateTime);
-
-  /// Field selector for createdAt
-  static const FieldSelector<DateTime> createdAt =
-      FieldSelector<DateTime>('createdAt', DateTime);
-
-  /// Field selector for updatedAt
-  static const FieldSelector<DateTime> updatedAt =
-      FieldSelector<DateTime>('updatedAt', DateTime);
-
-  /// Field selector for syncStatus
-  static const FieldSelector<SyncStatus> syncStatus =
-      FieldSelector<SyncStatus>('syncStatus', SyncStatus);
-}
-
-/// Data Access Object for Post operations
-///
-/// Provides CRUD operations and query methods for Post entities
-/// in the SQLite database using Drift ORM.
-@DriftAccessor(tables: [PostTable])
-class PostDao extends DatabaseAccessor<SynquillDatabase>
-    with _$PostDaoMixin, DaoHelpersMixin<PostTable, Post>, BaseDaoMixin<Post> {
-  /// Creates a new Post DAO instance
-  PostDao(super.attachedDatabase);
-
-  /// Get all posts as Drift data
-  Future<List<Post>> getAllData() => select(postTable).get();
-
-  /// Get post data by ID
-  Future<Post?> getDataById(String id) =>
-      (select(postTable)..where((t) => t.id.equals(id))).getSingleOrNull();
-
-  /// Get all posts as model objects
-  Future<List<Post>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(postTable);
-    applyQueryParams(query, queryParams);
-    final dataList = await query.get();
-    return dataList;
-  }
-
-  /// Get post by ID as model object
-  Future<Post?> getById(String id, {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(postTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
-    final data = await query.getSingleOrNull();
-    return data;
-  }
-
-  /// Insert or update post
-  Future<int> insertOrUpdate(PostTableCompanion entry) =>
-      into(postTable).insertOnConflictUpdate(entry);
-
-  /// Save post model
-  @override
-  Future<Post> saveModel(Post model) async {
-    final companion = PostTableCompanion(
-        id: Value(model.id),
-        title: Value(model.title),
-        body: Value(model.body),
-        userId: Value(model.userId),
-        lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
-        updatedAt: Value(model.updatedAt ?? DateTime.now()),
-        syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
-    await insertOrUpdate(companion);
-    return model;
-  }
-
-  /// Delete post by ID
-  @override
-  Future<int> deleteById(String id) =>
-      (delete(postTable)..where((t) => t.id.equals(id))).go();
-
-  /// Watch all posts as a stream
-  Stream<List<Post>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(postTable);
-    applyQueryParams(query, queryParams);
-    return query.watch();
-  }
-
-  /// Watch post by ID as a stream
-  Stream<Post?> watchById(String id, {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(postTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
-    return query.watchSingleOrNull();
-  }
-
-  /// The primary table this DAO operates on.
-  @override
-  TableInfo<PostTable, Post> get table => postTable;
+  TableInfo<CategoryTable, Category> get table => categoryTable;
 
   /// Get column expression for a field name
   @override
   Expression<Object>? getColumnForField(String fieldName) {
     switch (fieldName) {
       case 'id':
-        return postTable.id;
-      case 'title':
-        return postTable.title;
-      case 'body':
-        return postTable.body;
-      case 'userId':
-        return postTable.userId;
+        return categoryTable.id;
+      case 'name':
+        return categoryTable.name;
+      case 'color':
+        return categoryTable.color;
       case 'lastSyncedAt':
-        return postTable.lastSyncedAt;
+        return categoryTable.lastSyncedAt;
       case 'createdAt':
-        return postTable.createdAt;
+        return categoryTable.createdAt;
       case 'updatedAt':
-        return postTable.updatedAt;
+        return categoryTable.updatedAt;
       case 'syncStatus':
-        return postTable.syncStatus;
+        return categoryTable.syncStatus;
       default:
         return null;
     }
@@ -737,11 +466,9 @@ class PostDao extends DatabaseAccessor<SynquillDatabase>
     switch (fieldName) {
       case 'id':
         return 'String';
-      case 'title':
+      case 'name':
         return 'String';
-      case 'body':
-        return 'String';
-      case 'userId':
+      case 'color':
         return 'String';
       case 'lastSyncedAt':
         return 'DateTime';
@@ -758,7 +485,7 @@ class PostDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Create ordering term for sorting
   @override
-  OrderingTerm createOrderingTerm(SortCondition sort, PostTable table) {
+  OrderingTerm createOrderingTerm(SortCondition sort, CategoryTable table) {
     final column = getColumnForField(sort.field.fieldName);
     if (column == null) {
       throw ArgumentError('Unknown field for sorting: ${sort.field.fieldName}');
@@ -774,87 +501,1541 @@ class PostDao extends DatabaseAccessor<SynquillDatabase>
 
   // Implementation of BaseDaoMixin methods
   @override
-  Future<Post?> getByIdTyped(String id, {QueryParams? queryParams}) async {
+  Future<Category?> getByIdTyped(String id, 
+   {QueryParams? queryParams}) async {
     return await getById(id, queryParams: queryParams);
   }
 
   @override
-  Future<List<Post>> getAllTyped({QueryParams? queryParams}) async {
+  Future<List<Category>> getAllTyped({QueryParams? queryParams}) async {
     return await getAll(queryParams: queryParams);
   }
 
   @override
-  Stream<Post?> watchByIdTyped(String id, {QueryParams? queryParams}) {
+  Stream<Category?> watchByIdTyped(String id, {QueryParams? queryParams}) {
     return watchById(id, queryParams: queryParams);
   }
 
   @override
-  Stream<List<Post>> watchAllTyped({QueryParams? queryParams}) {
+  Stream<List<Category>> watchAllTyped({QueryParams? queryParams}) {
     return watchAll(queryParams: queryParams);
   }
 
-  /// Returns all posts whose IDs are not in [excludedIds].
+  /// Returns all categorys whose IDs are not in [excludedIds].
   @override
-  Future<List<Post>> getAllExcludingIds(
+  Future<List<Category>> getAllExcludingIds(
     Set<String> excludedIds, {
     QueryParams? queryParams,
   }) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(postTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <Category>[];
+    }
+    if (excludedIds.length <= 500) {
+      final query = select(categoryTable);
+      if (excludedIds.isNotEmpty) {
+        query.where((t) => t.id.isNotIn(excludedIds.toList()));
+      }
+      applyQueryParams(query, normalized.queryParams);
+      return query.get();
+    }
+    final query = select(categoryTable);
+    applyQueryParams(query, normalized.queryParams, applyPagination: false);
+    final rows = await query.get();
+    var filtered = rows.where((item) => !excludedIds.contains(item.id)).toList();
+    final pagination = normalized.queryParams.pagination;
+    if (pagination != null) {
+      final offset = pagination.offset ?? 0;
+      if (offset >= filtered.length) {
+        return <Category>[];
+      }
+      if (offset > 0) {
+        filtered = filtered.sublist(offset);
+      }
+      final limit = pagination.limit;
+      if (limit != null && filtered.length > limit) {
+        filtered = filtered.sublist(0, limit);
+      }
+    }
+    return filtered;
+  }
+
+  /// Returns all categorys that have no active (non-dead) sync queue entries.
+  @override
+  Future<List<Category>>? tryGetAllWithoutPendingSyncOps({
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <Category>[];
+    }
+    final query = select(categoryTable)
+      ..where((t) {
+        final pendingSubquery = selectOnly(attachedDatabase.syncQueueItems)
+          ..addColumns([const Constant(1)])
+          ..where(
+            attachedDatabase.syncQueueItems.modelType.equals('Category') &
+                attachedDatabase.syncQueueItems.modelId.equalsExp(t.id) &
+                attachedDatabase.syncQueueItems.status.isNotIn(const ['dead']),
+          );
+        return notExistsQuery(pendingSubquery);
+      });
+    applyQueryParams(query, normalized.queryParams);
     return query.get();
   }
 
-  /// Delete all posts from the table
+  /// Delete all categorys from the table
   @override
-  Future<int> deleteAll() => delete(postTable).go();
+  Future<int> deleteAll() =>
+      delete(categoryTable).go();
+
 }
+
+
+/// Typed field selectors for ClientTestModel model
+class ClientTestModelFields {
+  /// Field selector for id
+  static const FieldSelector<String> id = 
+      FieldSelector<String>('id', String);
+
+  /// Field selector for name
+  static const FieldSelector<String> name = 
+      FieldSelector<String>('name', String);
+
+  /// Field selector for lastSyncedAt
+  static const FieldSelector<DateTime> lastSyncedAt = 
+      FieldSelector<DateTime>('lastSyncedAt', DateTime);
+
+  /// Field selector for createdAt
+  static const FieldSelector<DateTime> createdAt = 
+      FieldSelector<DateTime>('createdAt', DateTime);
+
+  /// Field selector for updatedAt
+  static const FieldSelector<DateTime> updatedAt = 
+      FieldSelector<DateTime>('updatedAt', DateTime);
+
+  /// Field selector for syncStatus
+  static const FieldSelector<SyncStatus> syncStatus = 
+      FieldSelector<SyncStatus>('syncStatus', SyncStatus);
+
+}
+
+
+
+/// Data Access Object for ClientTestModel operations
+/// 
+/// Provides CRUD operations and query methods for ClientTestModel entities
+/// in the SQLite database using Drift ORM.
+@DriftAccessor(tables: [ClientTestModelTable])
+class ClientTestModelDao extends DatabaseAccessor<SynquillDatabase>
+    with _$ClientTestModelDaoMixin,
+       DaoHelpersMixin<ClientTestModelTable, ClientTestModel>, 
+       BaseDaoMixin<ClientTestModel> {
+  /// Creates a new ClientTestModel DAO instance
+  ClientTestModelDao(super.attachedDatabase);
+
+  /// Get all clienttestmodels as Drift data
+  Future<List<ClientTestModel>> getAllData() => select(clientTestModelTable).get();
+
+  /// Get clienttestmodel data by ID
+  Future<ClientTestModel?> getDataById(String id) =>
+      (select(clientTestModelTable)..where((t) =>
+        t.id.equals(id))).getSingleOrNull();
+
+  /// Get all clienttestmodels as model objects
+  Future<List<ClientTestModel>> getAll({QueryParams? queryParams}) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <ClientTestModel>[];
+    }
+    final query = select(clientTestModelTable);
+    applyQueryParams(query, normalized.queryParams);
+    final dataList = await query.get();
+    return dataList;
+  }
+
+  /// Get clienttestmodel by ID as model object
+  Future<ClientTestModel?> getById(String id, {QueryParams? queryParams}) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return null;
+    }
+    final query = select(clientTestModelTable)..where((t) => t.id.equals(id));
+    applyQueryParams(query, normalized.queryParams);
+    final data = await query.getSingleOrNull();
+    return data;
+  }
+
+  /// Insert or update clienttestmodel
+  Future<int> insertOrUpdate(ClientTestModelTableCompanion entry) =>
+      into(clientTestModelTable).insertOnConflictUpdate(entry);
+
+  /// Save clienttestmodel model
+  @override
+  Future<ClientTestModel> saveModel(ClientTestModel model) async {
+    final companion = 
+     ClientTestModelTableCompanion(id: Value(model.id),
+        name: Value(model.name),
+        lastSyncedAt: Value(model.lastSyncedAt),
+        createdAt: Value.absentIfNull(model.createdAt),
+        updatedAt: Value(model.updatedAt ?? DateTime.now()),
+        syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
+    await insertOrUpdate(companion);
+    return model;
+  }
+
+  /// Delete clienttestmodel by ID
+  @override
+  Future<int> deleteById(String id) =>
+      (delete(clientTestModelTable)..where((t) => t.id.equals(id))).go();
+
+  /// Watch all clienttestmodels as a stream
+  Stream<List<ClientTestModel>> watchAll({QueryParams? queryParams}) {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(<ClientTestModel>[]);
+    }
+    final query = select(clientTestModelTable);
+    applyQueryParams(query, normalized.queryParams);
+    return query.watch();
+  }
+
+  /// Watch clienttestmodel by ID as a stream
+  Stream<ClientTestModel?> watchById(String id, {QueryParams? queryParams}) {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(null);
+    }
+    final query = select(clientTestModelTable)..where((t) => t.id.equals(id));
+    applyQueryParams(query, normalized.queryParams);
+    return query.watchSingleOrNull();
+  }
+
+  /// The primary table this DAO operates on.
+  @override
+  TableInfo<ClientTestModelTable, ClientTestModel> get table => clientTestModelTable;
+
+  /// Get column expression for a field name
+  @override
+  Expression<Object>? getColumnForField(String fieldName) {
+    switch (fieldName) {
+      case 'id':
+        return clientTestModelTable.id;
+      case 'name':
+        return clientTestModelTable.name;
+      case 'lastSyncedAt':
+        return clientTestModelTable.lastSyncedAt;
+      case 'createdAt':
+        return clientTestModelTable.createdAt;
+      case 'updatedAt':
+        return clientTestModelTable.updatedAt;
+      case 'syncStatus':
+        return clientTestModelTable.syncStatus;
+      default:
+        return null;
+    }
+  }
+
+  /// Get the data type for a field name
+  @override
+  String? getFieldType(String fieldName) {
+    switch (fieldName) {
+      case 'id':
+        return 'String';
+      case 'name':
+        return 'String';
+      case 'lastSyncedAt':
+        return 'DateTime';
+      case 'createdAt':
+        return 'DateTime';
+      case 'updatedAt':
+        return 'DateTime';
+      case 'syncStatus':
+        return 'SyncStatus';
+      default:
+        return null;
+    }
+  }
+
+  /// Create ordering term for sorting
+  @override
+  OrderingTerm createOrderingTerm(SortCondition sort, ClientTestModelTable table) {
+    final column = getColumnForField(sort.field.fieldName);
+    if (column == null) {
+      throw ArgumentError('Unknown field for sorting: ${sort.field.fieldName}');
+    }
+
+    return OrderingTerm(
+      expression: column,
+      mode: sort.direction == SortDirection.ascending
+          ? OrderingMode.asc
+          : OrderingMode.desc,
+    );
+  }
+
+  // Implementation of BaseDaoMixin methods
+  @override
+  Future<ClientTestModel?> getByIdTyped(String id, 
+   {QueryParams? queryParams}) async {
+    return await getById(id, queryParams: queryParams);
+  }
+
+  @override
+  Future<List<ClientTestModel>> getAllTyped({QueryParams? queryParams}) async {
+    return await getAll(queryParams: queryParams);
+  }
+
+  @override
+  Stream<ClientTestModel?> watchByIdTyped(String id, {QueryParams? queryParams}) {
+    return watchById(id, queryParams: queryParams);
+  }
+
+  @override
+  Stream<List<ClientTestModel>> watchAllTyped({QueryParams? queryParams}) {
+    return watchAll(queryParams: queryParams);
+  }
+
+  /// Returns all clienttestmodels whose IDs are not in [excludedIds].
+  @override
+  Future<List<ClientTestModel>> getAllExcludingIds(
+    Set<String> excludedIds, {
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <ClientTestModel>[];
+    }
+    if (excludedIds.length <= 500) {
+      final query = select(clientTestModelTable);
+      if (excludedIds.isNotEmpty) {
+        query.where((t) => t.id.isNotIn(excludedIds.toList()));
+      }
+      applyQueryParams(query, normalized.queryParams);
+      return query.get();
+    }
+    final query = select(clientTestModelTable);
+    applyQueryParams(query, normalized.queryParams, applyPagination: false);
+    final rows = await query.get();
+    var filtered = rows.where((item) => !excludedIds.contains(item.id)).toList();
+    final pagination = normalized.queryParams.pagination;
+    if (pagination != null) {
+      final offset = pagination.offset ?? 0;
+      if (offset >= filtered.length) {
+        return <ClientTestModel>[];
+      }
+      if (offset > 0) {
+        filtered = filtered.sublist(offset);
+      }
+      final limit = pagination.limit;
+      if (limit != null && filtered.length > limit) {
+        filtered = filtered.sublist(0, limit);
+      }
+    }
+    return filtered;
+  }
+
+  /// Returns all clienttestmodels that have no active (non-dead) sync queue entries.
+  @override
+  Future<List<ClientTestModel>>? tryGetAllWithoutPendingSyncOps({
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <ClientTestModel>[];
+    }
+    final query = select(clientTestModelTable)
+      ..where((t) {
+        final pendingSubquery = selectOnly(attachedDatabase.syncQueueItems)
+          ..addColumns([const Constant(1)])
+          ..where(
+            attachedDatabase.syncQueueItems.modelType.equals('ClientTestModel') &
+                attachedDatabase.syncQueueItems.modelId.equalsExp(t.id) &
+                attachedDatabase.syncQueueItems.status.isNotIn(const ['dead']),
+          );
+        return notExistsQuery(pendingSubquery);
+      });
+    applyQueryParams(query, normalized.queryParams);
+    return query.get();
+  }
+
+  /// Delete all clienttestmodels from the table
+  @override
+  Future<int> deleteAll() =>
+      delete(clientTestModelTable).go();
+
+}
+
+
+/// Typed field selectors for Company model
+class CompanyFields {
+  /// Field selector for id
+  static const FieldSelector<String> id = 
+      FieldSelector<String>('id', String);
+
+  /// Field selector for name
+  static const FieldSelector<String> name = 
+      FieldSelector<String>('name', String);
+
+  /// Field selector for departmentId
+  static const FieldSelector<String> departmentId = 
+      FieldSelector<String>('departmentId', String);
+
+  /// Field selector for lastSyncedAt
+  static const FieldSelector<DateTime> lastSyncedAt = 
+      FieldSelector<DateTime>('lastSyncedAt', DateTime);
+
+  /// Field selector for createdAt
+  static const FieldSelector<DateTime> createdAt = 
+      FieldSelector<DateTime>('createdAt', DateTime);
+
+  /// Field selector for updatedAt
+  static const FieldSelector<DateTime> updatedAt = 
+      FieldSelector<DateTime>('updatedAt', DateTime);
+
+  /// Field selector for syncStatus
+  static const FieldSelector<SyncStatus> syncStatus = 
+      FieldSelector<SyncStatus>('syncStatus', SyncStatus);
+
+}
+
+
+
+/// Data Access Object for Company operations
+/// 
+/// Provides CRUD operations and query methods for Company entities
+/// in the SQLite database using Drift ORM.
+@DriftAccessor(tables: [CompanyTable])
+class CompanyDao extends DatabaseAccessor<SynquillDatabase>
+    with _$CompanyDaoMixin,
+       DaoHelpersMixin<CompanyTable, Company>, 
+       BaseDaoMixin<Company> {
+  /// Creates a new Company DAO instance
+  CompanyDao(super.attachedDatabase);
+
+  /// Get all companys as Drift data
+  Future<List<Company>> getAllData() => select(companyTable).get();
+
+  /// Get company data by ID
+  Future<Company?> getDataById(String id) =>
+      (select(companyTable)..where((t) =>
+        t.id.equals(id))).getSingleOrNull();
+
+  /// Get all companys as model objects
+  Future<List<Company>> getAll({QueryParams? queryParams}) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <Company>[];
+    }
+    final query = select(companyTable);
+    applyQueryParams(query, normalized.queryParams);
+    final dataList = await query.get();
+    return dataList;
+  }
+
+  /// Get company by ID as model object
+  Future<Company?> getById(String id, {QueryParams? queryParams}) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return null;
+    }
+    final query = select(companyTable)..where((t) => t.id.equals(id));
+    applyQueryParams(query, normalized.queryParams);
+    final data = await query.getSingleOrNull();
+    return data;
+  }
+
+  /// Insert or update company
+  Future<int> insertOrUpdate(CompanyTableCompanion entry) =>
+      into(companyTable).insertOnConflictUpdate(entry);
+
+  /// Save company model
+  @override
+  Future<Company> saveModel(Company model) async {
+    final companion = 
+     CompanyTableCompanion(id: Value(model.id),
+        name: Value(model.name),
+        departmentId: Value(model.departmentId),
+        lastSyncedAt: Value(model.lastSyncedAt),
+        createdAt: Value.absentIfNull(model.createdAt),
+        updatedAt: Value(model.updatedAt ?? DateTime.now()),
+        syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
+    await insertOrUpdate(companion);
+    return model;
+  }
+
+  /// Delete company by ID
+  @override
+  Future<int> deleteById(String id) =>
+      (delete(companyTable)..where((t) => t.id.equals(id))).go();
+
+  /// Watch all companys as a stream
+  Stream<List<Company>> watchAll({QueryParams? queryParams}) {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(<Company>[]);
+    }
+    final query = select(companyTable);
+    applyQueryParams(query, normalized.queryParams);
+    return query.watch();
+  }
+
+  /// Watch company by ID as a stream
+  Stream<Company?> watchById(String id, {QueryParams? queryParams}) {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(null);
+    }
+    final query = select(companyTable)..where((t) => t.id.equals(id));
+    applyQueryParams(query, normalized.queryParams);
+    return query.watchSingleOrNull();
+  }
+
+  /// The primary table this DAO operates on.
+  @override
+  TableInfo<CompanyTable, Company> get table => companyTable;
+
+  /// Get column expression for a field name
+  @override
+  Expression<Object>? getColumnForField(String fieldName) {
+    switch (fieldName) {
+      case 'id':
+        return companyTable.id;
+      case 'name':
+        return companyTable.name;
+      case 'departmentId':
+        return companyTable.departmentId;
+      case 'lastSyncedAt':
+        return companyTable.lastSyncedAt;
+      case 'createdAt':
+        return companyTable.createdAt;
+      case 'updatedAt':
+        return companyTable.updatedAt;
+      case 'syncStatus':
+        return companyTable.syncStatus;
+      default:
+        return null;
+    }
+  }
+
+  /// Get the data type for a field name
+  @override
+  String? getFieldType(String fieldName) {
+    switch (fieldName) {
+      case 'id':
+        return 'String';
+      case 'name':
+        return 'String';
+      case 'departmentId':
+        return 'String';
+      case 'lastSyncedAt':
+        return 'DateTime';
+      case 'createdAt':
+        return 'DateTime';
+      case 'updatedAt':
+        return 'DateTime';
+      case 'syncStatus':
+        return 'SyncStatus';
+      default:
+        return null;
+    }
+  }
+
+  /// Create ordering term for sorting
+  @override
+  OrderingTerm createOrderingTerm(SortCondition sort, CompanyTable table) {
+    final column = getColumnForField(sort.field.fieldName);
+    if (column == null) {
+      throw ArgumentError('Unknown field for sorting: ${sort.field.fieldName}');
+    }
+
+    return OrderingTerm(
+      expression: column,
+      mode: sort.direction == SortDirection.ascending
+          ? OrderingMode.asc
+          : OrderingMode.desc,
+    );
+  }
+
+  // Implementation of BaseDaoMixin methods
+  @override
+  Future<Company?> getByIdTyped(String id, 
+   {QueryParams? queryParams}) async {
+    return await getById(id, queryParams: queryParams);
+  }
+
+  @override
+  Future<List<Company>> getAllTyped({QueryParams? queryParams}) async {
+    return await getAll(queryParams: queryParams);
+  }
+
+  @override
+  Stream<Company?> watchByIdTyped(String id, {QueryParams? queryParams}) {
+    return watchById(id, queryParams: queryParams);
+  }
+
+  @override
+  Stream<List<Company>> watchAllTyped({QueryParams? queryParams}) {
+    return watchAll(queryParams: queryParams);
+  }
+
+  /// Returns all companys whose IDs are not in [excludedIds].
+  @override
+  Future<List<Company>> getAllExcludingIds(
+    Set<String> excludedIds, {
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <Company>[];
+    }
+    if (excludedIds.length <= 500) {
+      final query = select(companyTable);
+      if (excludedIds.isNotEmpty) {
+        query.where((t) => t.id.isNotIn(excludedIds.toList()));
+      }
+      applyQueryParams(query, normalized.queryParams);
+      return query.get();
+    }
+    final query = select(companyTable);
+    applyQueryParams(query, normalized.queryParams, applyPagination: false);
+    final rows = await query.get();
+    var filtered = rows.where((item) => !excludedIds.contains(item.id)).toList();
+    final pagination = normalized.queryParams.pagination;
+    if (pagination != null) {
+      final offset = pagination.offset ?? 0;
+      if (offset >= filtered.length) {
+        return <Company>[];
+      }
+      if (offset > 0) {
+        filtered = filtered.sublist(offset);
+      }
+      final limit = pagination.limit;
+      if (limit != null && filtered.length > limit) {
+        filtered = filtered.sublist(0, limit);
+      }
+    }
+    return filtered;
+  }
+
+  /// Returns all companys that have no active (non-dead) sync queue entries.
+  @override
+  Future<List<Company>>? tryGetAllWithoutPendingSyncOps({
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <Company>[];
+    }
+    final query = select(companyTable)
+      ..where((t) {
+        final pendingSubquery = selectOnly(attachedDatabase.syncQueueItems)
+          ..addColumns([const Constant(1)])
+          ..where(
+            attachedDatabase.syncQueueItems.modelType.equals('Company') &
+                attachedDatabase.syncQueueItems.modelId.equalsExp(t.id) &
+                attachedDatabase.syncQueueItems.status.isNotIn(const ['dead']),
+          );
+        return notExistsQuery(pendingSubquery);
+      });
+    applyQueryParams(query, normalized.queryParams);
+    return query.get();
+  }
+
+  /// Delete all companys from the table
+  @override
+  Future<int> deleteAll() =>
+      delete(companyTable).go();
+
+}
+
+
+/// Typed field selectors for Department model
+class DepartmentFields {
+  /// Field selector for id
+  static const FieldSelector<String> id = 
+      FieldSelector<String>('id', String);
+
+  /// Field selector for name
+  static const FieldSelector<String> name = 
+      FieldSelector<String>('name', String);
+
+  /// Field selector for companyId
+  static const FieldSelector<String> companyId = 
+      FieldSelector<String>('companyId', String);
+
+  /// Field selector for lastSyncedAt
+  static const FieldSelector<DateTime> lastSyncedAt = 
+      FieldSelector<DateTime>('lastSyncedAt', DateTime);
+
+  /// Field selector for createdAt
+  static const FieldSelector<DateTime> createdAt = 
+      FieldSelector<DateTime>('createdAt', DateTime);
+
+  /// Field selector for updatedAt
+  static const FieldSelector<DateTime> updatedAt = 
+      FieldSelector<DateTime>('updatedAt', DateTime);
+
+  /// Field selector for syncStatus
+  static const FieldSelector<SyncStatus> syncStatus = 
+      FieldSelector<SyncStatus>('syncStatus', SyncStatus);
+
+}
+
+
+
+/// Data Access Object for Department operations
+/// 
+/// Provides CRUD operations and query methods for Department entities
+/// in the SQLite database using Drift ORM.
+@DriftAccessor(tables: [DepartmentTable])
+class DepartmentDao extends DatabaseAccessor<SynquillDatabase>
+    with _$DepartmentDaoMixin,
+       DaoHelpersMixin<DepartmentTable, Department>, 
+       BaseDaoMixin<Department> {
+  /// Creates a new Department DAO instance
+  DepartmentDao(super.attachedDatabase);
+
+  /// Get all departments as Drift data
+  Future<List<Department>> getAllData() => select(departmentTable).get();
+
+  /// Get department data by ID
+  Future<Department?> getDataById(String id) =>
+      (select(departmentTable)..where((t) =>
+        t.id.equals(id))).getSingleOrNull();
+
+  /// Get all departments as model objects
+  Future<List<Department>> getAll({QueryParams? queryParams}) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <Department>[];
+    }
+    final query = select(departmentTable);
+    applyQueryParams(query, normalized.queryParams);
+    final dataList = await query.get();
+    return dataList;
+  }
+
+  /// Get department by ID as model object
+  Future<Department?> getById(String id, {QueryParams? queryParams}) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return null;
+    }
+    final query = select(departmentTable)..where((t) => t.id.equals(id));
+    applyQueryParams(query, normalized.queryParams);
+    final data = await query.getSingleOrNull();
+    return data;
+  }
+
+  /// Insert or update department
+  Future<int> insertOrUpdate(DepartmentTableCompanion entry) =>
+      into(departmentTable).insertOnConflictUpdate(entry);
+
+  /// Save department model
+  @override
+  Future<Department> saveModel(Department model) async {
+    final companion = 
+     DepartmentTableCompanion(id: Value(model.id),
+        name: Value(model.name),
+        companyId: Value(model.companyId),
+        lastSyncedAt: Value(model.lastSyncedAt),
+        createdAt: Value.absentIfNull(model.createdAt),
+        updatedAt: Value(model.updatedAt ?? DateTime.now()),
+        syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
+    await insertOrUpdate(companion);
+    return model;
+  }
+
+  /// Delete department by ID
+  @override
+  Future<int> deleteById(String id) =>
+      (delete(departmentTable)..where((t) => t.id.equals(id))).go();
+
+  /// Watch all departments as a stream
+  Stream<List<Department>> watchAll({QueryParams? queryParams}) {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(<Department>[]);
+    }
+    final query = select(departmentTable);
+    applyQueryParams(query, normalized.queryParams);
+    return query.watch();
+  }
+
+  /// Watch department by ID as a stream
+  Stream<Department?> watchById(String id, {QueryParams? queryParams}) {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(null);
+    }
+    final query = select(departmentTable)..where((t) => t.id.equals(id));
+    applyQueryParams(query, normalized.queryParams);
+    return query.watchSingleOrNull();
+  }
+
+  /// The primary table this DAO operates on.
+  @override
+  TableInfo<DepartmentTable, Department> get table => departmentTable;
+
+  /// Get column expression for a field name
+  @override
+  Expression<Object>? getColumnForField(String fieldName) {
+    switch (fieldName) {
+      case 'id':
+        return departmentTable.id;
+      case 'name':
+        return departmentTable.name;
+      case 'companyId':
+        return departmentTable.companyId;
+      case 'lastSyncedAt':
+        return departmentTable.lastSyncedAt;
+      case 'createdAt':
+        return departmentTable.createdAt;
+      case 'updatedAt':
+        return departmentTable.updatedAt;
+      case 'syncStatus':
+        return departmentTable.syncStatus;
+      default:
+        return null;
+    }
+  }
+
+  /// Get the data type for a field name
+  @override
+  String? getFieldType(String fieldName) {
+    switch (fieldName) {
+      case 'id':
+        return 'String';
+      case 'name':
+        return 'String';
+      case 'companyId':
+        return 'String';
+      case 'lastSyncedAt':
+        return 'DateTime';
+      case 'createdAt':
+        return 'DateTime';
+      case 'updatedAt':
+        return 'DateTime';
+      case 'syncStatus':
+        return 'SyncStatus';
+      default:
+        return null;
+    }
+  }
+
+  /// Create ordering term for sorting
+  @override
+  OrderingTerm createOrderingTerm(SortCondition sort, DepartmentTable table) {
+    final column = getColumnForField(sort.field.fieldName);
+    if (column == null) {
+      throw ArgumentError('Unknown field for sorting: ${sort.field.fieldName}');
+    }
+
+    return OrderingTerm(
+      expression: column,
+      mode: sort.direction == SortDirection.ascending
+          ? OrderingMode.asc
+          : OrderingMode.desc,
+    );
+  }
+
+  // Implementation of BaseDaoMixin methods
+  @override
+  Future<Department?> getByIdTyped(String id, 
+   {QueryParams? queryParams}) async {
+    return await getById(id, queryParams: queryParams);
+  }
+
+  @override
+  Future<List<Department>> getAllTyped({QueryParams? queryParams}) async {
+    return await getAll(queryParams: queryParams);
+  }
+
+  @override
+  Stream<Department?> watchByIdTyped(String id, {QueryParams? queryParams}) {
+    return watchById(id, queryParams: queryParams);
+  }
+
+  @override
+  Stream<List<Department>> watchAllTyped({QueryParams? queryParams}) {
+    return watchAll(queryParams: queryParams);
+  }
+
+  /// Returns all departments whose IDs are not in [excludedIds].
+  @override
+  Future<List<Department>> getAllExcludingIds(
+    Set<String> excludedIds, {
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <Department>[];
+    }
+    if (excludedIds.length <= 500) {
+      final query = select(departmentTable);
+      if (excludedIds.isNotEmpty) {
+        query.where((t) => t.id.isNotIn(excludedIds.toList()));
+      }
+      applyQueryParams(query, normalized.queryParams);
+      return query.get();
+    }
+    final query = select(departmentTable);
+    applyQueryParams(query, normalized.queryParams, applyPagination: false);
+    final rows = await query.get();
+    var filtered = rows.where((item) => !excludedIds.contains(item.id)).toList();
+    final pagination = normalized.queryParams.pagination;
+    if (pagination != null) {
+      final offset = pagination.offset ?? 0;
+      if (offset >= filtered.length) {
+        return <Department>[];
+      }
+      if (offset > 0) {
+        filtered = filtered.sublist(offset);
+      }
+      final limit = pagination.limit;
+      if (limit != null && filtered.length > limit) {
+        filtered = filtered.sublist(0, limit);
+      }
+    }
+    return filtered;
+  }
+
+  /// Returns all departments that have no active (non-dead) sync queue entries.
+  @override
+  Future<List<Department>>? tryGetAllWithoutPendingSyncOps({
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <Department>[];
+    }
+    final query = select(departmentTable)
+      ..where((t) {
+        final pendingSubquery = selectOnly(attachedDatabase.syncQueueItems)
+          ..addColumns([const Constant(1)])
+          ..where(
+            attachedDatabase.syncQueueItems.modelType.equals('Department') &
+                attachedDatabase.syncQueueItems.modelId.equalsExp(t.id) &
+                attachedDatabase.syncQueueItems.status.isNotIn(const ['dead']),
+          );
+        return notExistsQuery(pendingSubquery);
+      });
+    applyQueryParams(query, normalized.queryParams);
+    return query.get();
+  }
+
+  /// Delete all departments from the table
+  @override
+  Future<int> deleteAll() =>
+      delete(departmentTable).go();
+
+}
+
+
+/// Typed field selectors for IndexingTestCategory model
+class IndexingTestCategoryFields {
+  /// Field selector for id
+  static const FieldSelector<String> id = 
+      FieldSelector<String>('id', String);
+
+  /// Field selector for name
+  static const FieldSelector<String> name = 
+      FieldSelector<String>('name', String);
+
+  /// Field selector for lastSyncedAt
+  static const FieldSelector<DateTime> lastSyncedAt = 
+      FieldSelector<DateTime>('lastSyncedAt', DateTime);
+
+  /// Field selector for createdAt
+  static const FieldSelector<DateTime> createdAt = 
+      FieldSelector<DateTime>('createdAt', DateTime);
+
+  /// Field selector for updatedAt
+  static const FieldSelector<DateTime> updatedAt = 
+      FieldSelector<DateTime>('updatedAt', DateTime);
+
+  /// Field selector for syncStatus
+  static const FieldSelector<SyncStatus> syncStatus = 
+      FieldSelector<SyncStatus>('syncStatus', SyncStatus);
+
+}
+
+
+
+/// Data Access Object for IndexingTestCategory operations
+/// 
+/// Provides CRUD operations and query methods for IndexingTestCategory entities
+/// in the SQLite database using Drift ORM.
+@DriftAccessor(tables: [IndexingTestCategoryTable])
+class IndexingTestCategoryDao extends DatabaseAccessor<SynquillDatabase>
+    with _$IndexingTestCategoryDaoMixin,
+       DaoHelpersMixin<IndexingTestCategoryTable, IndexingTestCategory>, 
+       BaseDaoMixin<IndexingTestCategory> {
+  /// Creates a new IndexingTestCategory DAO instance
+  IndexingTestCategoryDao(super.attachedDatabase);
+
+  /// Get all indexingtestcategorys as Drift data
+  Future<List<IndexingTestCategory>> getAllData() => select(indexingTestCategoryTable).get();
+
+  /// Get indexingtestcategory data by ID
+  Future<IndexingTestCategory?> getDataById(String id) =>
+      (select(indexingTestCategoryTable)..where((t) =>
+        t.id.equals(id))).getSingleOrNull();
+
+  /// Get all indexingtestcategorys as model objects
+  Future<List<IndexingTestCategory>> getAll({QueryParams? queryParams}) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <IndexingTestCategory>[];
+    }
+    final query = select(indexingTestCategoryTable);
+    applyQueryParams(query, normalized.queryParams);
+    final dataList = await query.get();
+    return dataList;
+  }
+
+  /// Get indexingtestcategory by ID as model object
+  Future<IndexingTestCategory?> getById(String id, {QueryParams? queryParams}) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return null;
+    }
+    final query = select(indexingTestCategoryTable)..where((t) => t.id.equals(id));
+    applyQueryParams(query, normalized.queryParams);
+    final data = await query.getSingleOrNull();
+    return data;
+  }
+
+  /// Insert or update indexingtestcategory
+  Future<int> insertOrUpdate(IndexingTestCategoryTableCompanion entry) =>
+      into(indexingTestCategoryTable).insertOnConflictUpdate(entry);
+
+  /// Save indexingtestcategory model
+  @override
+  Future<IndexingTestCategory> saveModel(IndexingTestCategory model) async {
+    final companion = 
+     IndexingTestCategoryTableCompanion(id: Value(model.id),
+        name: Value(model.name),
+        lastSyncedAt: Value(model.lastSyncedAt),
+        createdAt: Value.absentIfNull(model.createdAt),
+        updatedAt: Value(model.updatedAt ?? DateTime.now()),
+        syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
+    await insertOrUpdate(companion);
+    return model;
+  }
+
+  /// Delete indexingtestcategory by ID
+  @override
+  Future<int> deleteById(String id) =>
+      (delete(indexingTestCategoryTable)..where((t) => t.id.equals(id))).go();
+
+  /// Watch all indexingtestcategorys as a stream
+  Stream<List<IndexingTestCategory>> watchAll({QueryParams? queryParams}) {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(<IndexingTestCategory>[]);
+    }
+    final query = select(indexingTestCategoryTable);
+    applyQueryParams(query, normalized.queryParams);
+    return query.watch();
+  }
+
+  /// Watch indexingtestcategory by ID as a stream
+  Stream<IndexingTestCategory?> watchById(String id, {QueryParams? queryParams}) {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(null);
+    }
+    final query = select(indexingTestCategoryTable)..where((t) => t.id.equals(id));
+    applyQueryParams(query, normalized.queryParams);
+    return query.watchSingleOrNull();
+  }
+
+  /// The primary table this DAO operates on.
+  @override
+  TableInfo<IndexingTestCategoryTable, IndexingTestCategory> get table => indexingTestCategoryTable;
+
+  /// Get column expression for a field name
+  @override
+  Expression<Object>? getColumnForField(String fieldName) {
+    switch (fieldName) {
+      case 'id':
+        return indexingTestCategoryTable.id;
+      case 'name':
+        return indexingTestCategoryTable.name;
+      case 'lastSyncedAt':
+        return indexingTestCategoryTable.lastSyncedAt;
+      case 'createdAt':
+        return indexingTestCategoryTable.createdAt;
+      case 'updatedAt':
+        return indexingTestCategoryTable.updatedAt;
+      case 'syncStatus':
+        return indexingTestCategoryTable.syncStatus;
+      default:
+        return null;
+    }
+  }
+
+  /// Get the data type for a field name
+  @override
+  String? getFieldType(String fieldName) {
+    switch (fieldName) {
+      case 'id':
+        return 'String';
+      case 'name':
+        return 'String';
+      case 'lastSyncedAt':
+        return 'DateTime';
+      case 'createdAt':
+        return 'DateTime';
+      case 'updatedAt':
+        return 'DateTime';
+      case 'syncStatus':
+        return 'SyncStatus';
+      default:
+        return null;
+    }
+  }
+
+  /// Create ordering term for sorting
+  @override
+  OrderingTerm createOrderingTerm(SortCondition sort, IndexingTestCategoryTable table) {
+    final column = getColumnForField(sort.field.fieldName);
+    if (column == null) {
+      throw ArgumentError('Unknown field for sorting: ${sort.field.fieldName}');
+    }
+
+    return OrderingTerm(
+      expression: column,
+      mode: sort.direction == SortDirection.ascending
+          ? OrderingMode.asc
+          : OrderingMode.desc,
+    );
+  }
+
+  // Implementation of BaseDaoMixin methods
+  @override
+  Future<IndexingTestCategory?> getByIdTyped(String id, 
+   {QueryParams? queryParams}) async {
+    return await getById(id, queryParams: queryParams);
+  }
+
+  @override
+  Future<List<IndexingTestCategory>> getAllTyped({QueryParams? queryParams}) async {
+    return await getAll(queryParams: queryParams);
+  }
+
+  @override
+  Stream<IndexingTestCategory?> watchByIdTyped(String id, {QueryParams? queryParams}) {
+    return watchById(id, queryParams: queryParams);
+  }
+
+  @override
+  Stream<List<IndexingTestCategory>> watchAllTyped({QueryParams? queryParams}) {
+    return watchAll(queryParams: queryParams);
+  }
+
+  /// Returns all indexingtestcategorys whose IDs are not in [excludedIds].
+  @override
+  Future<List<IndexingTestCategory>> getAllExcludingIds(
+    Set<String> excludedIds, {
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <IndexingTestCategory>[];
+    }
+    if (excludedIds.length <= 500) {
+      final query = select(indexingTestCategoryTable);
+      if (excludedIds.isNotEmpty) {
+        query.where((t) => t.id.isNotIn(excludedIds.toList()));
+      }
+      applyQueryParams(query, normalized.queryParams);
+      return query.get();
+    }
+    final query = select(indexingTestCategoryTable);
+    applyQueryParams(query, normalized.queryParams, applyPagination: false);
+    final rows = await query.get();
+    var filtered = rows.where((item) => !excludedIds.contains(item.id)).toList();
+    final pagination = normalized.queryParams.pagination;
+    if (pagination != null) {
+      final offset = pagination.offset ?? 0;
+      if (offset >= filtered.length) {
+        return <IndexingTestCategory>[];
+      }
+      if (offset > 0) {
+        filtered = filtered.sublist(offset);
+      }
+      final limit = pagination.limit;
+      if (limit != null && filtered.length > limit) {
+        filtered = filtered.sublist(0, limit);
+      }
+    }
+    return filtered;
+  }
+
+  /// Returns all indexingtestcategorys that have no active (non-dead) sync queue entries.
+  @override
+  Future<List<IndexingTestCategory>>? tryGetAllWithoutPendingSyncOps({
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <IndexingTestCategory>[];
+    }
+    final query = select(indexingTestCategoryTable)
+      ..where((t) {
+        final pendingSubquery = selectOnly(attachedDatabase.syncQueueItems)
+          ..addColumns([const Constant(1)])
+          ..where(
+            attachedDatabase.syncQueueItems.modelType.equals('IndexingTestCategory') &
+                attachedDatabase.syncQueueItems.modelId.equalsExp(t.id) &
+                attachedDatabase.syncQueueItems.status.isNotIn(const ['dead']),
+          );
+        return notExistsQuery(pendingSubquery);
+      });
+    applyQueryParams(query, normalized.queryParams);
+    return query.get();
+  }
+
+  /// Delete all indexingtestcategorys from the table
+  @override
+  Future<int> deleteAll() =>
+      delete(indexingTestCategoryTable).go();
+
+}
+
+
+/// Typed field selectors for IndexingTestProduct model
+class IndexingTestProductFields {
+  /// Field selector for id
+  static const FieldSelector<String> id = 
+      FieldSelector<String>('id', String);
+
+  /// Field selector for name
+  static const FieldSelector<String> name = 
+      FieldSelector<String>('name', String);
+
+  /// Field selector for categoryId
+  static const FieldSelector<String> categoryId = 
+      FieldSelector<String>('categoryId', String);
+
+  /// Field selector for lastSyncedAt
+  static const FieldSelector<DateTime> lastSyncedAt = 
+      FieldSelector<DateTime>('lastSyncedAt', DateTime);
+
+  /// Field selector for createdAt
+  static const FieldSelector<DateTime> createdAt = 
+      FieldSelector<DateTime>('createdAt', DateTime);
+
+  /// Field selector for updatedAt
+  static const FieldSelector<DateTime> updatedAt = 
+      FieldSelector<DateTime>('updatedAt', DateTime);
+
+  /// Field selector for syncStatus
+  static const FieldSelector<SyncStatus> syncStatus = 
+      FieldSelector<SyncStatus>('syncStatus', SyncStatus);
+
+}
+
+
+
+/// Data Access Object for IndexingTestProduct operations
+/// 
+/// Provides CRUD operations and query methods for IndexingTestProduct entities
+/// in the SQLite database using Drift ORM.
+@DriftAccessor(tables: [IndexingTestProductTable])
+class IndexingTestProductDao extends DatabaseAccessor<SynquillDatabase>
+    with _$IndexingTestProductDaoMixin,
+       DaoHelpersMixin<IndexingTestProductTable, IndexingTestProduct>, 
+       BaseDaoMixin<IndexingTestProduct> {
+  /// Creates a new IndexingTestProduct DAO instance
+  IndexingTestProductDao(super.attachedDatabase);
+
+  /// Get all indexingtestproducts as Drift data
+  Future<List<IndexingTestProduct>> getAllData() => select(indexingTestProductTable).get();
+
+  /// Get indexingtestproduct data by ID
+  Future<IndexingTestProduct?> getDataById(String id) =>
+      (select(indexingTestProductTable)..where((t) =>
+        t.id.equals(id))).getSingleOrNull();
+
+  /// Get all indexingtestproducts as model objects
+  Future<List<IndexingTestProduct>> getAll({QueryParams? queryParams}) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <IndexingTestProduct>[];
+    }
+    final query = select(indexingTestProductTable);
+    applyQueryParams(query, normalized.queryParams);
+    final dataList = await query.get();
+    return dataList;
+  }
+
+  /// Get indexingtestproduct by ID as model object
+  Future<IndexingTestProduct?> getById(String id, {QueryParams? queryParams}) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return null;
+    }
+    final query = select(indexingTestProductTable)..where((t) => t.id.equals(id));
+    applyQueryParams(query, normalized.queryParams);
+    final data = await query.getSingleOrNull();
+    return data;
+  }
+
+  /// Insert or update indexingtestproduct
+  Future<int> insertOrUpdate(IndexingTestProductTableCompanion entry) =>
+      into(indexingTestProductTable).insertOnConflictUpdate(entry);
+
+  /// Save indexingtestproduct model
+  @override
+  Future<IndexingTestProduct> saveModel(IndexingTestProduct model) async {
+    final companion = 
+     IndexingTestProductTableCompanion(id: Value(model.id),
+        name: Value(model.name),
+        categoryId: Value(model.categoryId),
+        lastSyncedAt: Value(model.lastSyncedAt),
+        createdAt: Value.absentIfNull(model.createdAt),
+        updatedAt: Value(model.updatedAt ?? DateTime.now()),
+        syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
+    await insertOrUpdate(companion);
+    return model;
+  }
+
+  /// Delete indexingtestproduct by ID
+  @override
+  Future<int> deleteById(String id) =>
+      (delete(indexingTestProductTable)..where((t) => t.id.equals(id))).go();
+
+  /// Watch all indexingtestproducts as a stream
+  Stream<List<IndexingTestProduct>> watchAll({QueryParams? queryParams}) {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(<IndexingTestProduct>[]);
+    }
+    final query = select(indexingTestProductTable);
+    applyQueryParams(query, normalized.queryParams);
+    return query.watch();
+  }
+
+  /// Watch indexingtestproduct by ID as a stream
+  Stream<IndexingTestProduct?> watchById(String id, {QueryParams? queryParams}) {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(null);
+    }
+    final query = select(indexingTestProductTable)..where((t) => t.id.equals(id));
+    applyQueryParams(query, normalized.queryParams);
+    return query.watchSingleOrNull();
+  }
+
+  /// The primary table this DAO operates on.
+  @override
+  TableInfo<IndexingTestProductTable, IndexingTestProduct> get table => indexingTestProductTable;
+
+  /// Get column expression for a field name
+  @override
+  Expression<Object>? getColumnForField(String fieldName) {
+    switch (fieldName) {
+      case 'id':
+        return indexingTestProductTable.id;
+      case 'name':
+        return indexingTestProductTable.name;
+      case 'categoryId':
+        return indexingTestProductTable.categoryId;
+      case 'lastSyncedAt':
+        return indexingTestProductTable.lastSyncedAt;
+      case 'createdAt':
+        return indexingTestProductTable.createdAt;
+      case 'updatedAt':
+        return indexingTestProductTable.updatedAt;
+      case 'syncStatus':
+        return indexingTestProductTable.syncStatus;
+      default:
+        return null;
+    }
+  }
+
+  /// Get the data type for a field name
+  @override
+  String? getFieldType(String fieldName) {
+    switch (fieldName) {
+      case 'id':
+        return 'String';
+      case 'name':
+        return 'String';
+      case 'categoryId':
+        return 'String';
+      case 'lastSyncedAt':
+        return 'DateTime';
+      case 'createdAt':
+        return 'DateTime';
+      case 'updatedAt':
+        return 'DateTime';
+      case 'syncStatus':
+        return 'SyncStatus';
+      default:
+        return null;
+    }
+  }
+
+  /// Create ordering term for sorting
+  @override
+  OrderingTerm createOrderingTerm(SortCondition sort, IndexingTestProductTable table) {
+    final column = getColumnForField(sort.field.fieldName);
+    if (column == null) {
+      throw ArgumentError('Unknown field for sorting: ${sort.field.fieldName}');
+    }
+
+    return OrderingTerm(
+      expression: column,
+      mode: sort.direction == SortDirection.ascending
+          ? OrderingMode.asc
+          : OrderingMode.desc,
+    );
+  }
+
+  // Implementation of BaseDaoMixin methods
+  @override
+  Future<IndexingTestProduct?> getByIdTyped(String id, 
+   {QueryParams? queryParams}) async {
+    return await getById(id, queryParams: queryParams);
+  }
+
+  @override
+  Future<List<IndexingTestProduct>> getAllTyped({QueryParams? queryParams}) async {
+    return await getAll(queryParams: queryParams);
+  }
+
+  @override
+  Stream<IndexingTestProduct?> watchByIdTyped(String id, {QueryParams? queryParams}) {
+    return watchById(id, queryParams: queryParams);
+  }
+
+  @override
+  Stream<List<IndexingTestProduct>> watchAllTyped({QueryParams? queryParams}) {
+    return watchAll(queryParams: queryParams);
+  }
+
+  /// Returns all indexingtestproducts whose IDs are not in [excludedIds].
+  @override
+  Future<List<IndexingTestProduct>> getAllExcludingIds(
+    Set<String> excludedIds, {
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <IndexingTestProduct>[];
+    }
+    if (excludedIds.length <= 500) {
+      final query = select(indexingTestProductTable);
+      if (excludedIds.isNotEmpty) {
+        query.where((t) => t.id.isNotIn(excludedIds.toList()));
+      }
+      applyQueryParams(query, normalized.queryParams);
+      return query.get();
+    }
+    final query = select(indexingTestProductTable);
+    applyQueryParams(query, normalized.queryParams, applyPagination: false);
+    final rows = await query.get();
+    var filtered = rows.where((item) => !excludedIds.contains(item.id)).toList();
+    final pagination = normalized.queryParams.pagination;
+    if (pagination != null) {
+      final offset = pagination.offset ?? 0;
+      if (offset >= filtered.length) {
+        return <IndexingTestProduct>[];
+      }
+      if (offset > 0) {
+        filtered = filtered.sublist(offset);
+      }
+      final limit = pagination.limit;
+      if (limit != null && filtered.length > limit) {
+        filtered = filtered.sublist(0, limit);
+      }
+    }
+    return filtered;
+  }
+
+  /// Returns all indexingtestproducts that have no active (non-dead) sync queue entries.
+  @override
+  Future<List<IndexingTestProduct>>? tryGetAllWithoutPendingSyncOps({
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <IndexingTestProduct>[];
+    }
+    final query = select(indexingTestProductTable)
+      ..where((t) {
+        final pendingSubquery = selectOnly(attachedDatabase.syncQueueItems)
+          ..addColumns([const Constant(1)])
+          ..where(
+            attachedDatabase.syncQueueItems.modelType.equals('IndexingTestProduct') &
+                attachedDatabase.syncQueueItems.modelId.equalsExp(t.id) &
+                attachedDatabase.syncQueueItems.status.isNotIn(const ['dead']),
+          );
+        return notExistsQuery(pendingSubquery);
+      });
+    applyQueryParams(query, normalized.queryParams);
+    return query.get();
+  }
+
+  /// Delete all indexingtestproducts from the table
+  @override
+  Future<int> deleteAll() =>
+      delete(indexingTestProductTable).go();
+
+}
+
 
 /// Typed field selectors for LocalNote model
 class LocalNoteFields {
   /// Field selector for id
-  static const FieldSelector<String> id = FieldSelector<String>('id', String);
+  static const FieldSelector<String> id = 
+      FieldSelector<String>('id', String);
 
   /// Field selector for ownerId
-  static const FieldSelector<String> ownerId =
+  static const FieldSelector<String> ownerId = 
       FieldSelector<String>('ownerId', String);
 
   /// Field selector for content
-  static const FieldSelector<String> content =
+  static const FieldSelector<String> content = 
       FieldSelector<String>('content', String);
 
   /// Field selector for category
-  static const FieldSelector<String> category =
+  static const FieldSelector<String> category = 
       FieldSelector<String>('category', String);
 
   /// Field selector for lastSyncedAt
-  static const FieldSelector<DateTime> lastSyncedAt =
+  static const FieldSelector<DateTime> lastSyncedAt = 
       FieldSelector<DateTime>('lastSyncedAt', DateTime);
 
   /// Field selector for createdAt
-  static const FieldSelector<DateTime> createdAt =
+  static const FieldSelector<DateTime> createdAt = 
       FieldSelector<DateTime>('createdAt', DateTime);
 
   /// Field selector for updatedAt
-  static const FieldSelector<DateTime> updatedAt =
+  static const FieldSelector<DateTime> updatedAt = 
       FieldSelector<DateTime>('updatedAt', DateTime);
 
   /// Field selector for syncStatus
-  static const FieldSelector<SyncStatus> syncStatus =
+  static const FieldSelector<SyncStatus> syncStatus = 
       FieldSelector<SyncStatus>('syncStatus', SyncStatus);
+
 }
 
+
+
 /// Data Access Object for LocalNote operations
-///
+/// 
 /// Provides CRUD operations and query methods for LocalNote entities
 /// in the SQLite database using Drift ORM.
 @DriftAccessor(tables: [LocalNoteTable])
 class LocalNoteDao extends DatabaseAccessor<SynquillDatabase>
-    with
-        _$LocalNoteDaoMixin,
-        DaoHelpersMixin<LocalNoteTable, LocalNote>,
-        BaseDaoMixin<LocalNote> {
+    with _$LocalNoteDaoMixin,
+       DaoHelpersMixin<LocalNoteTable, LocalNote>, 
+       BaseDaoMixin<LocalNote> {
   /// Creates a new LocalNote DAO instance
   LocalNoteDao(super.attachedDatabase);
 
@@ -863,22 +2044,29 @@ class LocalNoteDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Get localnote data by ID
   Future<LocalNote?> getDataById(String id) =>
-      (select(localNoteTable)..where((t) => t.id.equals(id))).getSingleOrNull();
+      (select(localNoteTable)..where((t) =>
+        t.id.equals(id))).getSingleOrNull();
 
   /// Get all localnotes as model objects
   Future<List<LocalNote>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <LocalNote>[];
+    }
     final query = select(localNoteTable);
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     final dataList = await query.get();
     return dataList;
   }
 
   /// Get localnote by ID as model object
   Future<LocalNote?> getById(String id, {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return null;
+    }
     final query = select(localNoteTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     final data = await query.getSingleOrNull();
     return data;
   }
@@ -890,13 +2078,13 @@ class LocalNoteDao extends DatabaseAccessor<SynquillDatabase>
   /// Save localnote model
   @override
   Future<LocalNote> saveModel(LocalNote model) async {
-    final companion = LocalNoteTableCompanion(
-        id: Value(model.id),
+    final companion = 
+     LocalNoteTableCompanion(id: Value(model.id),
         ownerId: Value(model.ownerId),
         content: Value(model.content),
         category: Value(model.category),
         lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
+        createdAt: Value.absentIfNull(model.createdAt),
         updatedAt: Value(model.updatedAt ?? DateTime.now()),
         syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
     await insertOrUpdate(companion);
@@ -910,17 +2098,23 @@ class LocalNoteDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Watch all localnotes as a stream
   Stream<List<LocalNote>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(<LocalNote>[]);
+    }
     final query = select(localNoteTable);
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     return query.watch();
   }
 
   /// Watch localnote by ID as a stream
   Stream<LocalNote?> watchById(String id, {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(null);
+    }
     final query = select(localNoteTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     return query.watchSingleOrNull();
   }
 
@@ -996,7 +2190,8 @@ class LocalNoteDao extends DatabaseAccessor<SynquillDatabase>
 
   // Implementation of BaseDaoMixin methods
   @override
-  Future<LocalNote?> getByIdTyped(String id, {QueryParams? queryParams}) async {
+  Future<LocalNote?> getByIdTyped(String id, 
+   {QueryParams? queryParams}) async {
     return await getById(id, queryParams: queryParams);
   }
 
@@ -1021,57 +2216,114 @@ class LocalNoteDao extends DatabaseAccessor<SynquillDatabase>
     Set<String> excludedIds, {
     QueryParams? queryParams,
   }) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <LocalNote>[];
+    }
+    if (excludedIds.length <= 500) {
+      final query = select(localNoteTable);
+      if (excludedIds.isNotEmpty) {
+        query.where((t) => t.id.isNotIn(excludedIds.toList()));
+      }
+      applyQueryParams(query, normalized.queryParams);
+      return query.get();
+    }
+    final query = select(localNoteTable);
+    applyQueryParams(query, normalized.queryParams, applyPagination: false);
+    final rows = await query.get();
+    var filtered = rows.where((item) => !excludedIds.contains(item.id)).toList();
+    final pagination = normalized.queryParams.pagination;
+    if (pagination != null) {
+      final offset = pagination.offset ?? 0;
+      if (offset >= filtered.length) {
+        return <LocalNote>[];
+      }
+      if (offset > 0) {
+        filtered = filtered.sublist(offset);
+      }
+      final limit = pagination.limit;
+      if (limit != null && filtered.length > limit) {
+        filtered = filtered.sublist(0, limit);
+      }
+    }
+    return filtered;
+  }
+
+  /// Returns all localnotes that have no active (non-dead) sync queue entries.
+  @override
+  Future<List<LocalNote>>? tryGetAllWithoutPendingSyncOps({
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <LocalNote>[];
+    }
     final query = select(localNoteTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
+      ..where((t) {
+        final pendingSubquery = selectOnly(attachedDatabase.syncQueueItems)
+          ..addColumns([const Constant(1)])
+          ..where(
+            attachedDatabase.syncQueueItems.modelType.equals('LocalNote') &
+                attachedDatabase.syncQueueItems.modelId.equalsExp(t.id) &
+                attachedDatabase.syncQueueItems.status.isNotIn(const ['dead']),
+          );
+        return notExistsQuery(pendingSubquery);
+      });
+    applyQueryParams(query, normalized.queryParams);
     return query.get();
   }
 
   /// Delete all localnotes from the table
   @override
-  Future<int> deleteAll() => delete(localNoteTable).go();
+  Future<int> deleteAll() =>
+      delete(localNoteTable).go();
+
 }
+
 
 /// Typed field selectors for PlainModel model
 class PlainModelFields {
   /// Field selector for id
-  static const FieldSelector<String> id = FieldSelector<String>('id', String);
+  static const FieldSelector<String> id = 
+      FieldSelector<String>('id', String);
 
   /// Field selector for name
-  static const FieldSelector<String> name =
+  static const FieldSelector<String> name = 
       FieldSelector<String>('name', String);
 
   /// Field selector for value
-  static const FieldSelector<int> value = FieldSelector<int>('value', int);
+  static const FieldSelector<int> value = 
+      FieldSelector<int>('value', int);
 
   /// Field selector for lastSyncedAt
-  static const FieldSelector<DateTime> lastSyncedAt =
+  static const FieldSelector<DateTime> lastSyncedAt = 
       FieldSelector<DateTime>('lastSyncedAt', DateTime);
 
   /// Field selector for createdAt
-  static const FieldSelector<DateTime> createdAt =
+  static const FieldSelector<DateTime> createdAt = 
       FieldSelector<DateTime>('createdAt', DateTime);
 
   /// Field selector for updatedAt
-  static const FieldSelector<DateTime> updatedAt =
+  static const FieldSelector<DateTime> updatedAt = 
       FieldSelector<DateTime>('updatedAt', DateTime);
 
   /// Field selector for syncStatus
-  static const FieldSelector<SyncStatus> syncStatus =
+  static const FieldSelector<SyncStatus> syncStatus = 
       FieldSelector<SyncStatus>('syncStatus', SyncStatus);
+
 }
 
+
+
 /// Data Access Object for PlainModel operations
-///
+/// 
 /// Provides CRUD operations and query methods for PlainModel entities
 /// in the SQLite database using Drift ORM.
 @DriftAccessor(tables: [PlainModelTable])
 class PlainModelDao extends DatabaseAccessor<SynquillDatabase>
-    with
-        _$PlainModelDaoMixin,
-        DaoHelpersMixin<PlainModelTable, PlainModel>,
-        BaseDaoMixin<PlainModel> {
+    with _$PlainModelDaoMixin,
+       DaoHelpersMixin<PlainModelTable, PlainModel>, 
+       BaseDaoMixin<PlainModel> {
   /// Creates a new PlainModel DAO instance
   PlainModelDao(super.attachedDatabase);
 
@@ -1080,23 +2332,29 @@ class PlainModelDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Get plainmodel data by ID
   Future<PlainModel?> getDataById(String id) =>
-      (select(plainModelTable)..where((t) => t.id.equals(id)))
-          .getSingleOrNull();
+      (select(plainModelTable)..where((t) =>
+        t.id.equals(id))).getSingleOrNull();
 
   /// Get all plainmodels as model objects
   Future<List<PlainModel>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <PlainModel>[];
+    }
     final query = select(plainModelTable);
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     final dataList = await query.get();
     return dataList;
   }
 
   /// Get plainmodel by ID as model object
   Future<PlainModel?> getById(String id, {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return null;
+    }
     final query = select(plainModelTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     final data = await query.getSingleOrNull();
     return data;
   }
@@ -1108,12 +2366,12 @@ class PlainModelDao extends DatabaseAccessor<SynquillDatabase>
   /// Save plainmodel model
   @override
   Future<PlainModel> saveModel(PlainModel model) async {
-    final companion = PlainModelTableCompanion(
-        id: Value(model.id),
+    final companion = 
+     PlainModelTableCompanion(id: Value(model.id),
         name: Value(model.name),
         value: Value(model.value),
         lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
+        createdAt: Value.absentIfNull(model.createdAt),
         updatedAt: Value(model.updatedAt ?? DateTime.now()),
         syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
     await insertOrUpdate(companion);
@@ -1127,17 +2385,23 @@ class PlainModelDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Watch all plainmodels as a stream
   Stream<List<PlainModel>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(<PlainModel>[]);
+    }
     final query = select(plainModelTable);
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     return query.watch();
   }
 
   /// Watch plainmodel by ID as a stream
   Stream<PlainModel?> watchById(String id, {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(null);
+    }
     final query = select(plainModelTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     return query.watchSingleOrNull();
   }
 
@@ -1209,8 +2473,8 @@ class PlainModelDao extends DatabaseAccessor<SynquillDatabase>
 
   // Implementation of BaseDaoMixin methods
   @override
-  Future<PlainModel?> getByIdTyped(String id,
-      {QueryParams? queryParams}) async {
+  Future<PlainModel?> getByIdTyped(String id, 
+   {QueryParams? queryParams}) async {
     return await getById(id, queryParams: queryParams);
   }
 
@@ -1235,138 +2499,224 @@ class PlainModelDao extends DatabaseAccessor<SynquillDatabase>
     Set<String> excludedIds, {
     QueryParams? queryParams,
   }) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <PlainModel>[];
+    }
+    if (excludedIds.length <= 500) {
+      final query = select(plainModelTable);
+      if (excludedIds.isNotEmpty) {
+        query.where((t) => t.id.isNotIn(excludedIds.toList()));
+      }
+      applyQueryParams(query, normalized.queryParams);
+      return query.get();
+    }
+    final query = select(plainModelTable);
+    applyQueryParams(query, normalized.queryParams, applyPagination: false);
+    final rows = await query.get();
+    var filtered = rows.where((item) => !excludedIds.contains(item.id)).toList();
+    final pagination = normalized.queryParams.pagination;
+    if (pagination != null) {
+      final offset = pagination.offset ?? 0;
+      if (offset >= filtered.length) {
+        return <PlainModel>[];
+      }
+      if (offset > 0) {
+        filtered = filtered.sublist(offset);
+      }
+      final limit = pagination.limit;
+      if (limit != null && filtered.length > limit) {
+        filtered = filtered.sublist(0, limit);
+      }
+    }
+    return filtered;
+  }
+
+  /// Returns all plainmodels that have no active (non-dead) sync queue entries.
+  @override
+  Future<List<PlainModel>>? tryGetAllWithoutPendingSyncOps({
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <PlainModel>[];
+    }
     final query = select(plainModelTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
+      ..where((t) {
+        final pendingSubquery = selectOnly(attachedDatabase.syncQueueItems)
+          ..addColumns([const Constant(1)])
+          ..where(
+            attachedDatabase.syncQueueItems.modelType.equals('PlainModel') &
+                attachedDatabase.syncQueueItems.modelId.equalsExp(t.id) &
+                attachedDatabase.syncQueueItems.status.isNotIn(const ['dead']),
+          );
+        return notExistsQuery(pendingSubquery);
+      });
+    applyQueryParams(query, normalized.queryParams);
     return query.get();
   }
 
   /// Delete all plainmodels from the table
   @override
-  Future<int> deleteAll() => delete(plainModelTable).go();
+  Future<int> deleteAll() =>
+      delete(plainModelTable).go();
+
 }
 
-/// Typed field selectors for User model
-class UserFields {
-  /// Field selector for id
-  static const FieldSelector<String> id = FieldSelector<String>('id', String);
 
-  /// Field selector for name
-  static const FieldSelector<String> name =
-      FieldSelector<String>('name', String);
+/// Typed field selectors for Post model
+class PostFields {
+  /// Field selector for id
+  static const FieldSelector<String> id = 
+      FieldSelector<String>('id', String);
+
+  /// Field selector for title
+  static const FieldSelector<String> title = 
+      FieldSelector<String>('title', String);
+
+  /// Field selector for body
+  static const FieldSelector<String> body = 
+      FieldSelector<String>('body', String);
+
+  /// Field selector for userId
+  static const FieldSelector<String> userId = 
+      FieldSelector<String>('userId', String);
 
   /// Field selector for lastSyncedAt
-  static const FieldSelector<DateTime> lastSyncedAt =
+  static const FieldSelector<DateTime> lastSyncedAt = 
       FieldSelector<DateTime>('lastSyncedAt', DateTime);
 
   /// Field selector for createdAt
-  static const FieldSelector<DateTime> createdAt =
+  static const FieldSelector<DateTime> createdAt = 
       FieldSelector<DateTime>('createdAt', DateTime);
 
   /// Field selector for updatedAt
-  static const FieldSelector<DateTime> updatedAt =
+  static const FieldSelector<DateTime> updatedAt = 
       FieldSelector<DateTime>('updatedAt', DateTime);
 
   /// Field selector for syncStatus
-  static const FieldSelector<SyncStatus> syncStatus =
+  static const FieldSelector<SyncStatus> syncStatus = 
       FieldSelector<SyncStatus>('syncStatus', SyncStatus);
+
 }
 
-/// Data Access Object for User operations
-///
-/// Provides CRUD operations and query methods for User entities
+
+
+/// Data Access Object for Post operations
+/// 
+/// Provides CRUD operations and query methods for Post entities
 /// in the SQLite database using Drift ORM.
-@DriftAccessor(tables: [UserTable])
-class UserDao extends DatabaseAccessor<SynquillDatabase>
-    with _$UserDaoMixin, DaoHelpersMixin<UserTable, User>, BaseDaoMixin<User> {
-  /// Creates a new User DAO instance
-  UserDao(super.attachedDatabase);
+@DriftAccessor(tables: [PostTable])
+class PostDao extends DatabaseAccessor<SynquillDatabase>
+    with _$PostDaoMixin,
+       DaoHelpersMixin<PostTable, Post>, 
+       BaseDaoMixin<Post> {
+  /// Creates a new Post DAO instance
+  PostDao(super.attachedDatabase);
 
-  /// Get all users as Drift data
-  Future<List<User>> getAllData() => select(userTable).get();
+  /// Get all posts as Drift data
+  Future<List<Post>> getAllData() => select(postTable).get();
 
-  /// Get user data by ID
-  Future<User?> getDataById(String id) =>
-      (select(userTable)..where((t) => t.id.equals(id))).getSingleOrNull();
+  /// Get post data by ID
+  Future<Post?> getDataById(String id) =>
+      (select(postTable)..where((t) =>
+        t.id.equals(id))).getSingleOrNull();
 
-  /// Get all users as model objects
-  Future<List<User>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(userTable);
-    applyQueryParams(query, queryParams);
+  /// Get all posts as model objects
+  Future<List<Post>> getAll({QueryParams? queryParams}) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <Post>[];
+    }
+    final query = select(postTable);
+    applyQueryParams(query, normalized.queryParams);
     final dataList = await query.get();
     return dataList;
   }
 
-  /// Get user by ID as model object
-  Future<User?> getById(String id, {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(userTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+  /// Get post by ID as model object
+  Future<Post?> getById(String id, {QueryParams? queryParams}) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return null;
+    }
+    final query = select(postTable)..where((t) => t.id.equals(id));
+    applyQueryParams(query, normalized.queryParams);
     final data = await query.getSingleOrNull();
     return data;
   }
 
-  /// Insert or update user
-  Future<int> insertOrUpdate(UserTableCompanion entry) =>
-      into(userTable).insertOnConflictUpdate(entry);
+  /// Insert or update post
+  Future<int> insertOrUpdate(PostTableCompanion entry) =>
+      into(postTable).insertOnConflictUpdate(entry);
 
-  /// Save user model
+  /// Save post model
   @override
-  Future<User> saveModel(User model) async {
-    final companion = UserTableCompanion(
-        id: Value(model.id),
-        name: Value(model.name),
+  Future<Post> saveModel(Post model) async {
+    final companion = 
+     PostTableCompanion(id: Value(model.id),
+        title: Value(model.title),
+        body: Value(model.body),
+        userId: Value(model.userId),
         lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
+        createdAt: Value.absentIfNull(model.createdAt),
         updatedAt: Value(model.updatedAt ?? DateTime.now()),
         syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
     await insertOrUpdate(companion);
     return model;
   }
 
-  /// Delete user by ID
+  /// Delete post by ID
   @override
   Future<int> deleteById(String id) =>
-      (delete(userTable)..where((t) => t.id.equals(id))).go();
+      (delete(postTable)..where((t) => t.id.equals(id))).go();
 
-  /// Watch all users as a stream
-  Stream<List<User>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(userTable);
-    applyQueryParams(query, queryParams);
+  /// Watch all posts as a stream
+  Stream<List<Post>> watchAll({QueryParams? queryParams}) {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(<Post>[]);
+    }
+    final query = select(postTable);
+    applyQueryParams(query, normalized.queryParams);
     return query.watch();
   }
 
-  /// Watch user by ID as a stream
-  Stream<User?> watchById(String id, {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(userTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+  /// Watch post by ID as a stream
+  Stream<Post?> watchById(String id, {QueryParams? queryParams}) {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(null);
+    }
+    final query = select(postTable)..where((t) => t.id.equals(id));
+    applyQueryParams(query, normalized.queryParams);
     return query.watchSingleOrNull();
   }
 
   /// The primary table this DAO operates on.
   @override
-  TableInfo<UserTable, User> get table => userTable;
+  TableInfo<PostTable, Post> get table => postTable;
 
   /// Get column expression for a field name
   @override
   Expression<Object>? getColumnForField(String fieldName) {
     switch (fieldName) {
       case 'id':
-        return userTable.id;
-      case 'name':
-        return userTable.name;
+        return postTable.id;
+      case 'title':
+        return postTable.title;
+      case 'body':
+        return postTable.body;
+      case 'userId':
+        return postTable.userId;
       case 'lastSyncedAt':
-        return userTable.lastSyncedAt;
+        return postTable.lastSyncedAt;
       case 'createdAt':
-        return userTable.createdAt;
+        return postTable.createdAt;
       case 'updatedAt':
-        return userTable.updatedAt;
+        return postTable.updatedAt;
       case 'syncStatus':
-        return userTable.syncStatus;
+        return postTable.syncStatus;
       default:
         return null;
     }
@@ -1378,7 +2728,11 @@ class UserDao extends DatabaseAccessor<SynquillDatabase>
     switch (fieldName) {
       case 'id':
         return 'String';
-      case 'name':
+      case 'title':
+        return 'String';
+      case 'body':
+        return 'String';
+      case 'userId':
         return 'String';
       case 'lastSyncedAt':
         return 'DateTime';
@@ -1395,7 +2749,7 @@ class UserDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Create ordering term for sorting
   @override
-  OrderingTerm createOrderingTerm(SortCondition sort, UserTable table) {
+  OrderingTerm createOrderingTerm(SortCondition sort, PostTable table) {
     final column = getColumnForField(sort.field.fieldName);
     if (column == null) {
       throw ArgumentError('Unknown field for sorting: ${sort.field.fieldName}');
@@ -1411,1261 +2765,257 @@ class UserDao extends DatabaseAccessor<SynquillDatabase>
 
   // Implementation of BaseDaoMixin methods
   @override
-  Future<User?> getByIdTyped(String id, {QueryParams? queryParams}) async {
+  Future<Post?> getByIdTyped(String id, 
+   {QueryParams? queryParams}) async {
     return await getById(id, queryParams: queryParams);
   }
 
   @override
-  Future<List<User>> getAllTyped({QueryParams? queryParams}) async {
+  Future<List<Post>> getAllTyped({QueryParams? queryParams}) async {
     return await getAll(queryParams: queryParams);
   }
 
   @override
-  Stream<User?> watchByIdTyped(String id, {QueryParams? queryParams}) {
+  Stream<Post?> watchByIdTyped(String id, {QueryParams? queryParams}) {
     return watchById(id, queryParams: queryParams);
   }
 
   @override
-  Stream<List<User>> watchAllTyped({QueryParams? queryParams}) {
+  Stream<List<Post>> watchAllTyped({QueryParams? queryParams}) {
     return watchAll(queryParams: queryParams);
   }
 
-  /// Returns all users whose IDs are not in [excludedIds].
+  /// Returns all posts whose IDs are not in [excludedIds].
   @override
-  Future<List<User>> getAllExcludingIds(
+  Future<List<Post>> getAllExcludingIds(
     Set<String> excludedIds, {
     QueryParams? queryParams,
   }) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(userTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <Post>[];
+    }
+    if (excludedIds.length <= 500) {
+      final query = select(postTable);
+      if (excludedIds.isNotEmpty) {
+        query.where((t) => t.id.isNotIn(excludedIds.toList()));
+      }
+      applyQueryParams(query, normalized.queryParams);
+      return query.get();
+    }
+    final query = select(postTable);
+    applyQueryParams(query, normalized.queryParams, applyPagination: false);
+    final rows = await query.get();
+    var filtered = rows.where((item) => !excludedIds.contains(item.id)).toList();
+    final pagination = normalized.queryParams.pagination;
+    if (pagination != null) {
+      final offset = pagination.offset ?? 0;
+      if (offset >= filtered.length) {
+        return <Post>[];
+      }
+      if (offset > 0) {
+        filtered = filtered.sublist(offset);
+      }
+      final limit = pagination.limit;
+      if (limit != null && filtered.length > limit) {
+        filtered = filtered.sublist(0, limit);
+      }
+    }
+    return filtered;
+  }
+
+  /// Returns all posts that have no active (non-dead) sync queue entries.
+  @override
+  Future<List<Post>>? tryGetAllWithoutPendingSyncOps({
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <Post>[];
+    }
+    final query = select(postTable)
+      ..where((t) {
+        final pendingSubquery = selectOnly(attachedDatabase.syncQueueItems)
+          ..addColumns([const Constant(1)])
+          ..where(
+            attachedDatabase.syncQueueItems.modelType.equals('Post') &
+                attachedDatabase.syncQueueItems.modelId.equalsExp(t.id) &
+                attachedDatabase.syncQueueItems.status.isNotIn(const ['dead']),
+          );
+        return notExistsQuery(pendingSubquery);
+      });
+    applyQueryParams(query, normalized.queryParams);
     return query.get();
   }
 
-  /// Delete all users from the table
+  /// Delete all posts from the table
   @override
-  Future<int> deleteAll() => delete(userTable).go();
+  Future<int> deleteAll() =>
+      delete(postTable).go();
+
 }
 
-/// Typed field selectors for IndexingTestProduct model
-class IndexingTestProductFields {
+
+/// Typed field selectors for Project model
+class ProjectFields {
   /// Field selector for id
-  static const FieldSelector<String> id = FieldSelector<String>('id', String);
+  static const FieldSelector<String> id = 
+      FieldSelector<String>('id', String);
 
   /// Field selector for name
-  static const FieldSelector<String> name =
-      FieldSelector<String>('name', String);
-
-  /// Field selector for categoryId
-  static const FieldSelector<String> categoryId =
-      FieldSelector<String>('categoryId', String);
-
-  /// Field selector for lastSyncedAt
-  static const FieldSelector<DateTime> lastSyncedAt =
-      FieldSelector<DateTime>('lastSyncedAt', DateTime);
-
-  /// Field selector for createdAt
-  static const FieldSelector<DateTime> createdAt =
-      FieldSelector<DateTime>('createdAt', DateTime);
-
-  /// Field selector for updatedAt
-  static const FieldSelector<DateTime> updatedAt =
-      FieldSelector<DateTime>('updatedAt', DateTime);
-
-  /// Field selector for syncStatus
-  static const FieldSelector<SyncStatus> syncStatus =
-      FieldSelector<SyncStatus>('syncStatus', SyncStatus);
-}
-
-/// Data Access Object for IndexingTestProduct operations
-///
-/// Provides CRUD operations and query methods for IndexingTestProduct entities
-/// in the SQLite database using Drift ORM.
-@DriftAccessor(tables: [IndexingTestProductTable])
-class IndexingTestProductDao extends DatabaseAccessor<SynquillDatabase>
-    with
-        _$IndexingTestProductDaoMixin,
-        DaoHelpersMixin<IndexingTestProductTable, IndexingTestProduct>,
-        BaseDaoMixin<IndexingTestProduct> {
-  /// Creates a new IndexingTestProduct DAO instance
-  IndexingTestProductDao(super.attachedDatabase);
-
-  /// Get all indexingtestproducts as Drift data
-  Future<List<IndexingTestProduct>> getAllData() =>
-      select(indexingTestProductTable).get();
-
-  /// Get indexingtestproduct data by ID
-  Future<IndexingTestProduct?> getDataById(String id) =>
-      (select(indexingTestProductTable)..where((t) => t.id.equals(id)))
-          .getSingleOrNull();
-
-  /// Get all indexingtestproducts as model objects
-  Future<List<IndexingTestProduct>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(indexingTestProductTable);
-    applyQueryParams(query, queryParams);
-    final dataList = await query.get();
-    return dataList;
-  }
-
-  /// Get indexingtestproduct by ID as model object
-  Future<IndexingTestProduct?> getById(String id,
-      {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(indexingTestProductTable)
-      ..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
-    final data = await query.getSingleOrNull();
-    return data;
-  }
-
-  /// Insert or update indexingtestproduct
-  Future<int> insertOrUpdate(IndexingTestProductTableCompanion entry) =>
-      into(indexingTestProductTable).insertOnConflictUpdate(entry);
-
-  /// Save indexingtestproduct model
-  @override
-  Future<IndexingTestProduct> saveModel(IndexingTestProduct model) async {
-    final companion = IndexingTestProductTableCompanion(
-        id: Value(model.id),
-        name: Value(model.name),
-        categoryId: Value(model.categoryId),
-        lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
-        updatedAt: Value(model.updatedAt ?? DateTime.now()),
-        syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
-    await insertOrUpdate(companion);
-    return model;
-  }
-
-  /// Delete indexingtestproduct by ID
-  @override
-  Future<int> deleteById(String id) =>
-      (delete(indexingTestProductTable)..where((t) => t.id.equals(id))).go();
-
-  /// Watch all indexingtestproducts as a stream
-  Stream<List<IndexingTestProduct>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(indexingTestProductTable);
-    applyQueryParams(query, queryParams);
-    return query.watch();
-  }
-
-  /// Watch indexingtestproduct by ID as a stream
-  Stream<IndexingTestProduct?> watchById(String id,
-      {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(indexingTestProductTable)
-      ..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
-    return query.watchSingleOrNull();
-  }
-
-  /// The primary table this DAO operates on.
-  @override
-  TableInfo<IndexingTestProductTable, IndexingTestProduct> get table =>
-      indexingTestProductTable;
-
-  /// Get column expression for a field name
-  @override
-  Expression<Object>? getColumnForField(String fieldName) {
-    switch (fieldName) {
-      case 'id':
-        return indexingTestProductTable.id;
-      case 'name':
-        return indexingTestProductTable.name;
-      case 'categoryId':
-        return indexingTestProductTable.categoryId;
-      case 'lastSyncedAt':
-        return indexingTestProductTable.lastSyncedAt;
-      case 'createdAt':
-        return indexingTestProductTable.createdAt;
-      case 'updatedAt':
-        return indexingTestProductTable.updatedAt;
-      case 'syncStatus':
-        return indexingTestProductTable.syncStatus;
-      default:
-        return null;
-    }
-  }
-
-  /// Get the data type for a field name
-  @override
-  String? getFieldType(String fieldName) {
-    switch (fieldName) {
-      case 'id':
-        return 'String';
-      case 'name':
-        return 'String';
-      case 'categoryId':
-        return 'String';
-      case 'lastSyncedAt':
-        return 'DateTime';
-      case 'createdAt':
-        return 'DateTime';
-      case 'updatedAt':
-        return 'DateTime';
-      case 'syncStatus':
-        return 'SyncStatus';
-      default:
-        return null;
-    }
-  }
-
-  /// Create ordering term for sorting
-  @override
-  OrderingTerm createOrderingTerm(
-      SortCondition sort, IndexingTestProductTable table) {
-    final column = getColumnForField(sort.field.fieldName);
-    if (column == null) {
-      throw ArgumentError('Unknown field for sorting: ${sort.field.fieldName}');
-    }
-
-    return OrderingTerm(
-      expression: column,
-      mode: sort.direction == SortDirection.ascending
-          ? OrderingMode.asc
-          : OrderingMode.desc,
-    );
-  }
-
-  // Implementation of BaseDaoMixin methods
-  @override
-  Future<IndexingTestProduct?> getByIdTyped(String id,
-      {QueryParams? queryParams}) async {
-    return await getById(id, queryParams: queryParams);
-  }
-
-  @override
-  Future<List<IndexingTestProduct>> getAllTyped(
-      {QueryParams? queryParams}) async {
-    return await getAll(queryParams: queryParams);
-  }
-
-  @override
-  Stream<IndexingTestProduct?> watchByIdTyped(String id,
-      {QueryParams? queryParams}) {
-    return watchById(id, queryParams: queryParams);
-  }
-
-  @override
-  Stream<List<IndexingTestProduct>> watchAllTyped({QueryParams? queryParams}) {
-    return watchAll(queryParams: queryParams);
-  }
-
-  /// Returns all indexingtestproducts whose IDs are not in [excludedIds].
-  @override
-  Future<List<IndexingTestProduct>> getAllExcludingIds(
-    Set<String> excludedIds, {
-    QueryParams? queryParams,
-  }) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(indexingTestProductTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
-    return query.get();
-  }
-
-  /// Delete all indexingtestproducts from the table
-  @override
-  Future<int> deleteAll() => delete(indexingTestProductTable).go();
-}
-
-/// Typed field selectors for IndexingTestCategory model
-class IndexingTestCategoryFields {
-  /// Field selector for id
-  static const FieldSelector<String> id = FieldSelector<String>('id', String);
-
-  /// Field selector for name
-  static const FieldSelector<String> name =
-      FieldSelector<String>('name', String);
-
-  /// Field selector for lastSyncedAt
-  static const FieldSelector<DateTime> lastSyncedAt =
-      FieldSelector<DateTime>('lastSyncedAt', DateTime);
-
-  /// Field selector for createdAt
-  static const FieldSelector<DateTime> createdAt =
-      FieldSelector<DateTime>('createdAt', DateTime);
-
-  /// Field selector for updatedAt
-  static const FieldSelector<DateTime> updatedAt =
-      FieldSelector<DateTime>('updatedAt', DateTime);
-
-  /// Field selector for syncStatus
-  static const FieldSelector<SyncStatus> syncStatus =
-      FieldSelector<SyncStatus>('syncStatus', SyncStatus);
-}
-
-/// Data Access Object for IndexingTestCategory operations
-///
-/// Provides CRUD operations and query methods for IndexingTestCategory entities
-/// in the SQLite database using Drift ORM.
-@DriftAccessor(tables: [IndexingTestCategoryTable])
-class IndexingTestCategoryDao extends DatabaseAccessor<SynquillDatabase>
-    with
-        _$IndexingTestCategoryDaoMixin,
-        DaoHelpersMixin<IndexingTestCategoryTable, IndexingTestCategory>,
-        BaseDaoMixin<IndexingTestCategory> {
-  /// Creates a new IndexingTestCategory DAO instance
-  IndexingTestCategoryDao(super.attachedDatabase);
-
-  /// Get all indexingtestcategorys as Drift data
-  Future<List<IndexingTestCategory>> getAllData() =>
-      select(indexingTestCategoryTable).get();
-
-  /// Get indexingtestcategory data by ID
-  Future<IndexingTestCategory?> getDataById(String id) =>
-      (select(indexingTestCategoryTable)..where((t) => t.id.equals(id)))
-          .getSingleOrNull();
-
-  /// Get all indexingtestcategorys as model objects
-  Future<List<IndexingTestCategory>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(indexingTestCategoryTable);
-    applyQueryParams(query, queryParams);
-    final dataList = await query.get();
-    return dataList;
-  }
-
-  /// Get indexingtestcategory by ID as model object
-  Future<IndexingTestCategory?> getById(String id,
-      {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(indexingTestCategoryTable)
-      ..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
-    final data = await query.getSingleOrNull();
-    return data;
-  }
-
-  /// Insert or update indexingtestcategory
-  Future<int> insertOrUpdate(IndexingTestCategoryTableCompanion entry) =>
-      into(indexingTestCategoryTable).insertOnConflictUpdate(entry);
-
-  /// Save indexingtestcategory model
-  @override
-  Future<IndexingTestCategory> saveModel(IndexingTestCategory model) async {
-    final companion = IndexingTestCategoryTableCompanion(
-        id: Value(model.id),
-        name: Value(model.name),
-        lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
-        updatedAt: Value(model.updatedAt ?? DateTime.now()),
-        syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
-    await insertOrUpdate(companion);
-    return model;
-  }
-
-  /// Delete indexingtestcategory by ID
-  @override
-  Future<int> deleteById(String id) =>
-      (delete(indexingTestCategoryTable)..where((t) => t.id.equals(id))).go();
-
-  /// Watch all indexingtestcategorys as a stream
-  Stream<List<IndexingTestCategory>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(indexingTestCategoryTable);
-    applyQueryParams(query, queryParams);
-    return query.watch();
-  }
-
-  /// Watch indexingtestcategory by ID as a stream
-  Stream<IndexingTestCategory?> watchById(String id,
-      {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(indexingTestCategoryTable)
-      ..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
-    return query.watchSingleOrNull();
-  }
-
-  /// The primary table this DAO operates on.
-  @override
-  TableInfo<IndexingTestCategoryTable, IndexingTestCategory> get table =>
-      indexingTestCategoryTable;
-
-  /// Get column expression for a field name
-  @override
-  Expression<Object>? getColumnForField(String fieldName) {
-    switch (fieldName) {
-      case 'id':
-        return indexingTestCategoryTable.id;
-      case 'name':
-        return indexingTestCategoryTable.name;
-      case 'lastSyncedAt':
-        return indexingTestCategoryTable.lastSyncedAt;
-      case 'createdAt':
-        return indexingTestCategoryTable.createdAt;
-      case 'updatedAt':
-        return indexingTestCategoryTable.updatedAt;
-      case 'syncStatus':
-        return indexingTestCategoryTable.syncStatus;
-      default:
-        return null;
-    }
-  }
-
-  /// Get the data type for a field name
-  @override
-  String? getFieldType(String fieldName) {
-    switch (fieldName) {
-      case 'id':
-        return 'String';
-      case 'name':
-        return 'String';
-      case 'lastSyncedAt':
-        return 'DateTime';
-      case 'createdAt':
-        return 'DateTime';
-      case 'updatedAt':
-        return 'DateTime';
-      case 'syncStatus':
-        return 'SyncStatus';
-      default:
-        return null;
-    }
-  }
-
-  /// Create ordering term for sorting
-  @override
-  OrderingTerm createOrderingTerm(
-      SortCondition sort, IndexingTestCategoryTable table) {
-    final column = getColumnForField(sort.field.fieldName);
-    if (column == null) {
-      throw ArgumentError('Unknown field for sorting: ${sort.field.fieldName}');
-    }
-
-    return OrderingTerm(
-      expression: column,
-      mode: sort.direction == SortDirection.ascending
-          ? OrderingMode.asc
-          : OrderingMode.desc,
-    );
-  }
-
-  // Implementation of BaseDaoMixin methods
-  @override
-  Future<IndexingTestCategory?> getByIdTyped(String id,
-      {QueryParams? queryParams}) async {
-    return await getById(id, queryParams: queryParams);
-  }
-
-  @override
-  Future<List<IndexingTestCategory>> getAllTyped(
-      {QueryParams? queryParams}) async {
-    return await getAll(queryParams: queryParams);
-  }
-
-  @override
-  Stream<IndexingTestCategory?> watchByIdTyped(String id,
-      {QueryParams? queryParams}) {
-    return watchById(id, queryParams: queryParams);
-  }
-
-  @override
-  Stream<List<IndexingTestCategory>> watchAllTyped({QueryParams? queryParams}) {
-    return watchAll(queryParams: queryParams);
-  }
-
-  /// Returns all indexingtestcategorys whose IDs are not in [excludedIds].
-  @override
-  Future<List<IndexingTestCategory>> getAllExcludingIds(
-    Set<String> excludedIds, {
-    QueryParams? queryParams,
-  }) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(indexingTestCategoryTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
-    return query.get();
-  }
-
-  /// Delete all indexingtestcategorys from the table
-  @override
-  Future<int> deleteAll() => delete(indexingTestCategoryTable).go();
-}
-
-/// Typed field selectors for InvalidProduct model
-class InvalidProductFields {
-  /// Field selector for id
-  static const FieldSelector<String> id = FieldSelector<String>('id', String);
-
-  /// Field selector for name
-  static const FieldSelector<String> name =
-      FieldSelector<String>('name', String);
-
-  /// Field selector for categoryId
-  static const FieldSelector<String> categoryId =
-      FieldSelector<String>('categoryId', String);
-
-  /// Field selector for lastSyncedAt
-  static const FieldSelector<DateTime> lastSyncedAt =
-      FieldSelector<DateTime>('lastSyncedAt', DateTime);
-
-  /// Field selector for createdAt
-  static const FieldSelector<DateTime> createdAt =
-      FieldSelector<DateTime>('createdAt', DateTime);
-
-  /// Field selector for updatedAt
-  static const FieldSelector<DateTime> updatedAt =
-      FieldSelector<DateTime>('updatedAt', DateTime);
-
-  /// Field selector for syncStatus
-  static const FieldSelector<SyncStatus> syncStatus =
-      FieldSelector<SyncStatus>('syncStatus', SyncStatus);
-}
-
-/// Data Access Object for InvalidProduct operations
-///
-/// Provides CRUD operations and query methods for InvalidProduct entities
-/// in the SQLite database using Drift ORM.
-@DriftAccessor(tables: [InvalidProductTable])
-class InvalidProductDao extends DatabaseAccessor<SynquillDatabase>
-    with
-        _$InvalidProductDaoMixin,
-        DaoHelpersMixin<InvalidProductTable, InvalidProduct>,
-        BaseDaoMixin<InvalidProduct> {
-  /// Creates a new InvalidProduct DAO instance
-  InvalidProductDao(super.attachedDatabase);
-
-  /// Get all invalidproducts as Drift data
-  Future<List<InvalidProduct>> getAllData() =>
-      select(invalidProductTable).get();
-
-  /// Get invalidproduct data by ID
-  Future<InvalidProduct?> getDataById(String id) =>
-      (select(invalidProductTable)..where((t) => t.id.equals(id)))
-          .getSingleOrNull();
-
-  /// Get all invalidproducts as model objects
-  Future<List<InvalidProduct>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(invalidProductTable);
-    applyQueryParams(query, queryParams);
-    final dataList = await query.get();
-    return dataList;
-  }
-
-  /// Get invalidproduct by ID as model object
-  Future<InvalidProduct?> getById(String id, {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(invalidProductTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
-    final data = await query.getSingleOrNull();
-    return data;
-  }
-
-  /// Insert or update invalidproduct
-  Future<int> insertOrUpdate(InvalidProductTableCompanion entry) =>
-      into(invalidProductTable).insertOnConflictUpdate(entry);
-
-  /// Save invalidproduct model
-  @override
-  Future<InvalidProduct> saveModel(InvalidProduct model) async {
-    final companion = InvalidProductTableCompanion(
-        id: Value(model.id),
-        name: Value(model.name),
-        categoryId: Value(model.categoryId),
-        lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
-        updatedAt: Value(model.updatedAt ?? DateTime.now()),
-        syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
-    await insertOrUpdate(companion);
-    return model;
-  }
-
-  /// Delete invalidproduct by ID
-  @override
-  Future<int> deleteById(String id) =>
-      (delete(invalidProductTable)..where((t) => t.id.equals(id))).go();
-
-  /// Watch all invalidproducts as a stream
-  Stream<List<InvalidProduct>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(invalidProductTable);
-    applyQueryParams(query, queryParams);
-    return query.watch();
-  }
-
-  /// Watch invalidproduct by ID as a stream
-  Stream<InvalidProduct?> watchById(String id, {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(invalidProductTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
-    return query.watchSingleOrNull();
-  }
-
-  /// The primary table this DAO operates on.
-  @override
-  TableInfo<InvalidProductTable, InvalidProduct> get table =>
-      invalidProductTable;
-
-  /// Get column expression for a field name
-  @override
-  Expression<Object>? getColumnForField(String fieldName) {
-    switch (fieldName) {
-      case 'id':
-        return invalidProductTable.id;
-      case 'name':
-        return invalidProductTable.name;
-      case 'categoryId':
-        return invalidProductTable.categoryId;
-      case 'lastSyncedAt':
-        return invalidProductTable.lastSyncedAt;
-      case 'createdAt':
-        return invalidProductTable.createdAt;
-      case 'updatedAt':
-        return invalidProductTable.updatedAt;
-      case 'syncStatus':
-        return invalidProductTable.syncStatus;
-      default:
-        return null;
-    }
-  }
-
-  /// Get the data type for a field name
-  @override
-  String? getFieldType(String fieldName) {
-    switch (fieldName) {
-      case 'id':
-        return 'String';
-      case 'name':
-        return 'String';
-      case 'categoryId':
-        return 'String';
-      case 'lastSyncedAt':
-        return 'DateTime';
-      case 'createdAt':
-        return 'DateTime';
-      case 'updatedAt':
-        return 'DateTime';
-      case 'syncStatus':
-        return 'SyncStatus';
-      default:
-        return null;
-    }
-  }
-
-  /// Create ordering term for sorting
-  @override
-  OrderingTerm createOrderingTerm(
-      SortCondition sort, InvalidProductTable table) {
-    final column = getColumnForField(sort.field.fieldName);
-    if (column == null) {
-      throw ArgumentError('Unknown field for sorting: ${sort.field.fieldName}');
-    }
-
-    return OrderingTerm(
-      expression: column,
-      mode: sort.direction == SortDirection.ascending
-          ? OrderingMode.asc
-          : OrderingMode.desc,
-    );
-  }
-
-  // Implementation of BaseDaoMixin methods
-  @override
-  Future<InvalidProduct?> getByIdTyped(String id,
-      {QueryParams? queryParams}) async {
-    return await getById(id, queryParams: queryParams);
-  }
-
-  @override
-  Future<List<InvalidProduct>> getAllTyped({QueryParams? queryParams}) async {
-    return await getAll(queryParams: queryParams);
-  }
-
-  @override
-  Stream<InvalidProduct?> watchByIdTyped(String id,
-      {QueryParams? queryParams}) {
-    return watchById(id, queryParams: queryParams);
-  }
-
-  @override
-  Stream<List<InvalidProduct>> watchAllTyped({QueryParams? queryParams}) {
-    return watchAll(queryParams: queryParams);
-  }
-
-  /// Returns all invalidproducts whose IDs are not in [excludedIds].
-  @override
-  Future<List<InvalidProduct>> getAllExcludingIds(
-    Set<String> excludedIds, {
-    QueryParams? queryParams,
-  }) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(invalidProductTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
-    return query.get();
-  }
-
-  /// Delete all invalidproducts from the table
-  @override
-  Future<int> deleteAll() => delete(invalidProductTable).go();
-}
-
-/// Typed field selectors for TestUser model
-class TestUserFields {
-  /// Field selector for id
-  static const FieldSelector<String> id = FieldSelector<String>('id', String);
-
-  /// Field selector for email
-  static const FieldSelector<String> email =
-      FieldSelector<String>('email', String);
-
-  /// Field selector for username
-  static const FieldSelector<String> username =
-      FieldSelector<String>('username', String);
-
-  /// Field selector for lastSyncedAt
-  static const FieldSelector<DateTime> lastSyncedAt =
-      FieldSelector<DateTime>('lastSyncedAt', DateTime);
-
-  /// Field selector for createdAt
-  static const FieldSelector<DateTime> createdAt =
-      FieldSelector<DateTime>('createdAt', DateTime);
-
-  /// Field selector for updatedAt
-  static const FieldSelector<DateTime> updatedAt =
-      FieldSelector<DateTime>('updatedAt', DateTime);
-
-  /// Field selector for syncStatus
-  static const FieldSelector<SyncStatus> syncStatus =
-      FieldSelector<SyncStatus>('syncStatus', SyncStatus);
-}
-
-/// Data Access Object for TestUser operations
-///
-/// Provides CRUD operations and query methods for TestUser entities
-/// in the SQLite database using Drift ORM.
-@DriftAccessor(tables: [TestUserTable])
-class TestUserDao extends DatabaseAccessor<SynquillDatabase>
-    with
-        _$TestUserDaoMixin,
-        DaoHelpersMixin<TestUserTable, TestUser>,
-        BaseDaoMixin<TestUser> {
-  /// Creates a new TestUser DAO instance
-  TestUserDao(super.attachedDatabase);
-
-  /// Get all testusers as Drift data
-  Future<List<TestUser>> getAllData() => select(testUserTable).get();
-
-  /// Get testuser data by ID
-  Future<TestUser?> getDataById(String id) =>
-      (select(testUserTable)..where((t) => t.id.equals(id))).getSingleOrNull();
-
-  /// Get all testusers as model objects
-  Future<List<TestUser>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(testUserTable);
-    applyQueryParams(query, queryParams);
-    final dataList = await query.get();
-    return dataList;
-  }
-
-  /// Get testuser by ID as model object
-  Future<TestUser?> getById(String id, {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(testUserTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
-    final data = await query.getSingleOrNull();
-    return data;
-  }
-
-  /// Insert or update testuser
-  Future<int> insertOrUpdate(TestUserTableCompanion entry) =>
-      into(testUserTable).insertOnConflictUpdate(entry);
-
-  /// Save testuser model
-  @override
-  Future<TestUser> saveModel(TestUser model) async {
-    final companion = TestUserTableCompanion(
-        id: Value(model.id),
-        email: Value(model.email),
-        username: Value(model.username),
-        lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
-        updatedAt: Value(model.updatedAt ?? DateTime.now()),
-        syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
-    await insertOrUpdate(companion);
-    return model;
-  }
-
-  /// Delete testuser by ID
-  @override
-  Future<int> deleteById(String id) =>
-      (delete(testUserTable)..where((t) => t.id.equals(id))).go();
-
-  /// Watch all testusers as a stream
-  Stream<List<TestUser>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(testUserTable);
-    applyQueryParams(query, queryParams);
-    return query.watch();
-  }
-
-  /// Watch testuser by ID as a stream
-  Stream<TestUser?> watchById(String id, {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(testUserTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
-    return query.watchSingleOrNull();
-  }
-
-  /// The primary table this DAO operates on.
-  @override
-  TableInfo<TestUserTable, TestUser> get table => testUserTable;
-
-  /// Get column expression for a field name
-  @override
-  Expression<Object>? getColumnForField(String fieldName) {
-    switch (fieldName) {
-      case 'id':
-        return testUserTable.id;
-      case 'email':
-        return testUserTable.email;
-      case 'username':
-        return testUserTable.username;
-      case 'lastSyncedAt':
-        return testUserTable.lastSyncedAt;
-      case 'createdAt':
-        return testUserTable.createdAt;
-      case 'updatedAt':
-        return testUserTable.updatedAt;
-      case 'syncStatus':
-        return testUserTable.syncStatus;
-      default:
-        return null;
-    }
-  }
-
-  /// Get the data type for a field name
-  @override
-  String? getFieldType(String fieldName) {
-    switch (fieldName) {
-      case 'id':
-        return 'String';
-      case 'email':
-        return 'String';
-      case 'username':
-        return 'String';
-      case 'lastSyncedAt':
-        return 'DateTime';
-      case 'createdAt':
-        return 'DateTime';
-      case 'updatedAt':
-        return 'DateTime';
-      case 'syncStatus':
-        return 'SyncStatus';
-      default:
-        return null;
-    }
-  }
-
-  /// Create ordering term for sorting
-  @override
-  OrderingTerm createOrderingTerm(SortCondition sort, TestUserTable table) {
-    final column = getColumnForField(sort.field.fieldName);
-    if (column == null) {
-      throw ArgumentError('Unknown field for sorting: ${sort.field.fieldName}');
-    }
-
-    return OrderingTerm(
-      expression: column,
-      mode: sort.direction == SortDirection.ascending
-          ? OrderingMode.asc
-          : OrderingMode.desc,
-    );
-  }
-
-  // Implementation of BaseDaoMixin methods
-  @override
-  Future<TestUser?> getByIdTyped(String id, {QueryParams? queryParams}) async {
-    return await getById(id, queryParams: queryParams);
-  }
-
-  @override
-  Future<List<TestUser>> getAllTyped({QueryParams? queryParams}) async {
-    return await getAll(queryParams: queryParams);
-  }
-
-  @override
-  Stream<TestUser?> watchByIdTyped(String id, {QueryParams? queryParams}) {
-    return watchById(id, queryParams: queryParams);
-  }
-
-  @override
-  Stream<List<TestUser>> watchAllTyped({QueryParams? queryParams}) {
-    return watchAll(queryParams: queryParams);
-  }
-
-  /// Returns all testusers whose IDs are not in [excludedIds].
-  @override
-  Future<List<TestUser>> getAllExcludingIds(
-    Set<String> excludedIds, {
-    QueryParams? queryParams,
-  }) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(testUserTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
-    return query.get();
-  }
-
-  /// Delete all testusers from the table
-  @override
-  Future<int> deleteAll() => delete(testUserTable).go();
-}
-
-/// Typed field selectors for Category model
-class CategoryFields {
-  /// Field selector for id
-  static const FieldSelector<String> id = FieldSelector<String>('id', String);
-
-  /// Field selector for name
-  static const FieldSelector<String> name =
-      FieldSelector<String>('name', String);
-
-  /// Field selector for color
-  static const FieldSelector<String> color =
-      FieldSelector<String>('color', String);
-
-  /// Field selector for lastSyncedAt
-  static const FieldSelector<DateTime> lastSyncedAt =
-      FieldSelector<DateTime>('lastSyncedAt', DateTime);
-
-  /// Field selector for createdAt
-  static const FieldSelector<DateTime> createdAt =
-      FieldSelector<DateTime>('createdAt', DateTime);
-
-  /// Field selector for updatedAt
-  static const FieldSelector<DateTime> updatedAt =
-      FieldSelector<DateTime>('updatedAt', DateTime);
-
-  /// Field selector for syncStatus
-  static const FieldSelector<SyncStatus> syncStatus =
-      FieldSelector<SyncStatus>('syncStatus', SyncStatus);
-}
-
-/// Data Access Object for Category operations
-///
-/// Provides CRUD operations and query methods for Category entities
-/// in the SQLite database using Drift ORM.
-@DriftAccessor(tables: [CategoryTable])
-class CategoryDao extends DatabaseAccessor<SynquillDatabase>
-    with
-        _$CategoryDaoMixin,
-        DaoHelpersMixin<CategoryTable, Category>,
-        BaseDaoMixin<Category> {
-  /// Creates a new Category DAO instance
-  CategoryDao(super.attachedDatabase);
-
-  /// Get all categorys as Drift data
-  Future<List<Category>> getAllData() => select(categoryTable).get();
-
-  /// Get category data by ID
-  Future<Category?> getDataById(String id) =>
-      (select(categoryTable)..where((t) => t.id.equals(id))).getSingleOrNull();
-
-  /// Get all categorys as model objects
-  Future<List<Category>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(categoryTable);
-    applyQueryParams(query, queryParams);
-    final dataList = await query.get();
-    return dataList;
-  }
-
-  /// Get category by ID as model object
-  Future<Category?> getById(String id, {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(categoryTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
-    final data = await query.getSingleOrNull();
-    return data;
-  }
-
-  /// Insert or update category
-  Future<int> insertOrUpdate(CategoryTableCompanion entry) =>
-      into(categoryTable).insertOnConflictUpdate(entry);
-
-  /// Save category model
-  @override
-  Future<Category> saveModel(Category model) async {
-    final companion = CategoryTableCompanion(
-        id: Value(model.id),
-        name: Value(model.name),
-        color: Value(model.color),
-        lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
-        updatedAt: Value(model.updatedAt ?? DateTime.now()),
-        syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
-    await insertOrUpdate(companion);
-    return model;
-  }
-
-  /// Delete category by ID
-  @override
-  Future<int> deleteById(String id) =>
-      (delete(categoryTable)..where((t) => t.id.equals(id))).go();
-
-  /// Watch all categorys as a stream
-  Stream<List<Category>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(categoryTable);
-    applyQueryParams(query, queryParams);
-    return query.watch();
-  }
-
-  /// Watch category by ID as a stream
-  Stream<Category?> watchById(String id, {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(categoryTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
-    return query.watchSingleOrNull();
-  }
-
-  /// The primary table this DAO operates on.
-  @override
-  TableInfo<CategoryTable, Category> get table => categoryTable;
-
-  /// Get column expression for a field name
-  @override
-  Expression<Object>? getColumnForField(String fieldName) {
-    switch (fieldName) {
-      case 'id':
-        return categoryTable.id;
-      case 'name':
-        return categoryTable.name;
-      case 'color':
-        return categoryTable.color;
-      case 'lastSyncedAt':
-        return categoryTable.lastSyncedAt;
-      case 'createdAt':
-        return categoryTable.createdAt;
-      case 'updatedAt':
-        return categoryTable.updatedAt;
-      case 'syncStatus':
-        return categoryTable.syncStatus;
-      default:
-        return null;
-    }
-  }
-
-  /// Get the data type for a field name
-  @override
-  String? getFieldType(String fieldName) {
-    switch (fieldName) {
-      case 'id':
-        return 'String';
-      case 'name':
-        return 'String';
-      case 'color':
-        return 'String';
-      case 'lastSyncedAt':
-        return 'DateTime';
-      case 'createdAt':
-        return 'DateTime';
-      case 'updatedAt':
-        return 'DateTime';
-      case 'syncStatus':
-        return 'SyncStatus';
-      default:
-        return null;
-    }
-  }
-
-  /// Create ordering term for sorting
-  @override
-  OrderingTerm createOrderingTerm(SortCondition sort, CategoryTable table) {
-    final column = getColumnForField(sort.field.fieldName);
-    if (column == null) {
-      throw ArgumentError('Unknown field for sorting: ${sort.field.fieldName}');
-    }
-
-    return OrderingTerm(
-      expression: column,
-      mode: sort.direction == SortDirection.ascending
-          ? OrderingMode.asc
-          : OrderingMode.desc,
-    );
-  }
-
-  // Implementation of BaseDaoMixin methods
-  @override
-  Future<Category?> getByIdTyped(String id, {QueryParams? queryParams}) async {
-    return await getById(id, queryParams: queryParams);
-  }
-
-  @override
-  Future<List<Category>> getAllTyped({QueryParams? queryParams}) async {
-    return await getAll(queryParams: queryParams);
-  }
-
-  @override
-  Stream<Category?> watchByIdTyped(String id, {QueryParams? queryParams}) {
-    return watchById(id, queryParams: queryParams);
-  }
-
-  @override
-  Stream<List<Category>> watchAllTyped({QueryParams? queryParams}) {
-    return watchAll(queryParams: queryParams);
-  }
-
-  /// Returns all categorys whose IDs are not in [excludedIds].
-  @override
-  Future<List<Category>> getAllExcludingIds(
-    Set<String> excludedIds, {
-    QueryParams? queryParams,
-  }) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(categoryTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
-    return query.get();
-  }
-
-  /// Delete all categorys from the table
-  @override
-  Future<int> deleteAll() => delete(categoryTable).go();
-}
-
-/// Typed field selectors for ServerTestModel model
-class ServerTestModelFields {
-  /// Field selector for id
-  static const FieldSelector<String> id = FieldSelector<String>('id', String);
-
-  /// Field selector for name
-  static const FieldSelector<String> name =
+  static const FieldSelector<String> name = 
       FieldSelector<String>('name', String);
 
   /// Field selector for description
-  static const FieldSelector<String> description =
+  static const FieldSelector<String> description = 
       FieldSelector<String>('description', String);
 
+  /// Field selector for ownerId
+  static const FieldSelector<String> ownerId = 
+      FieldSelector<String>('ownerId', String);
+
+  /// Field selector for categoryId
+  static const FieldSelector<String> categoryId = 
+      FieldSelector<String>('categoryId', String);
+
   /// Field selector for lastSyncedAt
-  static const FieldSelector<DateTime> lastSyncedAt =
+  static const FieldSelector<DateTime> lastSyncedAt = 
       FieldSelector<DateTime>('lastSyncedAt', DateTime);
 
   /// Field selector for createdAt
-  static const FieldSelector<DateTime> createdAt =
+  static const FieldSelector<DateTime> createdAt = 
       FieldSelector<DateTime>('createdAt', DateTime);
 
   /// Field selector for updatedAt
-  static const FieldSelector<DateTime> updatedAt =
+  static const FieldSelector<DateTime> updatedAt = 
       FieldSelector<DateTime>('updatedAt', DateTime);
 
   /// Field selector for syncStatus
-  static const FieldSelector<SyncStatus> syncStatus =
+  static const FieldSelector<SyncStatus> syncStatus = 
       FieldSelector<SyncStatus>('syncStatus', SyncStatus);
+
 }
 
-/// Data Access Object for ServerTestModel operations
-///
-/// Provides CRUD operations and query methods for ServerTestModel entities
+
+
+/// Data Access Object for Project operations
+/// 
+/// Provides CRUD operations and query methods for Project entities
 /// in the SQLite database using Drift ORM.
-@DriftAccessor(tables: [ServerTestModelTable])
-class ServerTestModelDao extends DatabaseAccessor<SynquillDatabase>
-    with
-        _$ServerTestModelDaoMixin,
-        DaoHelpersMixin<ServerTestModelTable, ServerTestModel>,
-        BaseDaoMixin<ServerTestModel> {
-  /// Creates a new ServerTestModel DAO instance
-  ServerTestModelDao(super.attachedDatabase);
+@DriftAccessor(tables: [ProjectTable])
+class ProjectDao extends DatabaseAccessor<SynquillDatabase>
+    with _$ProjectDaoMixin,
+       DaoHelpersMixin<ProjectTable, Project>, 
+       BaseDaoMixin<Project> {
+  /// Creates a new Project DAO instance
+  ProjectDao(super.attachedDatabase);
 
-  /// Get all servertestmodels as Drift data
-  Future<List<ServerTestModel>> getAllData() =>
-      select(serverTestModelTable).get();
+  /// Get all projects as Drift data
+  Future<List<Project>> getAllData() => select(projectTable).get();
 
-  /// Get servertestmodel data by ID
-  Future<ServerTestModel?> getDataById(String id) =>
-      (select(serverTestModelTable)..where((t) => t.id.equals(id)))
-          .getSingleOrNull();
+  /// Get project data by ID
+  Future<Project?> getDataById(String id) =>
+      (select(projectTable)..where((t) =>
+        t.id.equals(id))).getSingleOrNull();
 
-  /// Get all servertestmodels as model objects
-  Future<List<ServerTestModel>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(serverTestModelTable);
-    applyQueryParams(query, queryParams);
+  /// Get all projects as model objects
+  Future<List<Project>> getAll({QueryParams? queryParams}) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <Project>[];
+    }
+    final query = select(projectTable);
+    applyQueryParams(query, normalized.queryParams);
     final dataList = await query.get();
     return dataList;
   }
 
-  /// Get servertestmodel by ID as model object
-  Future<ServerTestModel?> getById(String id,
-      {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(serverTestModelTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+  /// Get project by ID as model object
+  Future<Project?> getById(String id, {QueryParams? queryParams}) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return null;
+    }
+    final query = select(projectTable)..where((t) => t.id.equals(id));
+    applyQueryParams(query, normalized.queryParams);
     final data = await query.getSingleOrNull();
     return data;
   }
 
-  /// Insert or update servertestmodel
-  Future<int> insertOrUpdate(ServerTestModelTableCompanion entry) =>
-      into(serverTestModelTable).insertOnConflictUpdate(entry);
+  /// Insert or update project
+  Future<int> insertOrUpdate(ProjectTableCompanion entry) =>
+      into(projectTable).insertOnConflictUpdate(entry);
 
-  /// Save servertestmodel model
+  /// Save project model
   @override
-  Future<ServerTestModel> saveModel(ServerTestModel model) async {
-    final companion = ServerTestModelTableCompanion(
-        id: Value(model.id),
+  Future<Project> saveModel(Project model) async {
+    final companion = 
+     ProjectTableCompanion(id: Value(model.id),
         name: Value(model.name),
         description: Value(model.description),
+        ownerId: Value(model.ownerId),
+        categoryId: Value(model.categoryId),
         lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
+        createdAt: Value.absentIfNull(model.createdAt),
         updatedAt: Value(model.updatedAt ?? DateTime.now()),
         syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
     await insertOrUpdate(companion);
     return model;
   }
 
-  /// Delete servertestmodel by ID
+  /// Delete project by ID
   @override
   Future<int> deleteById(String id) =>
-      (delete(serverTestModelTable)..where((t) => t.id.equals(id))).go();
+      (delete(projectTable)..where((t) => t.id.equals(id))).go();
 
-  /// Watch all servertestmodels as a stream
-  Stream<List<ServerTestModel>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(serverTestModelTable);
-    applyQueryParams(query, queryParams);
+  /// Watch all projects as a stream
+  Stream<List<Project>> watchAll({QueryParams? queryParams}) {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(<Project>[]);
+    }
+    final query = select(projectTable);
+    applyQueryParams(query, normalized.queryParams);
     return query.watch();
   }
 
-  /// Watch servertestmodel by ID as a stream
-  Stream<ServerTestModel?> watchById(String id, {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(serverTestModelTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+  /// Watch project by ID as a stream
+  Stream<Project?> watchById(String id, {QueryParams? queryParams}) {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(null);
+    }
+    final query = select(projectTable)..where((t) => t.id.equals(id));
+    applyQueryParams(query, normalized.queryParams);
     return query.watchSingleOrNull();
   }
 
   /// The primary table this DAO operates on.
   @override
-  TableInfo<ServerTestModelTable, ServerTestModel> get table =>
-      serverTestModelTable;
+  TableInfo<ProjectTable, Project> get table => projectTable;
 
   /// Get column expression for a field name
   @override
   Expression<Object>? getColumnForField(String fieldName) {
     switch (fieldName) {
       case 'id':
-        return serverTestModelTable.id;
+        return projectTable.id;
       case 'name':
-        return serverTestModelTable.name;
+        return projectTable.name;
       case 'description':
-        return serverTestModelTable.description;
+        return projectTable.description;
+      case 'ownerId':
+        return projectTable.ownerId;
+      case 'categoryId':
+        return projectTable.categoryId;
       case 'lastSyncedAt':
-        return serverTestModelTable.lastSyncedAt;
+        return projectTable.lastSyncedAt;
       case 'createdAt':
-        return serverTestModelTable.createdAt;
+        return projectTable.createdAt;
       case 'updatedAt':
-        return serverTestModelTable.updatedAt;
+        return projectTable.updatedAt;
       case 'syncStatus':
-        return serverTestModelTable.syncStatus;
+        return projectTable.syncStatus;
       default:
         return null;
     }
@@ -2681,216 +3031,9 @@ class ServerTestModelDao extends DatabaseAccessor<SynquillDatabase>
         return 'String';
       case 'description':
         return 'String';
-      case 'lastSyncedAt':
-        return 'DateTime';
-      case 'createdAt':
-        return 'DateTime';
-      case 'updatedAt':
-        return 'DateTime';
-      case 'syncStatus':
-        return 'SyncStatus';
-      default:
-        return null;
-    }
-  }
-
-  /// Create ordering term for sorting
-  @override
-  OrderingTerm createOrderingTerm(
-      SortCondition sort, ServerTestModelTable table) {
-    final column = getColumnForField(sort.field.fieldName);
-    if (column == null) {
-      throw ArgumentError('Unknown field for sorting: ${sort.field.fieldName}');
-    }
-
-    return OrderingTerm(
-      expression: column,
-      mode: sort.direction == SortDirection.ascending
-          ? OrderingMode.asc
-          : OrderingMode.desc,
-    );
-  }
-
-  // Implementation of BaseDaoMixin methods
-  @override
-  Future<ServerTestModel?> getByIdTyped(String id,
-      {QueryParams? queryParams}) async {
-    return await getById(id, queryParams: queryParams);
-  }
-
-  @override
-  Future<List<ServerTestModel>> getAllTyped({QueryParams? queryParams}) async {
-    return await getAll(queryParams: queryParams);
-  }
-
-  @override
-  Stream<ServerTestModel?> watchByIdTyped(String id,
-      {QueryParams? queryParams}) {
-    return watchById(id, queryParams: queryParams);
-  }
-
-  @override
-  Stream<List<ServerTestModel>> watchAllTyped({QueryParams? queryParams}) {
-    return watchAll(queryParams: queryParams);
-  }
-
-  /// Returns all servertestmodels whose IDs are not in [excludedIds].
-  @override
-  Future<List<ServerTestModel>> getAllExcludingIds(
-    Set<String> excludedIds, {
-    QueryParams? queryParams,
-  }) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(serverTestModelTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
-    return query.get();
-  }
-
-  /// Delete all servertestmodels from the table
-  @override
-  Future<int> deleteAll() => delete(serverTestModelTable).go();
-}
-
-/// Typed field selectors for ClientTestModel model
-class ClientTestModelFields {
-  /// Field selector for id
-  static const FieldSelector<String> id = FieldSelector<String>('id', String);
-
-  /// Field selector for name
-  static const FieldSelector<String> name =
-      FieldSelector<String>('name', String);
-
-  /// Field selector for lastSyncedAt
-  static const FieldSelector<DateTime> lastSyncedAt =
-      FieldSelector<DateTime>('lastSyncedAt', DateTime);
-
-  /// Field selector for createdAt
-  static const FieldSelector<DateTime> createdAt =
-      FieldSelector<DateTime>('createdAt', DateTime);
-
-  /// Field selector for updatedAt
-  static const FieldSelector<DateTime> updatedAt =
-      FieldSelector<DateTime>('updatedAt', DateTime);
-
-  /// Field selector for syncStatus
-  static const FieldSelector<SyncStatus> syncStatus =
-      FieldSelector<SyncStatus>('syncStatus', SyncStatus);
-}
-
-/// Data Access Object for ClientTestModel operations
-///
-/// Provides CRUD operations and query methods for ClientTestModel entities
-/// in the SQLite database using Drift ORM.
-@DriftAccessor(tables: [ClientTestModelTable])
-class ClientTestModelDao extends DatabaseAccessor<SynquillDatabase>
-    with
-        _$ClientTestModelDaoMixin,
-        DaoHelpersMixin<ClientTestModelTable, ClientTestModel>,
-        BaseDaoMixin<ClientTestModel> {
-  /// Creates a new ClientTestModel DAO instance
-  ClientTestModelDao(super.attachedDatabase);
-
-  /// Get all clienttestmodels as Drift data
-  Future<List<ClientTestModel>> getAllData() =>
-      select(clientTestModelTable).get();
-
-  /// Get clienttestmodel data by ID
-  Future<ClientTestModel?> getDataById(String id) =>
-      (select(clientTestModelTable)..where((t) => t.id.equals(id)))
-          .getSingleOrNull();
-
-  /// Get all clienttestmodels as model objects
-  Future<List<ClientTestModel>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(clientTestModelTable);
-    applyQueryParams(query, queryParams);
-    final dataList = await query.get();
-    return dataList;
-  }
-
-  /// Get clienttestmodel by ID as model object
-  Future<ClientTestModel?> getById(String id,
-      {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(clientTestModelTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
-    final data = await query.getSingleOrNull();
-    return data;
-  }
-
-  /// Insert or update clienttestmodel
-  Future<int> insertOrUpdate(ClientTestModelTableCompanion entry) =>
-      into(clientTestModelTable).insertOnConflictUpdate(entry);
-
-  /// Save clienttestmodel model
-  @override
-  Future<ClientTestModel> saveModel(ClientTestModel model) async {
-    final companion = ClientTestModelTableCompanion(
-        id: Value(model.id),
-        name: Value(model.name),
-        lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
-        updatedAt: Value(model.updatedAt ?? DateTime.now()),
-        syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
-    await insertOrUpdate(companion);
-    return model;
-  }
-
-  /// Delete clienttestmodel by ID
-  @override
-  Future<int> deleteById(String id) =>
-      (delete(clientTestModelTable)..where((t) => t.id.equals(id))).go();
-
-  /// Watch all clienttestmodels as a stream
-  Stream<List<ClientTestModel>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(clientTestModelTable);
-    applyQueryParams(query, queryParams);
-    return query.watch();
-  }
-
-  /// Watch clienttestmodel by ID as a stream
-  Stream<ClientTestModel?> watchById(String id, {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(clientTestModelTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
-    return query.watchSingleOrNull();
-  }
-
-  /// The primary table this DAO operates on.
-  @override
-  TableInfo<ClientTestModelTable, ClientTestModel> get table =>
-      clientTestModelTable;
-
-  /// Get column expression for a field name
-  @override
-  Expression<Object>? getColumnForField(String fieldName) {
-    switch (fieldName) {
-      case 'id':
-        return clientTestModelTable.id;
-      case 'name':
-        return clientTestModelTable.name;
-      case 'lastSyncedAt':
-        return clientTestModelTable.lastSyncedAt;
-      case 'createdAt':
-        return clientTestModelTable.createdAt;
-      case 'updatedAt':
-        return clientTestModelTable.updatedAt;
-      case 'syncStatus':
-        return clientTestModelTable.syncStatus;
-      default:
-        return null;
-    }
-  }
-
-  /// Get the data type for a field name
-  @override
-  String? getFieldType(String fieldName) {
-    switch (fieldName) {
-      case 'id':
+      case 'ownerId':
         return 'String';
-      case 'name':
+      case 'categoryId':
         return 'String';
       case 'lastSyncedAt':
         return 'DateTime';
@@ -2907,8 +3050,7 @@ class ClientTestModelDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Create ordering term for sorting
   @override
-  OrderingTerm createOrderingTerm(
-      SortCondition sort, ClientTestModelTable table) {
+  OrderingTerm createOrderingTerm(SortCondition sort, ProjectTable table) {
     final column = getColumnForField(sort.field.fieldName);
     if (column == null) {
       throw ArgumentError('Unknown field for sorting: ${sort.field.fieldName}');
@@ -2924,337 +3066,175 @@ class ClientTestModelDao extends DatabaseAccessor<SynquillDatabase>
 
   // Implementation of BaseDaoMixin methods
   @override
-  Future<ClientTestModel?> getByIdTyped(String id,
-      {QueryParams? queryParams}) async {
+  Future<Project?> getByIdTyped(String id, 
+   {QueryParams? queryParams}) async {
     return await getById(id, queryParams: queryParams);
   }
 
   @override
-  Future<List<ClientTestModel>> getAllTyped({QueryParams? queryParams}) async {
+  Future<List<Project>> getAllTyped({QueryParams? queryParams}) async {
     return await getAll(queryParams: queryParams);
   }
 
   @override
-  Stream<ClientTestModel?> watchByIdTyped(String id,
-      {QueryParams? queryParams}) {
+  Stream<Project?> watchByIdTyped(String id, {QueryParams? queryParams}) {
     return watchById(id, queryParams: queryParams);
   }
 
   @override
-  Stream<List<ClientTestModel>> watchAllTyped({QueryParams? queryParams}) {
+  Stream<List<Project>> watchAllTyped({QueryParams? queryParams}) {
     return watchAll(queryParams: queryParams);
   }
 
-  /// Returns all clienttestmodels whose IDs are not in [excludedIds].
+  /// Returns all projects whose IDs are not in [excludedIds].
   @override
-  Future<List<ClientTestModel>> getAllExcludingIds(
+  Future<List<Project>> getAllExcludingIds(
     Set<String> excludedIds, {
     QueryParams? queryParams,
   }) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(clientTestModelTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
-    return query.get();
-  }
-
-  /// Delete all clienttestmodels from the table
-  @override
-  Future<int> deleteAll() => delete(clientTestModelTable).go();
-}
-
-/// Typed field selectors for ServerParentModel model
-class ServerParentModelFields {
-  /// Field selector for id
-  static const FieldSelector<String> id = FieldSelector<String>('id', String);
-
-  /// Field selector for name
-  static const FieldSelector<String> name =
-      FieldSelector<String>('name', String);
-
-  /// Field selector for category
-  static const FieldSelector<String> category =
-      FieldSelector<String>('category', String);
-
-  /// Field selector for lastSyncedAt
-  static const FieldSelector<DateTime> lastSyncedAt =
-      FieldSelector<DateTime>('lastSyncedAt', DateTime);
-
-  /// Field selector for createdAt
-  static const FieldSelector<DateTime> createdAt =
-      FieldSelector<DateTime>('createdAt', DateTime);
-
-  /// Field selector for updatedAt
-  static const FieldSelector<DateTime> updatedAt =
-      FieldSelector<DateTime>('updatedAt', DateTime);
-
-  /// Field selector for syncStatus
-  static const FieldSelector<SyncStatus> syncStatus =
-      FieldSelector<SyncStatus>('syncStatus', SyncStatus);
-}
-
-/// Data Access Object for ServerParentModel operations
-///
-/// Provides CRUD operations and query methods for ServerParentModel entities
-/// in the SQLite database using Drift ORM.
-@DriftAccessor(tables: [ServerParentModelTable])
-class ServerParentModelDao extends DatabaseAccessor<SynquillDatabase>
-    with
-        _$ServerParentModelDaoMixin,
-        DaoHelpersMixin<ServerParentModelTable, ServerParentModel>,
-        BaseDaoMixin<ServerParentModel> {
-  /// Creates a new ServerParentModel DAO instance
-  ServerParentModelDao(super.attachedDatabase);
-
-  /// Get all serverparentmodels as Drift data
-  Future<List<ServerParentModel>> getAllData() =>
-      select(serverParentModelTable).get();
-
-  /// Get serverparentmodel data by ID
-  Future<ServerParentModel?> getDataById(String id) =>
-      (select(serverParentModelTable)..where((t) => t.id.equals(id)))
-          .getSingleOrNull();
-
-  /// Get all serverparentmodels as model objects
-  Future<List<ServerParentModel>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(serverParentModelTable);
-    applyQueryParams(query, queryParams);
-    final dataList = await query.get();
-    return dataList;
-  }
-
-  /// Get serverparentmodel by ID as model object
-  Future<ServerParentModel?> getById(String id,
-      {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(serverParentModelTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
-    final data = await query.getSingleOrNull();
-    return data;
-  }
-
-  /// Insert or update serverparentmodel
-  Future<int> insertOrUpdate(ServerParentModelTableCompanion entry) =>
-      into(serverParentModelTable).insertOnConflictUpdate(entry);
-
-  /// Save serverparentmodel model
-  @override
-  Future<ServerParentModel> saveModel(ServerParentModel model) async {
-    final companion = ServerParentModelTableCompanion(
-        id: Value(model.id),
-        name: Value(model.name),
-        category: Value(model.category),
-        lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
-        updatedAt: Value(model.updatedAt ?? DateTime.now()),
-        syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
-    await insertOrUpdate(companion);
-    return model;
-  }
-
-  /// Delete serverparentmodel by ID
-  @override
-  Future<int> deleteById(String id) =>
-      (delete(serverParentModelTable)..where((t) => t.id.equals(id))).go();
-
-  /// Watch all serverparentmodels as a stream
-  Stream<List<ServerParentModel>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(serverParentModelTable);
-    applyQueryParams(query, queryParams);
-    return query.watch();
-  }
-
-  /// Watch serverparentmodel by ID as a stream
-  Stream<ServerParentModel?> watchById(String id, {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(serverParentModelTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
-    return query.watchSingleOrNull();
-  }
-
-  /// The primary table this DAO operates on.
-  @override
-  TableInfo<ServerParentModelTable, ServerParentModel> get table =>
-      serverParentModelTable;
-
-  /// Get column expression for a field name
-  @override
-  Expression<Object>? getColumnForField(String fieldName) {
-    switch (fieldName) {
-      case 'id':
-        return serverParentModelTable.id;
-      case 'name':
-        return serverParentModelTable.name;
-      case 'category':
-        return serverParentModelTable.category;
-      case 'lastSyncedAt':
-        return serverParentModelTable.lastSyncedAt;
-      case 'createdAt':
-        return serverParentModelTable.createdAt;
-      case 'updatedAt':
-        return serverParentModelTable.updatedAt;
-      case 'syncStatus':
-        return serverParentModelTable.syncStatus;
-      default:
-        return null;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <Project>[];
     }
-  }
-
-  /// Get the data type for a field name
-  @override
-  String? getFieldType(String fieldName) {
-    switch (fieldName) {
-      case 'id':
-        return 'String';
-      case 'name':
-        return 'String';
-      case 'category':
-        return 'String';
-      case 'lastSyncedAt':
-        return 'DateTime';
-      case 'createdAt':
-        return 'DateTime';
-      case 'updatedAt':
-        return 'DateTime';
-      case 'syncStatus':
-        return 'SyncStatus';
-      default:
-        return null;
+    if (excludedIds.length <= 500) {
+      final query = select(projectTable);
+      if (excludedIds.isNotEmpty) {
+        query.where((t) => t.id.isNotIn(excludedIds.toList()));
+      }
+      applyQueryParams(query, normalized.queryParams);
+      return query.get();
     }
-  }
-
-  /// Create ordering term for sorting
-  @override
-  OrderingTerm createOrderingTerm(
-      SortCondition sort, ServerParentModelTable table) {
-    final column = getColumnForField(sort.field.fieldName);
-    if (column == null) {
-      throw ArgumentError('Unknown field for sorting: ${sort.field.fieldName}');
+    final query = select(projectTable);
+    applyQueryParams(query, normalized.queryParams, applyPagination: false);
+    final rows = await query.get();
+    var filtered = rows.where((item) => !excludedIds.contains(item.id)).toList();
+    final pagination = normalized.queryParams.pagination;
+    if (pagination != null) {
+      final offset = pagination.offset ?? 0;
+      if (offset >= filtered.length) {
+        return <Project>[];
+      }
+      if (offset > 0) {
+        filtered = filtered.sublist(offset);
+      }
+      final limit = pagination.limit;
+      if (limit != null && filtered.length > limit) {
+        filtered = filtered.sublist(0, limit);
+      }
     }
-
-    return OrderingTerm(
-      expression: column,
-      mode: sort.direction == SortDirection.ascending
-          ? OrderingMode.asc
-          : OrderingMode.desc,
-    );
+    return filtered;
   }
 
-  // Implementation of BaseDaoMixin methods
+  /// Returns all projects that have no active (non-dead) sync queue entries.
   @override
-  Future<ServerParentModel?> getByIdTyped(String id,
-      {QueryParams? queryParams}) async {
-    return await getById(id, queryParams: queryParams);
-  }
-
-  @override
-  Future<List<ServerParentModel>> getAllTyped(
-      {QueryParams? queryParams}) async {
-    return await getAll(queryParams: queryParams);
-  }
-
-  @override
-  Stream<ServerParentModel?> watchByIdTyped(String id,
-      {QueryParams? queryParams}) {
-    return watchById(id, queryParams: queryParams);
-  }
-
-  @override
-  Stream<List<ServerParentModel>> watchAllTyped({QueryParams? queryParams}) {
-    return watchAll(queryParams: queryParams);
-  }
-
-  /// Returns all serverparentmodels whose IDs are not in [excludedIds].
-  @override
-  Future<List<ServerParentModel>> getAllExcludingIds(
-    Set<String> excludedIds, {
+  Future<List<Project>>? tryGetAllWithoutPendingSyncOps({
     QueryParams? queryParams,
   }) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(serverParentModelTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <Project>[];
+    }
+    final query = select(projectTable)
+      ..where((t) {
+        final pendingSubquery = selectOnly(attachedDatabase.syncQueueItems)
+          ..addColumns([const Constant(1)])
+          ..where(
+            attachedDatabase.syncQueueItems.modelType.equals('Project') &
+                attachedDatabase.syncQueueItems.modelId.equalsExp(t.id) &
+                attachedDatabase.syncQueueItems.status.isNotIn(const ['dead']),
+          );
+        return notExistsQuery(pendingSubquery);
+      });
+    applyQueryParams(query, normalized.queryParams);
     return query.get();
   }
 
-  /// Delete all serverparentmodels from the table
+  /// Delete all projects from the table
   @override
-  Future<int> deleteAll() => delete(serverParentModelTable).go();
+  Future<int> deleteAll() =>
+      delete(projectTable).go();
+
 }
+
 
 /// Typed field selectors for ServerChildModel model
 class ServerChildModelFields {
   /// Field selector for id
-  static const FieldSelector<String> id = FieldSelector<String>('id', String);
+  static const FieldSelector<String> id = 
+      FieldSelector<String>('id', String);
 
   /// Field selector for name
-  static const FieldSelector<String> name =
+  static const FieldSelector<String> name = 
       FieldSelector<String>('name', String);
 
   /// Field selector for parentId
-  static const FieldSelector<String> parentId =
+  static const FieldSelector<String> parentId = 
       FieldSelector<String>('parentId', String);
 
   /// Field selector for data
-  static const FieldSelector<String> data =
+  static const FieldSelector<String> data = 
       FieldSelector<String>('data', String);
 
   /// Field selector for lastSyncedAt
-  static const FieldSelector<DateTime> lastSyncedAt =
+  static const FieldSelector<DateTime> lastSyncedAt = 
       FieldSelector<DateTime>('lastSyncedAt', DateTime);
 
   /// Field selector for createdAt
-  static const FieldSelector<DateTime> createdAt =
+  static const FieldSelector<DateTime> createdAt = 
       FieldSelector<DateTime>('createdAt', DateTime);
 
   /// Field selector for updatedAt
-  static const FieldSelector<DateTime> updatedAt =
+  static const FieldSelector<DateTime> updatedAt = 
       FieldSelector<DateTime>('updatedAt', DateTime);
 
   /// Field selector for syncStatus
-  static const FieldSelector<SyncStatus> syncStatus =
+  static const FieldSelector<SyncStatus> syncStatus = 
       FieldSelector<SyncStatus>('syncStatus', SyncStatus);
+
 }
 
+
+
 /// Data Access Object for ServerChildModel operations
-///
+/// 
 /// Provides CRUD operations and query methods for ServerChildModel entities
 /// in the SQLite database using Drift ORM.
 @DriftAccessor(tables: [ServerChildModelTable])
 class ServerChildModelDao extends DatabaseAccessor<SynquillDatabase>
-    with
-        _$ServerChildModelDaoMixin,
-        DaoHelpersMixin<ServerChildModelTable, ServerChildModel>,
-        BaseDaoMixin<ServerChildModel> {
+    with _$ServerChildModelDaoMixin,
+       DaoHelpersMixin<ServerChildModelTable, ServerChildModel>, 
+       BaseDaoMixin<ServerChildModel> {
   /// Creates a new ServerChildModel DAO instance
   ServerChildModelDao(super.attachedDatabase);
 
   /// Get all serverchildmodels as Drift data
-  Future<List<ServerChildModel>> getAllData() =>
-      select(serverChildModelTable).get();
+  Future<List<ServerChildModel>> getAllData() => select(serverChildModelTable).get();
 
   /// Get serverchildmodel data by ID
   Future<ServerChildModel?> getDataById(String id) =>
-      (select(serverChildModelTable)..where((t) => t.id.equals(id)))
-          .getSingleOrNull();
+      (select(serverChildModelTable)..where((t) =>
+        t.id.equals(id))).getSingleOrNull();
 
   /// Get all serverchildmodels as model objects
   Future<List<ServerChildModel>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <ServerChildModel>[];
+    }
     final query = select(serverChildModelTable);
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     final dataList = await query.get();
     return dataList;
   }
 
   /// Get serverchildmodel by ID as model object
-  Future<ServerChildModel?> getById(String id,
-      {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
+  Future<ServerChildModel?> getById(String id, {QueryParams? queryParams}) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return null;
+    }
     final query = select(serverChildModelTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     final data = await query.getSingleOrNull();
     return data;
   }
@@ -3266,13 +3246,13 @@ class ServerChildModelDao extends DatabaseAccessor<SynquillDatabase>
   /// Save serverchildmodel model
   @override
   Future<ServerChildModel> saveModel(ServerChildModel model) async {
-    final companion = ServerChildModelTableCompanion(
-        id: Value(model.id),
+    final companion = 
+     ServerChildModelTableCompanion(id: Value(model.id),
         name: Value(model.name),
         parentId: Value(model.parentId),
         data: Value(model.data),
         lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
+        createdAt: Value.absentIfNull(model.createdAt),
         updatedAt: Value(model.updatedAt ?? DateTime.now()),
         syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
     await insertOrUpdate(companion);
@@ -3286,24 +3266,29 @@ class ServerChildModelDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Watch all serverchildmodels as a stream
   Stream<List<ServerChildModel>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(<ServerChildModel>[]);
+    }
     final query = select(serverChildModelTable);
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     return query.watch();
   }
 
   /// Watch serverchildmodel by ID as a stream
   Stream<ServerChildModel?> watchById(String id, {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(null);
+    }
     final query = select(serverChildModelTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     return query.watchSingleOrNull();
   }
 
   /// The primary table this DAO operates on.
   @override
-  TableInfo<ServerChildModelTable, ServerChildModel> get table =>
-      serverChildModelTable;
+  TableInfo<ServerChildModelTable, ServerChildModel> get table => serverChildModelTable;
 
   /// Get column expression for a field name
   @override
@@ -3357,8 +3342,7 @@ class ServerChildModelDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Create ordering term for sorting
   @override
-  OrderingTerm createOrderingTerm(
-      SortCondition sort, ServerChildModelTable table) {
+  OrderingTerm createOrderingTerm(SortCondition sort, ServerChildModelTable table) {
     final column = getColumnForField(sort.field.fieldName);
     if (column == null) {
       throw ArgumentError('Unknown field for sorting: ${sort.field.fieldName}');
@@ -3374,8 +3358,8 @@ class ServerChildModelDao extends DatabaseAccessor<SynquillDatabase>
 
   // Implementation of BaseDaoMixin methods
   @override
-  Future<ServerChildModel?> getByIdTyped(String id,
-      {QueryParams? queryParams}) async {
+  Future<ServerChildModel?> getByIdTyped(String id, 
+   {QueryParams? queryParams}) async {
     return await getById(id, queryParams: queryParams);
   }
 
@@ -3385,8 +3369,7 @@ class ServerChildModelDao extends DatabaseAccessor<SynquillDatabase>
   }
 
   @override
-  Stream<ServerChildModel?> watchByIdTyped(String id,
-      {QueryParams? queryParams}) {
+  Stream<ServerChildModel?> watchByIdTyped(String id, {QueryParams? queryParams}) {
     return watchById(id, queryParams: queryParams);
   }
 
@@ -3401,149 +3384,217 @@ class ServerChildModelDao extends DatabaseAccessor<SynquillDatabase>
     Set<String> excludedIds, {
     QueryParams? queryParams,
   }) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <ServerChildModel>[];
+    }
+    if (excludedIds.length <= 500) {
+      final query = select(serverChildModelTable);
+      if (excludedIds.isNotEmpty) {
+        query.where((t) => t.id.isNotIn(excludedIds.toList()));
+      }
+      applyQueryParams(query, normalized.queryParams);
+      return query.get();
+    }
+    final query = select(serverChildModelTable);
+    applyQueryParams(query, normalized.queryParams, applyPagination: false);
+    final rows = await query.get();
+    var filtered = rows.where((item) => !excludedIds.contains(item.id)).toList();
+    final pagination = normalized.queryParams.pagination;
+    if (pagination != null) {
+      final offset = pagination.offset ?? 0;
+      if (offset >= filtered.length) {
+        return <ServerChildModel>[];
+      }
+      if (offset > 0) {
+        filtered = filtered.sublist(offset);
+      }
+      final limit = pagination.limit;
+      if (limit != null && filtered.length > limit) {
+        filtered = filtered.sublist(0, limit);
+      }
+    }
+    return filtered;
+  }
+
+  /// Returns all serverchildmodels that have no active (non-dead) sync queue entries.
+  @override
+  Future<List<ServerChildModel>>? tryGetAllWithoutPendingSyncOps({
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <ServerChildModel>[];
+    }
     final query = select(serverChildModelTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
+      ..where((t) {
+        final pendingSubquery = selectOnly(attachedDatabase.syncQueueItems)
+          ..addColumns([const Constant(1)])
+          ..where(
+            attachedDatabase.syncQueueItems.modelType.equals('ServerChildModel') &
+                attachedDatabase.syncQueueItems.modelId.equalsExp(t.id) &
+                attachedDatabase.syncQueueItems.status.isNotIn(const ['dead']),
+          );
+        return notExistsQuery(pendingSubquery);
+      });
+    applyQueryParams(query, normalized.queryParams);
     return query.get();
   }
 
   /// Delete all serverchildmodels from the table
   @override
-  Future<int> deleteAll() => delete(serverChildModelTable).go();
+  Future<int> deleteAll() =>
+      delete(serverChildModelTable).go();
+
 }
 
-/// Typed field selectors for Department model
-class DepartmentFields {
+
+/// Typed field selectors for ServerParentModel model
+class ServerParentModelFields {
   /// Field selector for id
-  static const FieldSelector<String> id = FieldSelector<String>('id', String);
+  static const FieldSelector<String> id = 
+      FieldSelector<String>('id', String);
 
   /// Field selector for name
-  static const FieldSelector<String> name =
+  static const FieldSelector<String> name = 
       FieldSelector<String>('name', String);
 
-  /// Field selector for companyId
-  static const FieldSelector<String> companyId =
-      FieldSelector<String>('companyId', String);
+  /// Field selector for category
+  static const FieldSelector<String> category = 
+      FieldSelector<String>('category', String);
 
   /// Field selector for lastSyncedAt
-  static const FieldSelector<DateTime> lastSyncedAt =
+  static const FieldSelector<DateTime> lastSyncedAt = 
       FieldSelector<DateTime>('lastSyncedAt', DateTime);
 
   /// Field selector for createdAt
-  static const FieldSelector<DateTime> createdAt =
+  static const FieldSelector<DateTime> createdAt = 
       FieldSelector<DateTime>('createdAt', DateTime);
 
   /// Field selector for updatedAt
-  static const FieldSelector<DateTime> updatedAt =
+  static const FieldSelector<DateTime> updatedAt = 
       FieldSelector<DateTime>('updatedAt', DateTime);
 
   /// Field selector for syncStatus
-  static const FieldSelector<SyncStatus> syncStatus =
+  static const FieldSelector<SyncStatus> syncStatus = 
       FieldSelector<SyncStatus>('syncStatus', SyncStatus);
+
 }
 
-/// Data Access Object for Department operations
-///
-/// Provides CRUD operations and query methods for Department entities
+
+
+/// Data Access Object for ServerParentModel operations
+/// 
+/// Provides CRUD operations and query methods for ServerParentModel entities
 /// in the SQLite database using Drift ORM.
-@DriftAccessor(tables: [DepartmentTable])
-class DepartmentDao extends DatabaseAccessor<SynquillDatabase>
-    with
-        _$DepartmentDaoMixin,
-        DaoHelpersMixin<DepartmentTable, Department>,
-        BaseDaoMixin<Department> {
-  /// Creates a new Department DAO instance
-  DepartmentDao(super.attachedDatabase);
+@DriftAccessor(tables: [ServerParentModelTable])
+class ServerParentModelDao extends DatabaseAccessor<SynquillDatabase>
+    with _$ServerParentModelDaoMixin,
+       DaoHelpersMixin<ServerParentModelTable, ServerParentModel>, 
+       BaseDaoMixin<ServerParentModel> {
+  /// Creates a new ServerParentModel DAO instance
+  ServerParentModelDao(super.attachedDatabase);
 
-  /// Get all departments as Drift data
-  Future<List<Department>> getAllData() => select(departmentTable).get();
+  /// Get all serverparentmodels as Drift data
+  Future<List<ServerParentModel>> getAllData() => select(serverParentModelTable).get();
 
-  /// Get department data by ID
-  Future<Department?> getDataById(String id) =>
-      (select(departmentTable)..where((t) => t.id.equals(id)))
-          .getSingleOrNull();
+  /// Get serverparentmodel data by ID
+  Future<ServerParentModel?> getDataById(String id) =>
+      (select(serverParentModelTable)..where((t) =>
+        t.id.equals(id))).getSingleOrNull();
 
-  /// Get all departments as model objects
-  Future<List<Department>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(departmentTable);
-    applyQueryParams(query, queryParams);
+  /// Get all serverparentmodels as model objects
+  Future<List<ServerParentModel>> getAll({QueryParams? queryParams}) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <ServerParentModel>[];
+    }
+    final query = select(serverParentModelTable);
+    applyQueryParams(query, normalized.queryParams);
     final dataList = await query.get();
     return dataList;
   }
 
-  /// Get department by ID as model object
-  Future<Department?> getById(String id, {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(departmentTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+  /// Get serverparentmodel by ID as model object
+  Future<ServerParentModel?> getById(String id, {QueryParams? queryParams}) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return null;
+    }
+    final query = select(serverParentModelTable)..where((t) => t.id.equals(id));
+    applyQueryParams(query, normalized.queryParams);
     final data = await query.getSingleOrNull();
     return data;
   }
 
-  /// Insert or update department
-  Future<int> insertOrUpdate(DepartmentTableCompanion entry) =>
-      into(departmentTable).insertOnConflictUpdate(entry);
+  /// Insert or update serverparentmodel
+  Future<int> insertOrUpdate(ServerParentModelTableCompanion entry) =>
+      into(serverParentModelTable).insertOnConflictUpdate(entry);
 
-  /// Save department model
+  /// Save serverparentmodel model
   @override
-  Future<Department> saveModel(Department model) async {
-    final companion = DepartmentTableCompanion(
-        id: Value(model.id),
+  Future<ServerParentModel> saveModel(ServerParentModel model) async {
+    final companion = 
+     ServerParentModelTableCompanion(id: Value(model.id),
         name: Value(model.name),
-        companyId: Value(model.companyId),
+        category: Value(model.category),
         lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
+        createdAt: Value.absentIfNull(model.createdAt),
         updatedAt: Value(model.updatedAt ?? DateTime.now()),
         syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
     await insertOrUpdate(companion);
     return model;
   }
 
-  /// Delete department by ID
+  /// Delete serverparentmodel by ID
   @override
   Future<int> deleteById(String id) =>
-      (delete(departmentTable)..where((t) => t.id.equals(id))).go();
+      (delete(serverParentModelTable)..where((t) => t.id.equals(id))).go();
 
-  /// Watch all departments as a stream
-  Stream<List<Department>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(departmentTable);
-    applyQueryParams(query, queryParams);
+  /// Watch all serverparentmodels as a stream
+  Stream<List<ServerParentModel>> watchAll({QueryParams? queryParams}) {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(<ServerParentModel>[]);
+    }
+    final query = select(serverParentModelTable);
+    applyQueryParams(query, normalized.queryParams);
     return query.watch();
   }
 
-  /// Watch department by ID as a stream
-  Stream<Department?> watchById(String id, {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(departmentTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+  /// Watch serverparentmodel by ID as a stream
+  Stream<ServerParentModel?> watchById(String id, {QueryParams? queryParams}) {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(null);
+    }
+    final query = select(serverParentModelTable)..where((t) => t.id.equals(id));
+    applyQueryParams(query, normalized.queryParams);
     return query.watchSingleOrNull();
   }
 
   /// The primary table this DAO operates on.
   @override
-  TableInfo<DepartmentTable, Department> get table => departmentTable;
+  TableInfo<ServerParentModelTable, ServerParentModel> get table => serverParentModelTable;
 
   /// Get column expression for a field name
   @override
   Expression<Object>? getColumnForField(String fieldName) {
     switch (fieldName) {
       case 'id':
-        return departmentTable.id;
+        return serverParentModelTable.id;
       case 'name':
-        return departmentTable.name;
-      case 'companyId':
-        return departmentTable.companyId;
+        return serverParentModelTable.name;
+      case 'category':
+        return serverParentModelTable.category;
       case 'lastSyncedAt':
-        return departmentTable.lastSyncedAt;
+        return serverParentModelTable.lastSyncedAt;
       case 'createdAt':
-        return departmentTable.createdAt;
+        return serverParentModelTable.createdAt;
       case 'updatedAt':
-        return departmentTable.updatedAt;
+        return serverParentModelTable.updatedAt;
       case 'syncStatus':
-        return departmentTable.syncStatus;
+        return serverParentModelTable.syncStatus;
       default:
         return null;
     }
@@ -3557,7 +3608,7 @@ class DepartmentDao extends DatabaseAccessor<SynquillDatabase>
         return 'String';
       case 'name':
         return 'String';
-      case 'companyId':
+      case 'category':
         return 'String';
       case 'lastSyncedAt':
         return 'DateTime';
@@ -3574,7 +3625,7 @@ class DepartmentDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Create ordering term for sorting
   @override
-  OrderingTerm createOrderingTerm(SortCondition sort, DepartmentTable table) {
+  OrderingTerm createOrderingTerm(SortCondition sort, ServerParentModelTable table) {
     final column = getColumnForField(sort.field.fieldName);
     if (column == null) {
       throw ArgumentError('Unknown field for sorting: ${sort.field.fieldName}');
@@ -3590,109 +3641,451 @@ class DepartmentDao extends DatabaseAccessor<SynquillDatabase>
 
   // Implementation of BaseDaoMixin methods
   @override
-  Future<Department?> getByIdTyped(String id,
-      {QueryParams? queryParams}) async {
+  Future<ServerParentModel?> getByIdTyped(String id, 
+   {QueryParams? queryParams}) async {
     return await getById(id, queryParams: queryParams);
   }
 
   @override
-  Future<List<Department>> getAllTyped({QueryParams? queryParams}) async {
+  Future<List<ServerParentModel>> getAllTyped({QueryParams? queryParams}) async {
     return await getAll(queryParams: queryParams);
   }
 
   @override
-  Stream<Department?> watchByIdTyped(String id, {QueryParams? queryParams}) {
+  Stream<ServerParentModel?> watchByIdTyped(String id, {QueryParams? queryParams}) {
     return watchById(id, queryParams: queryParams);
   }
 
   @override
-  Stream<List<Department>> watchAllTyped({QueryParams? queryParams}) {
+  Stream<List<ServerParentModel>> watchAllTyped({QueryParams? queryParams}) {
     return watchAll(queryParams: queryParams);
   }
 
-  /// Returns all departments whose IDs are not in [excludedIds].
+  /// Returns all serverparentmodels whose IDs are not in [excludedIds].
   @override
-  Future<List<Department>> getAllExcludingIds(
+  Future<List<ServerParentModel>> getAllExcludingIds(
     Set<String> excludedIds, {
     QueryParams? queryParams,
   }) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(departmentTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <ServerParentModel>[];
+    }
+    if (excludedIds.length <= 500) {
+      final query = select(serverParentModelTable);
+      if (excludedIds.isNotEmpty) {
+        query.where((t) => t.id.isNotIn(excludedIds.toList()));
+      }
+      applyQueryParams(query, normalized.queryParams);
+      return query.get();
+    }
+    final query = select(serverParentModelTable);
+    applyQueryParams(query, normalized.queryParams, applyPagination: false);
+    final rows = await query.get();
+    var filtered = rows.where((item) => !excludedIds.contains(item.id)).toList();
+    final pagination = normalized.queryParams.pagination;
+    if (pagination != null) {
+      final offset = pagination.offset ?? 0;
+      if (offset >= filtered.length) {
+        return <ServerParentModel>[];
+      }
+      if (offset > 0) {
+        filtered = filtered.sublist(offset);
+      }
+      final limit = pagination.limit;
+      if (limit != null && filtered.length > limit) {
+        filtered = filtered.sublist(0, limit);
+      }
+    }
+    return filtered;
+  }
+
+  /// Returns all serverparentmodels that have no active (non-dead) sync queue entries.
+  @override
+  Future<List<ServerParentModel>>? tryGetAllWithoutPendingSyncOps({
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <ServerParentModel>[];
+    }
+    final query = select(serverParentModelTable)
+      ..where((t) {
+        final pendingSubquery = selectOnly(attachedDatabase.syncQueueItems)
+          ..addColumns([const Constant(1)])
+          ..where(
+            attachedDatabase.syncQueueItems.modelType.equals('ServerParentModel') &
+                attachedDatabase.syncQueueItems.modelId.equalsExp(t.id) &
+                attachedDatabase.syncQueueItems.status.isNotIn(const ['dead']),
+          );
+        return notExistsQuery(pendingSubquery);
+      });
+    applyQueryParams(query, normalized.queryParams);
     return query.get();
   }
 
-  /// Delete all departments from the table
+  /// Delete all serverparentmodels from the table
   @override
-  Future<int> deleteAll() => delete(departmentTable).go();
+  Future<int> deleteAll() =>
+      delete(serverParentModelTable).go();
+
 }
+
+
+/// Typed field selectors for ServerTestModel model
+class ServerTestModelFields {
+  /// Field selector for id
+  static const FieldSelector<String> id = 
+      FieldSelector<String>('id', String);
+
+  /// Field selector for name
+  static const FieldSelector<String> name = 
+      FieldSelector<String>('name', String);
+
+  /// Field selector for description
+  static const FieldSelector<String> description = 
+      FieldSelector<String>('description', String);
+
+  /// Field selector for lastSyncedAt
+  static const FieldSelector<DateTime> lastSyncedAt = 
+      FieldSelector<DateTime>('lastSyncedAt', DateTime);
+
+  /// Field selector for createdAt
+  static const FieldSelector<DateTime> createdAt = 
+      FieldSelector<DateTime>('createdAt', DateTime);
+
+  /// Field selector for updatedAt
+  static const FieldSelector<DateTime> updatedAt = 
+      FieldSelector<DateTime>('updatedAt', DateTime);
+
+  /// Field selector for syncStatus
+  static const FieldSelector<SyncStatus> syncStatus = 
+      FieldSelector<SyncStatus>('syncStatus', SyncStatus);
+
+}
+
+
+
+/// Data Access Object for ServerTestModel operations
+/// 
+/// Provides CRUD operations and query methods for ServerTestModel entities
+/// in the SQLite database using Drift ORM.
+@DriftAccessor(tables: [ServerTestModelTable])
+class ServerTestModelDao extends DatabaseAccessor<SynquillDatabase>
+    with _$ServerTestModelDaoMixin,
+       DaoHelpersMixin<ServerTestModelTable, ServerTestModel>, 
+       BaseDaoMixin<ServerTestModel> {
+  /// Creates a new ServerTestModel DAO instance
+  ServerTestModelDao(super.attachedDatabase);
+
+  /// Get all servertestmodels as Drift data
+  Future<List<ServerTestModel>> getAllData() => select(serverTestModelTable).get();
+
+  /// Get servertestmodel data by ID
+  Future<ServerTestModel?> getDataById(String id) =>
+      (select(serverTestModelTable)..where((t) =>
+        t.id.equals(id))).getSingleOrNull();
+
+  /// Get all servertestmodels as model objects
+  Future<List<ServerTestModel>> getAll({QueryParams? queryParams}) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <ServerTestModel>[];
+    }
+    final query = select(serverTestModelTable);
+    applyQueryParams(query, normalized.queryParams);
+    final dataList = await query.get();
+    return dataList;
+  }
+
+  /// Get servertestmodel by ID as model object
+  Future<ServerTestModel?> getById(String id, {QueryParams? queryParams}) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return null;
+    }
+    final query = select(serverTestModelTable)..where((t) => t.id.equals(id));
+    applyQueryParams(query, normalized.queryParams);
+    final data = await query.getSingleOrNull();
+    return data;
+  }
+
+  /// Insert or update servertestmodel
+  Future<int> insertOrUpdate(ServerTestModelTableCompanion entry) =>
+      into(serverTestModelTable).insertOnConflictUpdate(entry);
+
+  /// Save servertestmodel model
+  @override
+  Future<ServerTestModel> saveModel(ServerTestModel model) async {
+    final companion = 
+     ServerTestModelTableCompanion(id: Value(model.id),
+        name: Value(model.name),
+        description: Value(model.description),
+        lastSyncedAt: Value(model.lastSyncedAt),
+        createdAt: Value.absentIfNull(model.createdAt),
+        updatedAt: Value(model.updatedAt ?? DateTime.now()),
+        syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
+    await insertOrUpdate(companion);
+    return model;
+  }
+
+  /// Delete servertestmodel by ID
+  @override
+  Future<int> deleteById(String id) =>
+      (delete(serverTestModelTable)..where((t) => t.id.equals(id))).go();
+
+  /// Watch all servertestmodels as a stream
+  Stream<List<ServerTestModel>> watchAll({QueryParams? queryParams}) {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(<ServerTestModel>[]);
+    }
+    final query = select(serverTestModelTable);
+    applyQueryParams(query, normalized.queryParams);
+    return query.watch();
+  }
+
+  /// Watch servertestmodel by ID as a stream
+  Stream<ServerTestModel?> watchById(String id, {QueryParams? queryParams}) {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(null);
+    }
+    final query = select(serverTestModelTable)..where((t) => t.id.equals(id));
+    applyQueryParams(query, normalized.queryParams);
+    return query.watchSingleOrNull();
+  }
+
+  /// The primary table this DAO operates on.
+  @override
+  TableInfo<ServerTestModelTable, ServerTestModel> get table => serverTestModelTable;
+
+  /// Get column expression for a field name
+  @override
+  Expression<Object>? getColumnForField(String fieldName) {
+    switch (fieldName) {
+      case 'id':
+        return serverTestModelTable.id;
+      case 'name':
+        return serverTestModelTable.name;
+      case 'description':
+        return serverTestModelTable.description;
+      case 'lastSyncedAt':
+        return serverTestModelTable.lastSyncedAt;
+      case 'createdAt':
+        return serverTestModelTable.createdAt;
+      case 'updatedAt':
+        return serverTestModelTable.updatedAt;
+      case 'syncStatus':
+        return serverTestModelTable.syncStatus;
+      default:
+        return null;
+    }
+  }
+
+  /// Get the data type for a field name
+  @override
+  String? getFieldType(String fieldName) {
+    switch (fieldName) {
+      case 'id':
+        return 'String';
+      case 'name':
+        return 'String';
+      case 'description':
+        return 'String';
+      case 'lastSyncedAt':
+        return 'DateTime';
+      case 'createdAt':
+        return 'DateTime';
+      case 'updatedAt':
+        return 'DateTime';
+      case 'syncStatus':
+        return 'SyncStatus';
+      default:
+        return null;
+    }
+  }
+
+  /// Create ordering term for sorting
+  @override
+  OrderingTerm createOrderingTerm(SortCondition sort, ServerTestModelTable table) {
+    final column = getColumnForField(sort.field.fieldName);
+    if (column == null) {
+      throw ArgumentError('Unknown field for sorting: ${sort.field.fieldName}');
+    }
+
+    return OrderingTerm(
+      expression: column,
+      mode: sort.direction == SortDirection.ascending
+          ? OrderingMode.asc
+          : OrderingMode.desc,
+    );
+  }
+
+  // Implementation of BaseDaoMixin methods
+  @override
+  Future<ServerTestModel?> getByIdTyped(String id, 
+   {QueryParams? queryParams}) async {
+    return await getById(id, queryParams: queryParams);
+  }
+
+  @override
+  Future<List<ServerTestModel>> getAllTyped({QueryParams? queryParams}) async {
+    return await getAll(queryParams: queryParams);
+  }
+
+  @override
+  Stream<ServerTestModel?> watchByIdTyped(String id, {QueryParams? queryParams}) {
+    return watchById(id, queryParams: queryParams);
+  }
+
+  @override
+  Stream<List<ServerTestModel>> watchAllTyped({QueryParams? queryParams}) {
+    return watchAll(queryParams: queryParams);
+  }
+
+  /// Returns all servertestmodels whose IDs are not in [excludedIds].
+  @override
+  Future<List<ServerTestModel>> getAllExcludingIds(
+    Set<String> excludedIds, {
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <ServerTestModel>[];
+    }
+    if (excludedIds.length <= 500) {
+      final query = select(serverTestModelTable);
+      if (excludedIds.isNotEmpty) {
+        query.where((t) => t.id.isNotIn(excludedIds.toList()));
+      }
+      applyQueryParams(query, normalized.queryParams);
+      return query.get();
+    }
+    final query = select(serverTestModelTable);
+    applyQueryParams(query, normalized.queryParams, applyPagination: false);
+    final rows = await query.get();
+    var filtered = rows.where((item) => !excludedIds.contains(item.id)).toList();
+    final pagination = normalized.queryParams.pagination;
+    if (pagination != null) {
+      final offset = pagination.offset ?? 0;
+      if (offset >= filtered.length) {
+        return <ServerTestModel>[];
+      }
+      if (offset > 0) {
+        filtered = filtered.sublist(offset);
+      }
+      final limit = pagination.limit;
+      if (limit != null && filtered.length > limit) {
+        filtered = filtered.sublist(0, limit);
+      }
+    }
+    return filtered;
+  }
+
+  /// Returns all servertestmodels that have no active (non-dead) sync queue entries.
+  @override
+  Future<List<ServerTestModel>>? tryGetAllWithoutPendingSyncOps({
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <ServerTestModel>[];
+    }
+    final query = select(serverTestModelTable)
+      ..where((t) {
+        final pendingSubquery = selectOnly(attachedDatabase.syncQueueItems)
+          ..addColumns([const Constant(1)])
+          ..where(
+            attachedDatabase.syncQueueItems.modelType.equals('ServerTestModel') &
+                attachedDatabase.syncQueueItems.modelId.equalsExp(t.id) &
+                attachedDatabase.syncQueueItems.status.isNotIn(const ['dead']),
+          );
+        return notExistsQuery(pendingSubquery);
+      });
+    applyQueryParams(query, normalized.queryParams);
+    return query.get();
+  }
+
+  /// Delete all servertestmodels from the table
+  @override
+  Future<int> deleteAll() =>
+      delete(serverTestModelTable).go();
+
+}
+
 
 /// Typed field selectors for Todo model
 class TodoFields {
   /// Field selector for title
-  static const FieldSelector<String> title =
+  static const FieldSelector<String> title = 
       FieldSelector<String>('title', String);
 
   /// Field selector for isCompleted
-  static const FieldSelector<bool> isCompleted =
+  static const FieldSelector<bool> isCompleted = 
       FieldSelector<bool>('isCompleted', bool);
 
   /// Field selector for userId
-  static const FieldSelector<String> userId =
+  static const FieldSelector<String> userId = 
       FieldSelector<String>('userId', String);
 
   /// Field selector for id
-  static const FieldSelector<String> id = FieldSelector<String>('id', String);
+  static const FieldSelector<String> id = 
+      FieldSelector<String>('id', String);
 
   /// Field selector for birthday
-  static const FieldSelector<DateTime> birthday =
+  static const FieldSelector<DateTime> birthday = 
       FieldSelector<DateTime>('birthday', DateTime);
 
   /// Field selector for fullName
-  static const FieldSelector<String> fullName =
+  static const FieldSelector<String> fullName = 
       FieldSelector<String>('fullName', String);
 
   /// Field selector for avatarUrl
-  static const FieldSelector<String> avatarUrl =
+  static const FieldSelector<String> avatarUrl = 
       FieldSelector<String>('avatarUrl', String);
 
   /// Field selector for phoneNumber
-  static const FieldSelector<String> phoneNumber =
+  static const FieldSelector<String> phoneNumber = 
       FieldSelector<String>('phoneNumber', String);
 
   /// Field selector for email
-  static const FieldSelector<String> email =
+  static const FieldSelector<String> email = 
       FieldSelector<String>('email', String);
 
   /// Field selector for fetchedAt
-  static const FieldSelector<DateTime> fetchedAt =
+  static const FieldSelector<DateTime> fetchedAt = 
       FieldSelector<DateTime>('fetchedAt', DateTime);
 
   /// Field selector for lastSyncedAt
-  static const FieldSelector<DateTime> lastSyncedAt =
+  static const FieldSelector<DateTime> lastSyncedAt = 
       FieldSelector<DateTime>('lastSyncedAt', DateTime);
 
   /// Field selector for createdAt
-  static const FieldSelector<DateTime> createdAt =
+  static const FieldSelector<DateTime> createdAt = 
       FieldSelector<DateTime>('createdAt', DateTime);
 
   /// Field selector for updatedAt
-  static const FieldSelector<DateTime> updatedAt =
+  static const FieldSelector<DateTime> updatedAt = 
       FieldSelector<DateTime>('updatedAt', DateTime);
 
   /// Field selector for syncStatus
-  static const FieldSelector<SyncStatus> syncStatus =
+  static const FieldSelector<SyncStatus> syncStatus = 
       FieldSelector<SyncStatus>('syncStatus', SyncStatus);
+
 }
 
+
+
 /// Data Access Object for Todo operations
-///
+/// 
 /// Provides CRUD operations and query methods for Todo entities
 /// in the SQLite database using Drift ORM.
 @DriftAccessor(tables: [TodoTable])
 class TodoDao extends DatabaseAccessor<SynquillDatabase>
-    with _$TodoDaoMixin, DaoHelpersMixin<TodoTable, Todo>, BaseDaoMixin<Todo> {
+    with _$TodoDaoMixin,
+       DaoHelpersMixin<TodoTable, Todo>, 
+       BaseDaoMixin<Todo> {
   /// Creates a new Todo DAO instance
   TodoDao(super.attachedDatabase);
 
@@ -3701,22 +4094,29 @@ class TodoDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Get todo data by ID
   Future<Todo?> getDataById(String id) =>
-      (select(todoTable)..where((t) => t.id.equals(id))).getSingleOrNull();
+      (select(todoTable)..where((t) =>
+        t.id.equals(id))).getSingleOrNull();
 
   /// Get all todos as model objects
   Future<List<Todo>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <Todo>[];
+    }
     final query = select(todoTable);
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     final dataList = await query.get();
     return dataList;
   }
 
   /// Get todo by ID as model object
   Future<Todo?> getById(String id, {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return null;
+    }
     final query = select(todoTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     final data = await query.getSingleOrNull();
     return data;
   }
@@ -3728,8 +4128,8 @@ class TodoDao extends DatabaseAccessor<SynquillDatabase>
   /// Save todo model
   @override
   Future<Todo> saveModel(Todo model) async {
-    final companion = TodoTableCompanion(
-        title: Value(model.title),
+    final companion = 
+     TodoTableCompanion(title: Value(model.title),
         isCompleted: Value(model.isCompleted),
         userId: Value(model.userId),
         id: Value(model.id),
@@ -3740,7 +4140,7 @@ class TodoDao extends DatabaseAccessor<SynquillDatabase>
         email: Value(model.email),
         fetchedAt: Value(model.fetchedAt),
         lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
+        createdAt: Value.absentIfNull(model.createdAt),
         updatedAt: Value(model.updatedAt ?? DateTime.now()),
         syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
     await insertOrUpdate(companion);
@@ -3754,17 +4154,23 @@ class TodoDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Watch all todos as a stream
   Stream<List<Todo>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(<Todo>[]);
+    }
     final query = select(todoTable);
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     return query.watch();
   }
 
   /// Watch todo by ID as a stream
   Stream<Todo?> watchById(String id, {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(null);
+    }
     final query = select(todoTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     return query.watchSingleOrNull();
   }
 
@@ -3864,7 +4270,8 @@ class TodoDao extends DatabaseAccessor<SynquillDatabase>
 
   // Implementation of BaseDaoMixin methods
   @override
-  Future<Todo?> getByIdTyped(String id, {QueryParams? queryParams}) async {
+  Future<Todo?> getByIdTyped(String id, 
+   {QueryParams? queryParams}) async {
     return await getById(id, queryParams: queryParams);
   }
 
@@ -3889,162 +4296,210 @@ class TodoDao extends DatabaseAccessor<SynquillDatabase>
     Set<String> excludedIds, {
     QueryParams? queryParams,
   }) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <Todo>[];
+    }
+    if (excludedIds.length <= 500) {
+      final query = select(todoTable);
+      if (excludedIds.isNotEmpty) {
+        query.where((t) => t.id.isNotIn(excludedIds.toList()));
+      }
+      applyQueryParams(query, normalized.queryParams);
+      return query.get();
+    }
+    final query = select(todoTable);
+    applyQueryParams(query, normalized.queryParams, applyPagination: false);
+    final rows = await query.get();
+    var filtered = rows.where((item) => !excludedIds.contains(item.id)).toList();
+    final pagination = normalized.queryParams.pagination;
+    if (pagination != null) {
+      final offset = pagination.offset ?? 0;
+      if (offset >= filtered.length) {
+        return <Todo>[];
+      }
+      if (offset > 0) {
+        filtered = filtered.sublist(offset);
+      }
+      final limit = pagination.limit;
+      if (limit != null && filtered.length > limit) {
+        filtered = filtered.sublist(0, limit);
+      }
+    }
+    return filtered;
+  }
+
+  /// Returns all todos that have no active (non-dead) sync queue entries.
+  @override
+  Future<List<Todo>>? tryGetAllWithoutPendingSyncOps({
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <Todo>[];
+    }
     final query = select(todoTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
+      ..where((t) {
+        final pendingSubquery = selectOnly(attachedDatabase.syncQueueItems)
+          ..addColumns([const Constant(1)])
+          ..where(
+            attachedDatabase.syncQueueItems.modelType.equals('Todo') &
+                attachedDatabase.syncQueueItems.modelId.equalsExp(t.id) &
+                attachedDatabase.syncQueueItems.status.isNotIn(const ['dead']),
+          );
+        return notExistsQuery(pendingSubquery);
+      });
+    applyQueryParams(query, normalized.queryParams);
     return query.get();
   }
 
   /// Delete all todos from the table
   @override
-  Future<int> deleteAll() => delete(todoTable).go();
+  Future<int> deleteAll() =>
+      delete(todoTable).go();
+
 }
 
-/// Typed field selectors for Project model
-class ProjectFields {
+
+/// Typed field selectors for User model
+class UserFields {
   /// Field selector for id
-  static const FieldSelector<String> id = FieldSelector<String>('id', String);
+  static const FieldSelector<String> id = 
+      FieldSelector<String>('id', String);
 
   /// Field selector for name
-  static const FieldSelector<String> name =
+  static const FieldSelector<String> name = 
       FieldSelector<String>('name', String);
 
-  /// Field selector for description
-  static const FieldSelector<String> description =
-      FieldSelector<String>('description', String);
-
-  /// Field selector for ownerId
-  static const FieldSelector<String> ownerId =
-      FieldSelector<String>('ownerId', String);
-
-  /// Field selector for categoryId
-  static const FieldSelector<String> categoryId =
-      FieldSelector<String>('categoryId', String);
-
   /// Field selector for lastSyncedAt
-  static const FieldSelector<DateTime> lastSyncedAt =
+  static const FieldSelector<DateTime> lastSyncedAt = 
       FieldSelector<DateTime>('lastSyncedAt', DateTime);
 
   /// Field selector for createdAt
-  static const FieldSelector<DateTime> createdAt =
+  static const FieldSelector<DateTime> createdAt = 
       FieldSelector<DateTime>('createdAt', DateTime);
 
   /// Field selector for updatedAt
-  static const FieldSelector<DateTime> updatedAt =
+  static const FieldSelector<DateTime> updatedAt = 
       FieldSelector<DateTime>('updatedAt', DateTime);
 
   /// Field selector for syncStatus
-  static const FieldSelector<SyncStatus> syncStatus =
+  static const FieldSelector<SyncStatus> syncStatus = 
       FieldSelector<SyncStatus>('syncStatus', SyncStatus);
+
 }
 
-/// Data Access Object for Project operations
-///
-/// Provides CRUD operations and query methods for Project entities
+
+
+/// Data Access Object for User operations
+/// 
+/// Provides CRUD operations and query methods for User entities
 /// in the SQLite database using Drift ORM.
-@DriftAccessor(tables: [ProjectTable])
-class ProjectDao extends DatabaseAccessor<SynquillDatabase>
-    with
-        _$ProjectDaoMixin,
-        DaoHelpersMixin<ProjectTable, Project>,
-        BaseDaoMixin<Project> {
-  /// Creates a new Project DAO instance
-  ProjectDao(super.attachedDatabase);
+@DriftAccessor(tables: [UserTable])
+class UserDao extends DatabaseAccessor<SynquillDatabase>
+    with _$UserDaoMixin,
+       DaoHelpersMixin<UserTable, User>, 
+       BaseDaoMixin<User> {
+  /// Creates a new User DAO instance
+  UserDao(super.attachedDatabase);
 
-  /// Get all projects as Drift data
-  Future<List<Project>> getAllData() => select(projectTable).get();
+  /// Get all users as Drift data
+  Future<List<User>> getAllData() => select(userTable).get();
 
-  /// Get project data by ID
-  Future<Project?> getDataById(String id) =>
-      (select(projectTable)..where((t) => t.id.equals(id))).getSingleOrNull();
+  /// Get user data by ID
+  Future<User?> getDataById(String id) =>
+      (select(userTable)..where((t) =>
+        t.id.equals(id))).getSingleOrNull();
 
-  /// Get all projects as model objects
-  Future<List<Project>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(projectTable);
-    applyQueryParams(query, queryParams);
+  /// Get all users as model objects
+  Future<List<User>> getAll({QueryParams? queryParams}) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <User>[];
+    }
+    final query = select(userTable);
+    applyQueryParams(query, normalized.queryParams);
     final dataList = await query.get();
     return dataList;
   }
 
-  /// Get project by ID as model object
-  Future<Project?> getById(String id, {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(projectTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+  /// Get user by ID as model object
+  Future<User?> getById(String id, {QueryParams? queryParams}) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return null;
+    }
+    final query = select(userTable)..where((t) => t.id.equals(id));
+    applyQueryParams(query, normalized.queryParams);
     final data = await query.getSingleOrNull();
     return data;
   }
 
-  /// Insert or update project
-  Future<int> insertOrUpdate(ProjectTableCompanion entry) =>
-      into(projectTable).insertOnConflictUpdate(entry);
+  /// Insert or update user
+  Future<int> insertOrUpdate(UserTableCompanion entry) =>
+      into(userTable).insertOnConflictUpdate(entry);
 
-  /// Save project model
+  /// Save user model
   @override
-  Future<Project> saveModel(Project model) async {
-    final companion = ProjectTableCompanion(
-        id: Value(model.id),
+  Future<User> saveModel(User model) async {
+    final companion = 
+     UserTableCompanion(id: Value(model.id),
         name: Value(model.name),
-        description: Value(model.description),
-        ownerId: Value(model.ownerId),
-        categoryId: Value(model.categoryId),
         lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
+        createdAt: Value.absentIfNull(model.createdAt),
         updatedAt: Value(model.updatedAt ?? DateTime.now()),
         syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
     await insertOrUpdate(companion);
     return model;
   }
 
-  /// Delete project by ID
+  /// Delete user by ID
   @override
   Future<int> deleteById(String id) =>
-      (delete(projectTable)..where((t) => t.id.equals(id))).go();
+      (delete(userTable)..where((t) => t.id.equals(id))).go();
 
-  /// Watch all projects as a stream
-  Stream<List<Project>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(projectTable);
-    applyQueryParams(query, queryParams);
+  /// Watch all users as a stream
+  Stream<List<User>> watchAll({QueryParams? queryParams}) {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(<User>[]);
+    }
+    final query = select(userTable);
+    applyQueryParams(query, normalized.queryParams);
     return query.watch();
   }
 
-  /// Watch project by ID as a stream
-  Stream<Project?> watchById(String id, {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(projectTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+  /// Watch user by ID as a stream
+  Stream<User?> watchById(String id, {QueryParams? queryParams}) {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(null);
+    }
+    final query = select(userTable)..where((t) => t.id.equals(id));
+    applyQueryParams(query, normalized.queryParams);
     return query.watchSingleOrNull();
   }
 
   /// The primary table this DAO operates on.
   @override
-  TableInfo<ProjectTable, Project> get table => projectTable;
+  TableInfo<UserTable, User> get table => userTable;
 
   /// Get column expression for a field name
   @override
   Expression<Object>? getColumnForField(String fieldName) {
     switch (fieldName) {
       case 'id':
-        return projectTable.id;
+        return userTable.id;
       case 'name':
-        return projectTable.name;
-      case 'description':
-        return projectTable.description;
-      case 'ownerId':
-        return projectTable.ownerId;
-      case 'categoryId':
-        return projectTable.categoryId;
+        return userTable.name;
       case 'lastSyncedAt':
-        return projectTable.lastSyncedAt;
+        return userTable.lastSyncedAt;
       case 'createdAt':
-        return projectTable.createdAt;
+        return userTable.createdAt;
       case 'updatedAt':
-        return projectTable.updatedAt;
+        return userTable.updatedAt;
       case 'syncStatus':
-        return projectTable.syncStatus;
+        return userTable.syncStatus;
       default:
         return null;
     }
@@ -4057,12 +4512,6 @@ class ProjectDao extends DatabaseAccessor<SynquillDatabase>
       case 'id':
         return 'String';
       case 'name':
-        return 'String';
-      case 'description':
-        return 'String';
-      case 'ownerId':
-        return 'String';
-      case 'categoryId':
         return 'String';
       case 'lastSyncedAt':
         return 'DateTime';
@@ -4079,7 +4528,7 @@ class ProjectDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Create ordering term for sorting
   @override
-  OrderingTerm createOrderingTerm(SortCondition sort, ProjectTable table) {
+  OrderingTerm createOrderingTerm(SortCondition sort, UserTable table) {
     final column = getColumnForField(sort.field.fieldName);
     if (column == null) {
       throw ArgumentError('Unknown field for sorting: ${sort.field.fieldName}');
@@ -4095,252 +4544,95 @@ class ProjectDao extends DatabaseAccessor<SynquillDatabase>
 
   // Implementation of BaseDaoMixin methods
   @override
-  Future<Project?> getByIdTyped(String id, {QueryParams? queryParams}) async {
+  Future<User?> getByIdTyped(String id, 
+   {QueryParams? queryParams}) async {
     return await getById(id, queryParams: queryParams);
   }
 
   @override
-  Future<List<Project>> getAllTyped({QueryParams? queryParams}) async {
+  Future<List<User>> getAllTyped({QueryParams? queryParams}) async {
     return await getAll(queryParams: queryParams);
   }
 
   @override
-  Stream<Project?> watchByIdTyped(String id, {QueryParams? queryParams}) {
+  Stream<User?> watchByIdTyped(String id, {QueryParams? queryParams}) {
     return watchById(id, queryParams: queryParams);
   }
 
   @override
-  Stream<List<Project>> watchAllTyped({QueryParams? queryParams}) {
+  Stream<List<User>> watchAllTyped({QueryParams? queryParams}) {
     return watchAll(queryParams: queryParams);
   }
 
-  /// Returns all projects whose IDs are not in [excludedIds].
+  /// Returns all users whose IDs are not in [excludedIds].
   @override
-  Future<List<Project>> getAllExcludingIds(
+  Future<List<User>> getAllExcludingIds(
     Set<String> excludedIds, {
     QueryParams? queryParams,
   }) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(projectTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
-    return query.get();
-  }
-
-  /// Delete all projects from the table
-  @override
-  Future<int> deleteAll() => delete(projectTable).go();
-}
-
-/// Typed field selectors for Company model
-class CompanyFields {
-  /// Field selector for id
-  static const FieldSelector<String> id = FieldSelector<String>('id', String);
-
-  /// Field selector for name
-  static const FieldSelector<String> name =
-      FieldSelector<String>('name', String);
-
-  /// Field selector for departmentId
-  static const FieldSelector<String> departmentId =
-      FieldSelector<String>('departmentId', String);
-
-  /// Field selector for lastSyncedAt
-  static const FieldSelector<DateTime> lastSyncedAt =
-      FieldSelector<DateTime>('lastSyncedAt', DateTime);
-
-  /// Field selector for createdAt
-  static const FieldSelector<DateTime> createdAt =
-      FieldSelector<DateTime>('createdAt', DateTime);
-
-  /// Field selector for updatedAt
-  static const FieldSelector<DateTime> updatedAt =
-      FieldSelector<DateTime>('updatedAt', DateTime);
-
-  /// Field selector for syncStatus
-  static const FieldSelector<SyncStatus> syncStatus =
-      FieldSelector<SyncStatus>('syncStatus', SyncStatus);
-}
-
-/// Data Access Object for Company operations
-///
-/// Provides CRUD operations and query methods for Company entities
-/// in the SQLite database using Drift ORM.
-@DriftAccessor(tables: [CompanyTable])
-class CompanyDao extends DatabaseAccessor<SynquillDatabase>
-    with
-        _$CompanyDaoMixin,
-        DaoHelpersMixin<CompanyTable, Company>,
-        BaseDaoMixin<Company> {
-  /// Creates a new Company DAO instance
-  CompanyDao(super.attachedDatabase);
-
-  /// Get all companys as Drift data
-  Future<List<Company>> getAllData() => select(companyTable).get();
-
-  /// Get company data by ID
-  Future<Company?> getDataById(String id) =>
-      (select(companyTable)..where((t) => t.id.equals(id))).getSingleOrNull();
-
-  /// Get all companys as model objects
-  Future<List<Company>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(companyTable);
-    applyQueryParams(query, queryParams);
-    final dataList = await query.get();
-    return dataList;
-  }
-
-  /// Get company by ID as model object
-  Future<Company?> getById(String id, {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(companyTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
-    final data = await query.getSingleOrNull();
-    return data;
-  }
-
-  /// Insert or update company
-  Future<int> insertOrUpdate(CompanyTableCompanion entry) =>
-      into(companyTable).insertOnConflictUpdate(entry);
-
-  /// Save company model
-  @override
-  Future<Company> saveModel(Company model) async {
-    final companion = CompanyTableCompanion(
-        id: Value(model.id),
-        name: Value(model.name),
-        departmentId: Value(model.departmentId),
-        lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
-        updatedAt: Value(model.updatedAt ?? DateTime.now()),
-        syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
-    await insertOrUpdate(companion);
-    return model;
-  }
-
-  /// Delete company by ID
-  @override
-  Future<int> deleteById(String id) =>
-      (delete(companyTable)..where((t) => t.id.equals(id))).go();
-
-  /// Watch all companys as a stream
-  Stream<List<Company>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(companyTable);
-    applyQueryParams(query, queryParams);
-    return query.watch();
-  }
-
-  /// Watch company by ID as a stream
-  Stream<Company?> watchById(String id, {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
-    final query = select(companyTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
-    return query.watchSingleOrNull();
-  }
-
-  /// The primary table this DAO operates on.
-  @override
-  TableInfo<CompanyTable, Company> get table => companyTable;
-
-  /// Get column expression for a field name
-  @override
-  Expression<Object>? getColumnForField(String fieldName) {
-    switch (fieldName) {
-      case 'id':
-        return companyTable.id;
-      case 'name':
-        return companyTable.name;
-      case 'departmentId':
-        return companyTable.departmentId;
-      case 'lastSyncedAt':
-        return companyTable.lastSyncedAt;
-      case 'createdAt':
-        return companyTable.createdAt;
-      case 'updatedAt':
-        return companyTable.updatedAt;
-      case 'syncStatus':
-        return companyTable.syncStatus;
-      default:
-        return null;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <User>[];
     }
-  }
-
-  /// Get the data type for a field name
-  @override
-  String? getFieldType(String fieldName) {
-    switch (fieldName) {
-      case 'id':
-        return 'String';
-      case 'name':
-        return 'String';
-      case 'departmentId':
-        return 'String';
-      case 'lastSyncedAt':
-        return 'DateTime';
-      case 'createdAt':
-        return 'DateTime';
-      case 'updatedAt':
-        return 'DateTime';
-      case 'syncStatus':
-        return 'SyncStatus';
-      default:
-        return null;
+    if (excludedIds.length <= 500) {
+      final query = select(userTable);
+      if (excludedIds.isNotEmpty) {
+        query.where((t) => t.id.isNotIn(excludedIds.toList()));
+      }
+      applyQueryParams(query, normalized.queryParams);
+      return query.get();
     }
-  }
-
-  /// Create ordering term for sorting
-  @override
-  OrderingTerm createOrderingTerm(SortCondition sort, CompanyTable table) {
-    final column = getColumnForField(sort.field.fieldName);
-    if (column == null) {
-      throw ArgumentError('Unknown field for sorting: ${sort.field.fieldName}');
+    final query = select(userTable);
+    applyQueryParams(query, normalized.queryParams, applyPagination: false);
+    final rows = await query.get();
+    var filtered = rows.where((item) => !excludedIds.contains(item.id)).toList();
+    final pagination = normalized.queryParams.pagination;
+    if (pagination != null) {
+      final offset = pagination.offset ?? 0;
+      if (offset >= filtered.length) {
+        return <User>[];
+      }
+      if (offset > 0) {
+        filtered = filtered.sublist(offset);
+      }
+      final limit = pagination.limit;
+      if (limit != null && filtered.length > limit) {
+        filtered = filtered.sublist(0, limit);
+      }
     }
-
-    return OrderingTerm(
-      expression: column,
-      mode: sort.direction == SortDirection.ascending
-          ? OrderingMode.asc
-          : OrderingMode.desc,
-    );
+    return filtered;
   }
 
-  // Implementation of BaseDaoMixin methods
+  /// Returns all users that have no active (non-dead) sync queue entries.
   @override
-  Future<Company?> getByIdTyped(String id, {QueryParams? queryParams}) async {
-    return await getById(id, queryParams: queryParams);
-  }
-
-  @override
-  Future<List<Company>> getAllTyped({QueryParams? queryParams}) async {
-    return await getAll(queryParams: queryParams);
-  }
-
-  @override
-  Stream<Company?> watchByIdTyped(String id, {QueryParams? queryParams}) {
-    return watchById(id, queryParams: queryParams);
-  }
-
-  @override
-  Stream<List<Company>> watchAllTyped({QueryParams? queryParams}) {
-    return watchAll(queryParams: queryParams);
-  }
-
-  /// Returns all companys whose IDs are not in [excludedIds].
-  @override
-  Future<List<Company>> getAllExcludingIds(
-    Set<String> excludedIds, {
+  Future<List<User>>? tryGetAllWithoutPendingSyncOps({
     QueryParams? queryParams,
   }) async {
-    queryParams ??= QueryParams.empty;
-    final query = select(companyTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <User>[];
+    }
+    final query = select(userTable)
+      ..where((t) {
+        final pendingSubquery = selectOnly(attachedDatabase.syncQueueItems)
+          ..addColumns([const Constant(1)])
+          ..where(
+            attachedDatabase.syncQueueItems.modelType.equals('User') &
+                attachedDatabase.syncQueueItems.modelId.equalsExp(t.id) &
+                attachedDatabase.syncQueueItems.status.isNotIn(const ['dead']),
+          );
+        return notExistsQuery(pendingSubquery);
+      });
+    applyQueryParams(query, normalized.queryParams);
     return query.get();
   }
 
-  /// Delete all companys from the table
+  /// Delete all users from the table
   @override
-  Future<int> deleteAll() => delete(companyTable).go();
+  Future<int> deleteAll() =>
+      delete(userTable).go();
+
 }
+
+
+

@@ -56,7 +56,6 @@ class CrudTransport implements SupabaseTransport {
   Map<String, dynamic>? updateResult;
 
   SupabaseSelectRequest? lastSelectOne;
-  SupabaseSelectRequest? lastSelectMany;
   SupabaseMutationRequest? lastInsert;
   SupabaseMutationRequest? lastUpsert;
   bool? lastUpsertIgnoreDuplicates;
@@ -80,7 +79,6 @@ class CrudTransport implements SupabaseTransport {
   Future<List<Map<String, dynamic>>> selectMany(
     SupabaseSelectRequest request,
   ) async {
-    lastSelectMany = request;
     return selectManyResult;
   }
 

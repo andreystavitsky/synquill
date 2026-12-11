@@ -341,3 +341,8 @@ class BackgroundProcessor {
 ```
 
 The queue system provides robust, scalable operation management that adapts to network conditions, prevents resource exhaustion, and ensures data consistency through intelligent task ordering and retry mechanisms.
+
+
+## Authentication Pause & Account Switching
+
+When `pauseSyncOnAuthError` is enabled (or `onAuthRequired` is configured), HTTP `401` responses release the task lease back to `'pending'` without incrementing `attempt_count` and pause queue dispatch (`SynquillStorage.isAuthPaused == true`). Neither `restoreQueuesOnConnect()` nor `BackgroundSyncManager` dispatches tasks until `SynquillStorage.resumeSync()` is called. Call `await SynquillStorage.obliterateLocalStorage()` when switching user accounts.

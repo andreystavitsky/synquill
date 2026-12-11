@@ -127,6 +127,7 @@ ModelInfo _modelWithAdapters(List<AdapterInfo> adapters) {
   return ModelInfo(
     className: 'GraphqlPost',
     tableName: 'graphql_posts',
+    // ignore: deprecated_member_use_from_same_package
     endpoint: '/graphql_posts',
     importPath: 'package:synquill_example/models/graphql_post.dart',
     fields: const [],

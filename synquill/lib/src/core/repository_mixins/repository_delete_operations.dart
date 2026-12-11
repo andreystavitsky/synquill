@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert' as convert;
 import 'package:cuid2/cuid2.dart';
+import 'package:drift/drift.dart';
 import 'package:logging/logging.dart';
 import 'package:synquill/src/adapters/api_adapter.dart';
+import 'package:synquill/src/core/database_provider.dart';
 import 'package:synquill/src/core/model_info_registry_provider.dart';
 import 'package:synquill/src/core/query_parameters.dart';
 import 'package:synquill/src/core/repository_mixins/repository_local_operations.dart';
@@ -10,8 +12,8 @@ import 'package:synquill/src/core/repository_mixins/repository_sync_operations.d
 import 'package:synquill/src/core/repository_mixins/repository_types.dart';
 import 'package:synquill/src/core/synquill_data_model.dart';
 import 'package:synquill/src/core/synquill_repository_provider.dart';
-import 'package:synquill/src/core/synquill_storage.dart';
 import 'package:synquill/src/drift/sync_queue_dao.dart';
+import 'package:synquill/src/runtime/id_negotiation_service.dart';
 import 'package:synquill/src/runtime/request_queue.dart';
 
 /// Mixin providing delete and cascade delete operations for repositories.
@@ -23,6 +25,10 @@ import 'package:synquill/src/runtime/request_queue.dart';
 /// - Local storage removal methods
 mixin RepositoryDeleteOperations<T extends SynquillDataModel<T>>
     on RepositoryLocalOperations<T>, RepositorySyncOperations<T> {
+  /// The database connection used for atomic local+outbox transactions.
+  @override
+  GeneratedDatabase get db => DatabaseProvider.instance;
+
   /// The logger instance for this repository.
   ///
   /// Used for logging all repository operations, errors, and debug
@@ -76,12 +82,15 @@ mixin RepositoryDeleteOperations<T extends SynquillDataModel<T>>
     Map<String, String>? headers,
     Set<String>? deletionContext,
   }) async {
+    // Transparently redirect stale temporary IDs to their resolved server ID.
+    final resolvedId = IdNegotiationService.resolveTemporaryId(id) ?? id;
+
     // Use provided deletion context or create empty set for new operations
     final effectiveDeletionContext = deletionContext ?? <String>{};
 
     // Delegate to private method with deletion context
     await _deleteWithContext(
-      id,
+      resolvedId,
       savePolicy: savePolicy,
       deletionContext: effectiveDeletionContext,
       extra: extra,
@@ -106,8 +115,10 @@ mixin RepositoryDeleteOperations<T extends SynquillDataModel<T>>
     log.fine('Current deletion context: $deletionContext');
     log.fine('Using policy: ${savePolicy.name}');
 
-    // Check for cycles - if this item is already being deleted, skip it
-    if (deletionContext.contains(id)) {
+    // Check for cycles keyed by model type + ID so identical IDs in different
+    // tables are never mistaken for a cycle.
+    final contextKey = '${T.toString()}:$id';
+    if (deletionContext.contains(contextKey)) {
       log.warning(
         'Cycle detected: $T with ID $id is already being deleted, '
         'skipping to prevent infinite recursion',
@@ -115,11 +126,11 @@ mixin RepositoryDeleteOperations<T extends SynquillDataModel<T>>
       return;
     }
 
-    // Add current ID to deletion context to track it
-    final updatedContext = {...deletionContext, id};
+    // Add current model-scoped key to deletion context to track it.
+    final updatedContext = {...deletionContext, contextKey};
     log.fine('Updated deletion context: $updatedContext');
 
-    // Handle cascade delete first with updated context
+    // Handle cascade delete first (children before parent) with updated context
     await _handleCascadeDelete(
       id: id,
       savePolicy: savePolicy,
@@ -135,38 +146,41 @@ mixin RepositoryDeleteOperations<T extends SynquillDataModel<T>>
 
     final itemToDelete = await fetchFromLocal(id, queryParams: null);
 
-    // Check if this is a local-only repository
+    final String payload;
     if (localOnly) {
       log.fine(
         'Repository for $T is local-only, skipping sync operations for delete.',
       );
-    }
-
-    String payload;
-    if (localOnly) {
-      // For local-only repositories, we don't need JSON payload
       payload = convert.jsonEncode({'id': id});
     } else {
-      // For sync-enabled repositories, try to get full payload
       payload = itemToDelete != null
           ? convert.jsonEncode(itemToDelete.toJson())
-          : convert.jsonEncode({'id': id}); // Fallback with just ID
+          : convert.jsonEncode({'id': id});
     }
 
     switch (savePolicy) {
       case DataSavePolicy.localFirst:
         log.info('Policy: localFirst. Deleting $T from local database first.');
 
-        await _handleSmartDelete(
-          modelId: id,
-          payload: payload,
-          scheduleDelete: true,
-          headers: headers,
-          extra: extra,
-        );
+        if (localOnly) {
+          await removeFromLocalIfExists(id);
+          emitDeletedChange(id);
+          log.fine('Local delete for $id successful (local-only repository).');
+          return;
+        }
 
-        await removeFromLocalIfExists(id);
+        await db.transaction(() async {
+          await removeFromLocalIfExists(id);
+          await _handleSmartDelete(
+            modelId: id,
+            payload: payload,
+            scheduleDelete: true,
+            headers: headers,
+            extra: extra,
+          );
+        });
         emitDeletedChange(id);
+        notifyRetryExecutorWorkAvailable();
         log.fine('Local delete for $id successful.');
 
         return;
@@ -175,13 +189,6 @@ mixin RepositoryDeleteOperations<T extends SynquillDataModel<T>>
           log.fine('Policy: remoteFirst, but repository is local-only. '
               'Performing local delete for '
               '$T.');
-          await _handleSmartDelete(
-            modelId: id,
-            payload: payload,
-            scheduleDelete: true,
-            headers: headers,
-            extra: extra,
-          );
           await removeFromLocalIfExists(id);
           emitDeletedChange(id);
           log.fine('Local delete for $id successful '
@@ -241,32 +248,26 @@ mixin RepositoryDeleteOperations<T extends SynquillDataModel<T>>
     Map<String, String>? headers,
     Map<String, dynamic>? extra,
   }) async {
-    final syncQueueDao = SyncQueueDao(SynquillStorage.database);
-    try {
-      final deleteResult = await syncQueueDao.handleModelDeletion(
-        modelType: T.toString(),
-        modelId: modelId,
-        payload: payload,
-        idempotencyKey: '$modelId-delete-${cuid()}',
-        scheduleDelete: scheduleDelete,
-        headers: headers != null ? convert.jsonEncode(headers) : null,
-        extra: extra != null ? convert.jsonEncode(extra) : null,
-      );
+    final syncQueueDao = SyncQueueDao(db);
+    final sanitizedHeaders = sanitizeHeadersForQueue(headers);
+    final deleteResult = await syncQueueDao.handleModelDeletion(
+      modelType: T.toString(),
+      modelId: modelId,
+      payload: payload,
+      idempotencyKey: '$modelId-delete-${cuid()}',
+      scheduleDelete: scheduleDelete,
+      headers: sanitizedHeaders != null
+          ? convert.jsonEncode(sanitizedHeaders)
+          : null,
+      extra: extra != null ? convert.jsonEncode(extra) : null,
+    );
 
-      log.fine(
-        'Smart delete for $T $modelId completed with action: '
-        '${deleteResult['action']}, '
-        'deleted ${deleteResult['deleted_records']} '
-        'records, created delete ID: ${deleteResult['created_delete_id']}',
-      );
-    } catch (e, stackTrace) {
-      log.warning(
-        'Failed to handle smart delete for $T $modelId, '
-        'continuing with deletion',
-        e,
-        stackTrace,
-      );
-    }
+    log.fine(
+      'Smart delete for $T $modelId completed with action: '
+      '${deleteResult['action']}, '
+      'deleted ${deleteResult['deleted_records']} '
+      'records, created delete ID: ${deleteResult['created_delete_id']}',
+    );
   }
 
   /// Handles cascade delete for models with cascadeDelete = true relationships
@@ -354,8 +355,9 @@ mixin RepositoryDeleteOperations<T extends SynquillDataModel<T>>
       log.info('Cascade deleting $targetType items with $mappedBy = $parentId');
 
       // Get the repository for the target type
-      final targetRepository = SynquillRepositoryProvider.getByTypeName(
+      final targetRepository = SynquillRepositoryProvider.getByTypeNameFrom(
         targetType,
+        db,
       );
       if (targetRepository == null) {
         log.warning('No repository found for target type $targetType');
@@ -384,7 +386,8 @@ mixin RepositoryDeleteOperations<T extends SynquillDataModel<T>>
       for (final item in relatedItems) {
         log.info('Processing cascade delete for ${item.id}');
         // Check for cycles before processing each item
-        if (deletionContext.contains(item.id)) {
+        final itemContextKey = '$targetType:${item.id}';
+        if (deletionContext.contains(itemContextKey)) {
           log.warning(
             'Cycle detected: $targetType with ID ${item.id} is already '
             'being deleted, skipping to prevent infinite recursion',
@@ -452,7 +455,7 @@ mixin RepositoryDeleteOperations<T extends SynquillDataModel<T>>
       await _handleCascadeDelete(
         id: id,
         savePolicy: DataSavePolicy.remoteFirst,
-        deletionContext: {id}, // Parent is already being handled
+        deletionContext: {'${T.toString()}:$id'}, // Parent is already handled
         extra: extra,
         headers: headers,
       );
@@ -467,7 +470,7 @@ mixin RepositoryDeleteOperations<T extends SynquillDataModel<T>>
       );
 
       await removeFromLocalIfExists(id);
-      changeController.add(RepositoryChange.deleted(id));
+      emitChange(RepositoryChange.deleted(id));
 
       log.fine('Cascade delete after gone completed for $T $id');
     } catch (e, stackTrace) {
@@ -478,7 +481,7 @@ mixin RepositoryDeleteOperations<T extends SynquillDataModel<T>>
       );
       // Still try to remove the local copy even if cascade delete fails
       await removeFromLocalIfExists(id);
-      changeController.add(RepositoryChange.deleted(id));
+      emitChange(RepositoryChange.deleted(id));
     }
   }
 
@@ -494,11 +497,11 @@ mixin RepositoryDeleteOperations<T extends SynquillDataModel<T>>
     try {
       await truncateLocalStorage();
       log.fine('Local storage truncated successfully for $T');
-      changeController.add(RepositoryChange.deleted('*'));
+      emitChange(RepositoryChange.deleted('*'));
       // '*' indicates all items deleted
     } catch (e, stackTrace) {
       log.severe('Failed to truncate local storage for $T', e, stackTrace);
-      changeController.add(RepositoryChange.error(e, stackTrace));
+      emitChange(RepositoryChange.error(e, stackTrace));
       rethrow;
     }
   }
@@ -509,10 +512,10 @@ mixin RepositoryDeleteOperations<T extends SynquillDataModel<T>>
   Future<void> deleteFromLocal(String id) async {
     try {
       await removeFromLocalIfExists(id);
-      changeController.add(RepositoryChange.deleted(id));
+      emitChange(RepositoryChange.deleted(id));
     } catch (e, stackTrace) {
       log.severe('Failed to delete $T $id from local storage', e, stackTrace);
-      changeController.add(RepositoryChange.error(e, stackTrace));
+      emitChange(RepositoryChange.error(e, stackTrace));
       rethrow;
     }
   }

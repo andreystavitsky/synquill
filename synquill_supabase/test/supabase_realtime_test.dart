@@ -10,6 +10,8 @@ import 'package:synquill/synquill_contracts.dart';
 import 'package:synquill_supabase/synquill_supabase.dart';
 import 'package:test/test.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+// ignore: depend_on_referenced_packages
+import 'package:yet_another_json_isolate/yet_another_json_isolate.dart';
 
 import 'helpers/test_model.dart';
 
@@ -301,13 +303,14 @@ void main() {
     });
 
     test(
-      'emits ApiException for missing ids, malformed rows, and unknown events',
+      'logs warning and continues on missing ids, malformed rows, and unknown events',
       () async {
         final transport = RealtimeTransport();
         final adapter = RealtimeAdapter(transport);
+        final events = <RealtimeEvent<TestModel>>[];
         final errors = <Object>[];
         final subscription = adapter.subscribeEvents().listen(
-          (_) {},
+          events.add,
           onError: errors.add,
         );
 
@@ -321,10 +324,17 @@ void main() {
           ),
         );
         transport.emit(const SupabaseRealtimePayload(eventType: 'TRUNCATE'));
+        transport.emit(
+          const SupabaseRealtimePayload(
+            eventType: 'INSERT',
+            newRecord: {'id': '2', 'name': 'Valid', 'value': 42},
+          ),
+        );
         await pumpEventQueue();
 
-        expect(errors, hasLength(3));
-        expect(errors, everyElement(isA<ApiException>()));
+        expect(errors, isEmpty);
+        expect(events, hasLength(1));
+        expect(events.single.id, equals('2'));
 
         await subscription.cancel();
       },
@@ -429,6 +439,17 @@ void main() {
   });
 
   group('SupabaseSdkTransport channelError classification', () {
+    late YAJsonIsolate sharedIsolate;
+
+    setUpAll(() async {
+      sharedIsolate = YAJsonIsolate();
+      await sharedIsolate.initialize();
+    });
+
+    tearDownAll(() async {
+      await sharedIsolate.dispose();
+    });
+
     Future<Object> adapterError({
       bool autoJoin = true,
       bool joinError = false,
@@ -438,7 +459,10 @@ void main() {
         autoJoin: autoJoin,
         joinError: joinError,
       );
-      final client = _clientWithRealtimeTransport(factory);
+      final client = _clientWithRealtimeTransport(
+        factory,
+        isolate: sharedIsolate,
+      );
       final adapter = SdkRealtimeAdapter(client);
       final errors = <Object>[];
       final subscription = adapter
@@ -630,7 +654,7 @@ void main() {
     /// socket uses and lets the transport classify a typed SDK error.
     Future<Object> typedChannelError(Object error) async {
       final factory = _ScriptedWebSocketFactory();
-      final client = _clientWithRealtimeTransport(factory);
+      final client = _clientWithRealtimeTransport(factory, isolate: sharedIsolate);
       final adapter = SdkRealtimeAdapter(client);
       final errors = <Object>[];
       final subscription = adapter
@@ -808,9 +832,23 @@ void main() {
   });
 
   group('SupabaseSdkTransport realtime', () {
+    late YAJsonIsolate sharedIsolate;
+
+    setUpAll(() async {
+      sharedIsolate = YAJsonIsolate();
+      await sharedIsolate.initialize();
+    });
+
+    tearDownAll(() async {
+      await sharedIsolate.dispose();
+    });
+
     test('keeps identical subscriptions as separate channels', () async {
       final factory = _ScriptedWebSocketFactory();
-      final client = _clientWithRealtimeTransport(factory);
+      final client = _clientWithRealtimeTransport(
+        factory,
+        isolate: sharedIsolate,
+      );
       final transport = SupabaseSdkTransport(client);
 
       try {
@@ -836,6 +874,7 @@ void main() {
       final client = _clientWithRealtimeTransport(
         factory,
         timeout: const Duration(milliseconds: 1),
+        isolate: sharedIsolate,
       );
       final transport = SupabaseSdkTransport(client);
       final errors = <Object>[];
@@ -845,7 +884,7 @@ void main() {
             .subscribeEvents(_testRealtimeRequest(id: '1'))
             .listen((_) {}, onError: errors.add);
 
-        await Future<void>.delayed(const Duration(milliseconds: 30));
+        await _waitFor(() => errors.isNotEmpty);
 
         expect(
           errors,
@@ -866,9 +905,47 @@ void main() {
       }
     });
 
+    test(
+      'surfaces binding mismatch phx_reply error as 400 configuration error',
+      () async {
+        final factory = _ScriptedWebSocketFactory(
+          joinError: true,
+          joinErrorMessage:
+              'Unable to subscribe to changes with given parameters: '
+              'mismatch between server and client bindings',
+        );
+        final client = _clientWithRealtimeTransport(factory, isolate: sharedIsolate);
+        final transport = SupabaseSdkTransport(client);
+        final errors = <Object>[];
+
+        try {
+          final subscription = transport
+              .subscribeEvents(_testRealtimeRequest(id: '1'))
+              .listen((_) {}, onError: errors.add);
+
+          await _waitFor(() => errors.isNotEmpty);
+
+          expect(
+            errors,
+            contains(
+              isA<SupabaseTransportException>().having(
+                (error) => error.statusCode,
+                'statusCode',
+                400,
+              ),
+            ),
+          );
+
+          await subscription.cancel();
+        } finally {
+          await client.dispose();
+        }
+      },
+    );
+
     test('does not emit a closed error for normal cancellation', () async {
       final factory = _ScriptedWebSocketFactory();
-      final client = _clientWithRealtimeTransport(factory);
+      final client = _clientWithRealtimeTransport(factory, isolate: sharedIsolate);
       final transport = SupabaseSdkTransport(client);
       final errors = <Object>[];
 
@@ -919,11 +996,13 @@ SupabaseRealtimeRequest _testRealtimeRequest({String? id}) {
 SupabaseClient _clientWithRealtimeTransport(
   _ScriptedWebSocketFactory socketFactory, {
   Duration timeout = const Duration(seconds: 30),
+  YAJsonIsolate? isolate,
 }) {
   return SupabaseClient(
     'https://example.supabase.co',
     'test-key',
     accessToken: () async => 'test-key',
+    isolate: isolate,
     realtimeClientOptions: RealtimeClientOptions(
       timeout: timeout,
       transport: socketFactory.call,
@@ -945,13 +1024,20 @@ Future<void> _waitFor(
 }
 
 class _ScriptedWebSocketFactory {
-  _ScriptedWebSocketFactory({this.autoJoin = true, this.joinError = false});
+  _ScriptedWebSocketFactory({
+    this.autoJoin = true,
+    this.joinError = false,
+    this.joinErrorMessage = 'permission denied for table test_models',
+  });
 
   /// Whether the fake server replies to `phx_join` with a success reply.
   final bool autoJoin;
 
   /// Whether the fake server replies to `phx_join` with an error reply.
   final bool joinError;
+
+  /// Error message returned when [joinError] is `true`.
+  final String joinErrorMessage;
 
   final channels = <_ScriptedWebSocketChannel>[];
 
@@ -1030,7 +1116,7 @@ class _ScriptedWebSocketChannel extends StreamChannelMixin<dynamic>
           event: 'phx_reply',
           payload: {
             'status': 'error',
-            'response': {'message': 'permission denied for table test_models'},
+            'response': {'message': _factory.joinErrorMessage},
           },
           ref: ref,
           joinRef: joinRef,

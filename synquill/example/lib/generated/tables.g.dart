@@ -21,7 +21,7 @@ class FavoritePlaceTable extends Table {
   /// lastSyncedAt column for FavoritePlace
   DateTimeColumn get lastSyncedAt => dateTime().nullable()();
   /// createdAt column for FavoritePlace
-  DateTimeColumn get createdAt => dateTime().nullable()();
+  DateTimeColumn get createdAt => dateTime().nullable().withDefault(currentDateAndTime)();
   /// updatedAt column for FavoritePlace
   DateTimeColumn get updatedAt => dateTime().nullable()();
   /// syncStatus column for FavoritePlace
@@ -52,7 +52,7 @@ class GraphqlPostTable extends Table {
   /// lastSyncedAt column for GraphqlPost
   DateTimeColumn get lastSyncedAt => dateTime().nullable()();
   /// createdAt column for GraphqlPost
-  DateTimeColumn get createdAt => dateTime().nullable()();
+  DateTimeColumn get createdAt => dateTime().nullable().withDefault(currentDateAndTime)();
   /// updatedAt column for GraphqlPost
   DateTimeColumn get updatedAt => dateTime().nullable()();
   /// syncStatus column for GraphqlPost
@@ -84,7 +84,7 @@ class LocalNoteTable extends Table {
   /// lastSyncedAt column for LocalNote
   DateTimeColumn get lastSyncedAt => dateTime().nullable()();
   /// createdAt column for LocalNote
-  DateTimeColumn get createdAt => dateTime().nullable()();
+  DateTimeColumn get createdAt => dateTime().nullable().withDefault(currentDateAndTime)();
   /// updatedAt column for LocalNote
   DateTimeColumn get updatedAt => dateTime().nullable()();
   /// syncStatus column for LocalNote
@@ -113,7 +113,7 @@ class PlainModelTable extends Table {
   /// lastSyncedAt column for PlainModel
   DateTimeColumn get lastSyncedAt => dateTime().nullable()();
   /// createdAt column for PlainModel
-  DateTimeColumn get createdAt => dateTime().nullable()();
+  DateTimeColumn get createdAt => dateTime().nullable().withDefault(currentDateAndTime)();
   /// updatedAt column for PlainModel
   DateTimeColumn get updatedAt => dateTime().nullable()();
   /// syncStatus column for PlainModel
@@ -145,7 +145,7 @@ class PostTable extends Table {
   /// lastSyncedAt column for Post
   DateTimeColumn get lastSyncedAt => dateTime().nullable()();
   /// createdAt column for Post
-  DateTimeColumn get createdAt => dateTime().nullable()();
+  DateTimeColumn get createdAt => dateTime().nullable().withDefault(currentDateAndTime)();
   /// updatedAt column for Post
   DateTimeColumn get updatedAt => dateTime().nullable()();
   /// syncStatus column for Post
@@ -189,7 +189,7 @@ class TodoTable extends Table {
   /// lastSyncedAt column for Todo
   DateTimeColumn get lastSyncedAt => dateTime().nullable()();
   /// createdAt column for Todo
-  DateTimeColumn get createdAt => dateTime().nullable()();
+  DateTimeColumn get createdAt => dateTime().nullable().withDefault(currentDateAndTime)();
   /// updatedAt column for Todo
   DateTimeColumn get updatedAt => dateTime().nullable()();
   /// syncStatus column for Todo
@@ -216,7 +216,7 @@ class UserTable extends Table {
   /// lastSyncedAt column for User
   DateTimeColumn get lastSyncedAt => dateTime().nullable()();
   /// createdAt column for User
-  DateTimeColumn get createdAt => dateTime().nullable()();
+  DateTimeColumn get createdAt => dateTime().nullable().withDefault(currentDateAndTime)();
   /// updatedAt column for User
   DateTimeColumn get updatedAt => dateTime().nullable()();
   /// syncStatus column for User

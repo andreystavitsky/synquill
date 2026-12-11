@@ -25,12 +25,17 @@ void main() {
 
       // Set up logging
       logger = Logger('QueueSystemTest');
+      final previousLogLevel = Logger.root.level;
       Logger.root.level = Level.ALL;
-      Logger.root.onRecord.listen((record) {
+      final logSub = Logger.root.onRecord.listen((record) {
         //print('[${record.level.name}] ${record.loggerName}: '
         //    '${record.message}');
         //if (record.error != null) print('Error: ${record.error}');
         //if (record.stackTrace != null) print('Stack: ${record.stackTrace}');
+      });
+      addTearDown(() async {
+        await logSub.cancel();
+        Logger.root.level = previousLogLevel;
       });
 
       // Set up test repository
@@ -103,7 +108,7 @@ void main() {
         exec: () async {
           final result = await mockAdapter.createOne(user);
           if (result == null) {
-            throw SynquillStorageException('Failed to create user');
+            throw const SynquillStorageException('Failed to create user');
           }
           return result;
         },
@@ -867,6 +872,7 @@ void main() {
     test('HIGH: Queue Capacity Race Condition Test', () async {
       // Reinitialize with very small queue capacity
       await SynquillStorage.close();
+      database = TestDatabase(NativeDatabase.memory());
       await SynquillStorage.init(
         database: database,
         config: const SynquillStorageConfig(
@@ -1507,11 +1513,16 @@ void main() {
 
       // Set up logging
       logger = Logger('StreamControllerTest');
+      final previousLogLevel = Logger.root.level;
       Logger.root.level = Level.ALL;
-      Logger.root.onRecord.listen((record) {
+      final logSub = Logger.root.onRecord.listen((record) {
         // Uncomment for debugging
         //print('[${record.level.name}] ${record.loggerName}: '
         //    '${record.message}');
+      });
+      addTearDown(() async {
+        await logSub.cancel();
+        Logger.root.level = previousLogLevel;
       });
 
       // Set up test repository
@@ -1578,15 +1589,13 @@ void main() {
 
       // Try to update the user - this should cause an error
       final updatedUser = user.copyWith(name: 'Updated Name');
-      try {
-        await repository.save(
+      await expectLater(
+        repository.save(
           updatedUser,
           savePolicy: DataSavePolicy.remoteFirst,
-        );
-        fail('Expected save to fail');
-      } catch (e) {
-        // Expected error for test; ignore.
-      }
+        ),
+        throwsA(isA<SynquillStorageException>()),
+      );
 
       // Wait for error event to propagate
       await Future.delayed(const Duration(milliseconds: 100));
@@ -1755,15 +1764,13 @@ void main() {
       // Now perform error operations separately to ensure they generate events
       mockAdapter.shouldFailOnUpdate = true;
       for (int i = 0; i < 2; i++) {
-        try {
-          await repository.save(
+        await expectLater(
+          repository.save(
             user.copyWith(name: 'Error Save $i'),
             savePolicy: DataSavePolicy.remoteFirst,
-          );
-          fail('Expected save to fail');
-        } catch (e) {
-          // Error should be captured in stream events
-        }
+          ),
+          throwsA(isA<SynquillStorageException>()),
+        );
       }
       mockAdapter.shouldFailOnUpdate = false;
 
@@ -1819,40 +1826,37 @@ void main() {
       mockAdapter.shouldFailOnCreate = true;
       mockAdapter.failureMessage = 'Create failure';
 
-      try {
-        await repository.save(
+      await expectLater(
+        repository.save(
           user.copyWith(id: 'new-user', name: 'New User'),
           savePolicy: DataSavePolicy.remoteFirst,
-        );
-      } catch (e) {
-        // Expected error for test; ignore.
-      }
+        ),
+        throwsA(isA<SynquillStorageException>()),
+      );
 
       mockAdapter.shouldFailOnCreate = false;
       mockAdapter.shouldFailOnUpdate = true;
       mockAdapter.failureMessage = 'Update failure';
 
-      try {
-        await repository.save(
+      await expectLater(
+        repository.save(
           user.copyWith(name: 'Updated Name'),
           savePolicy: DataSavePolicy.remoteFirst,
-        );
-      } catch (e) {
-        // Expected error for test; ignore.
-      }
+        ),
+        throwsA(isA<SynquillStorageException>()),
+      );
 
       mockAdapter.shouldFailOnUpdate = false;
       mockAdapter.shouldFailOnDelete = true;
       mockAdapter.failureMessage = 'Delete failure';
 
-      try {
-        await repository.delete(
+      await expectLater(
+        repository.delete(
           user.id,
           savePolicy: DataSavePolicy.remoteFirst,
-        );
-      } catch (e) {
-        // Expected error for test; ignore.
-      }
+        ),
+        throwsA(isA<SynquillStorageException>()),
+      );
 
       // Reset adapter and verify stream is still functional
       mockAdapter.shouldFailOnDelete = false;

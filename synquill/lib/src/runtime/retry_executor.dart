@@ -2,10 +2,10 @@
 import 'dart:async';
 import 'dart:convert' as convert;
 import 'dart:math' as math;
+
 import 'package:cuid2/cuid2.dart';
 import 'package:drift/drift.dart';
 import 'package:logging/logging.dart';
-import 'package:synquill/src/core/database_provider.dart';
 import 'package:synquill/src/core/exceptions.dart';
 import 'package:synquill/src/core/model_info_registry_provider.dart';
 import 'package:synquill/src/core/repository_mixins/repository_types.dart';
@@ -16,33 +16,43 @@ import 'package:synquill/src/core/synquill_repository_provider.dart';
 import 'package:synquill/src/core/synquill_storage.dart';
 import 'package:synquill/src/drift/sync_queue_dao.dart';
 import 'package:synquill/src/runtime/dependency_resolver.dart';
+import 'package:synquill/src/runtime/id_negotiation_service.dart';
 import 'package:synquill/src/runtime/network_task.dart';
 import 'package:synquill/src/runtime/request_queue.dart';
 import 'package:synquill/src/runtime/retry_policy.dart';
+import 'package:synquill/src/runtime/server_id_coordinator.dart';
 
-/// Manages retry logic for sync queue operations with exponential backoff.
-///
-/// The RetryExecutor polls the sync_queue table for due tasks and manages
-/// retry scheduling with exponential backoff and jitter.
-///
-/// This is the retry component used by Synquill's background sync runtime
-/// helper and manual sync triggers.
+/// Manages retry logic and Single-Writer Outbox execution for sync queue
+/// operations with exponential backoff, per-task leasing, and D4 auth-pause.
 class RetryExecutor {
   final GeneratedDatabase _db;
   final RequestQueueManager _queueManager;
+  final SynquillStorageConfig? _injectedConfig;
   late final SyncQueueDao _syncQueueDao;
   late final Logger _log;
+
   Timer? _pollTimer;
   bool _isRunning = false;
   bool _isBackgroundMode = false;
 
-  /// Tracks ongoing operations to ensure proper shutdown
-  final Set<Completer<void>> _ongoingOperations = <Completer<void>>{};
+  /// Single-flight execution guard.
+  Future<void>? _activePass;
+  bool _rerunRequested = false;
+  bool _rerunForceSync = false;
+  DateTime? _rerunDeadline;
 
-  /// Cached regex for network error detection (performance optimization)
+  /// Active in-flight network tasks (cancelled on [stop]).
+  final Set<NetworkTask<dynamic>> _inFlightTasks = <NetworkTask<dynamic>>{};
+
+  /// D4 Auth-Pause state.
+  bool _isAuthPaused = false;
+  int _authEpoch = 0;
+  int _consecutiveAuthPauseCount = 0;
+
+  /// Cached regex for network error detection (performance optimization).
   static final RegExp _httpServerErrorPattern = RegExp(r'5\d\d');
 
-  /// Network error keywords for faster lookup
+  /// Network error keywords for faster lookup.
   static const Set<String> _networkErrorKeywords = {
     'timeout',
     'connection',
@@ -54,19 +64,59 @@ class RetryExecutor {
     'resolve',
   };
 
-  /// Creates a new RetryExecutor.
-  ///
-  /// [db] The database instance for accessing sync queue.
-  /// [queueManager] The queue manager for enqueueing retry tasks.
-  RetryExecutor(this._db, this._queueManager) {
+  /// Creates a new [RetryExecutor] with optional DI for [config] and [logger].
+  RetryExecutor(
+    this._db,
+    this._queueManager, {
+    SynquillStorageConfig? config,
+    Logger? logger,
+  }) : _injectedConfig = config {
     _syncQueueDao = SyncQueueDao(_db);
-    _log = Logger('RetryExecutor');
+    _log = logger ?? Logger('RetryExecutor');
+  }
+
+  SynquillStorageConfig get _effectiveConfig =>
+      _injectedConfig ??
+      SynquillStorage.config ??
+      const SynquillStorageConfig();
+
+  Duration get _leaseDuration =>
+      _effectiveConfig.maximumNetworkTimeout + const Duration(seconds: 30);
+
+  /// Whether background sync is currently paused due to an authentication
+  /// error (D4) or an explicit [pauseSync] call.
+  bool get isAuthPaused => _isAuthPaused;
+
+  /// Pauses background sync until [resumeSync] is called.
+  void pauseSync() {
+    _authEpoch++;
+    _isAuthPaused = true;
+  }
+
+  /// Resumes background sync after authentication has been refreshed.
+  void resumeSync() {
+    _authEpoch++;
+    _isAuthPaused = false;
+    _activeAttemptedInLoop?.clear();
+    notifyWorkAvailable();
+  }
+
+  Set<String>? _activeAttemptedInLoop;
+
+  /// Notifies the executor that new outbox work is available.
+  ///
+  /// Uses a single-flight guard so concurrent notifications coalesce into at
+  /// most one follow-up pass.
+  void notifyWorkAvailable() {
+    if (!_isRunning || _isAuthPaused || _isBackgroundMode) return;
+    if (_activePass != null) {
+      _rerunRequested = true;
+      return;
+    }
+    unawaited(_runSingleFlightPass());
   }
 
   /// Starts the retry executor polling.
-  ///
-  /// [backgroundMode] If true, uses longer polling intervals
-  /// to conserve battery.
   void start({bool backgroundMode = false}) {
     if (_isRunning) {
       _log.warning('RetryExecutor is already running');
@@ -75,7 +125,7 @@ class RetryExecutor {
 
     _isRunning = true;
     _isBackgroundMode = backgroundMode;
-    final config = SynquillStorage.config!;
+    final config = _effectiveConfig;
     final pollInterval = backgroundMode
         ? config.backgroundPollInterval
         : config.foregroundPollInterval;
@@ -86,11 +136,11 @@ class RetryExecutor {
       'with ${pollInterval.inSeconds}s poll interval',
     );
 
-    // Process immediately on start
-    _processDueTasks();
-
     // Set up periodic polling with adaptive interval
-    _pollTimer = Timer.periodic(pollInterval, (_) => _processDueTasks());
+    _pollTimer = Timer.periodic(
+      pollInterval,
+      (_) => unawaited(_runSingleFlightPass(fromTimer: true)),
+    );
   }
 
   /// Switches between foreground and background polling modes.
@@ -103,46 +153,43 @@ class RetryExecutor {
 
     _isBackgroundMode = backgroundMode;
 
-    // Restart with new polling interval if running
     if (_isRunning) {
       _restartWithNewInterval();
     }
   }
 
-  /// Restarts the polling timer with the current background mode interval.
   void _restartWithNewInterval() {
     _pollTimer?.cancel();
 
-    final config = SynquillStorage.config!;
+    final config = _effectiveConfig;
     final pollInterval = _isBackgroundMode
         ? config.backgroundPollInterval
         : config.foregroundPollInterval;
 
-    _pollTimer = Timer.periodic(pollInterval, (_) => _processDueTasks());
+    _pollTimer = Timer.periodic(
+      pollInterval,
+      (_) => unawaited(_runSingleFlightPass(fromTimer: true)),
+    );
   }
 
-  /// Stops the retry executor.
-  ///
-  /// Waits for any ongoing operations to complete before stopping.
+  /// Stops the retry executor, cancelling the poll timer and any active
+  /// in-flight [NetworkTask]s, then waiting for the active pass to settle.
   Future<void> stop() async {
-    if (!_isRunning) return;
-
     _isRunning = false;
+    _rerunRequested = false;
     _pollTimer?.cancel();
     _pollTimer = null;
 
-    // Wait for all ongoing operations to complete
-    if (_ongoingOperations.isNotEmpty) {
-      _log.info(
-        'Waiting for ${_ongoingOperations.length} ongoing RetryExecutor '
-        'operations to complete...',
-      );
+    for (final task in _inFlightTasks.toList()) {
+      task.cancel();
+    }
+
+    final active = _activePass;
+    if (active != null) {
+      _log.info('Waiting for active RetryExecutor pass to complete...');
       try {
-        final futures =
-            _ongoingOperations.map((completer) => completer.future).toList();
-        await Future.wait(futures);
+        await active;
       } catch (e) {
-        // Ignore errors during shutdown
         _log.fine('Error during RetryExecutor shutdown: $e');
       }
     }
@@ -150,26 +197,107 @@ class RetryExecutor {
     _log.info('RetryExecutor stopped');
   }
 
-  /// Processes all tasks that are due for retry.
-  Future<void> _processDueTasks({bool forceSync = false}) async {
-    if (!_isRunning) return;
+  Future<void> _runSingleFlightPass({
+    bool forceSync = false,
+    DateTime? deadline,
+    bool allowWhenStopped = false,
+    bool fromTimer = false,
+  }) {
+    if (_activePass != null) {
+      _rerunRequested = true;
+      if (forceSync) _rerunForceSync = true;
+      if (deadline != null) {
+        if (_rerunDeadline == null || deadline.isBefore(_rerunDeadline!)) {
+          _rerunDeadline = deadline;
+        }
+      }
+      return _activePass!;
+    }
 
-    // Create a completer to track this operation
-    final operationCompleter = Completer<void>();
-    _ongoingOperations.add(operationCompleter);
+    final passFuture = _executeSingleFlightLoop(
+      initialForceSync: forceSync,
+      initialDeadline: deadline,
+      allowWhenStopped: allowWhenStopped,
+      fromTimer: fromTimer,
+    );
+    _activePass = passFuture;
+    return passFuture.whenComplete(() {
+      if (identical(_activePass, passFuture)) {
+        _activePass = null;
+      }
+    });
+  }
+
+  Future<void> _executeSingleFlightLoop({
+    required bool initialForceSync,
+    required DateTime? initialDeadline,
+    required bool allowWhenStopped,
+    bool fromTimer = false,
+  }) async {
+    var currentForceSync = initialForceSync;
+    var currentDeadline = initialDeadline;
+    final attemptedInThisLoop = <String>{};
+    _activeAttemptedInLoop = attemptedInThisLoop;
 
     try {
-      // Check connectivity before processing any tasks
-      // Skip processing if offline (unless forceSync is specifically
-      // requesting offline processing)
+      do {
+        _rerunRequested = false;
+        _rerunForceSync = false;
+        _rerunDeadline = null;
+
+        if (!allowWhenStopped && !_isRunning) break;
+        if (_isAuthPaused) break;
+        if (_isBackgroundMode && !currentForceSync && !fromTimer) break;
+        if (currentDeadline != null &&
+            DateTime.now().isAfter(currentDeadline)) {
+          break;
+        }
+
+        await _processDueTasksPass(
+          forceSync: currentForceSync,
+          deadline: currentDeadline,
+          allowWhenStopped: allowWhenStopped,
+          fromTimer: fromTimer,
+          attemptedInThisLoop: attemptedInThisLoop,
+        );
+
+        currentForceSync = _rerunForceSync;
+        currentDeadline = _rerunDeadline;
+      } while (_rerunRequested &&
+          !_isAuthPaused &&
+          (allowWhenStopped || _isRunning));
+    } finally {
+      if (identical(_activeAttemptedInLoop, attemptedInThisLoop)) {
+        _activeAttemptedInLoop = null;
+      }
+    }
+  }
+
+  /// Processes all tasks that are due for retry in a single pass.
+  Future<void> _processDueTasksPass({
+    bool forceSync = false,
+    DateTime? deadline,
+    bool allowWhenStopped = false,
+    bool fromTimer = false,
+    Set<String>? attemptedInThisLoop,
+  }) async {
+    if (!allowWhenStopped && !_isRunning) return;
+    if (_isAuthPaused) return;
+
+    try {
       final isConnected = await SynquillStorage.isConnected;
       if (!isConnected) {
         _log.fine('Device is offline, skipping sync queue processing');
         return;
       }
+      if (_isBackgroundMode && !forceSync && !fromTimer) return;
 
+      // 1. Reclaim any expired leases before reading due tasks.
+      final nowUtcMs = DateTime.now().toUtc().millisecondsSinceEpoch;
+      await _syncQueueDao.reclaimExpiredLeases(nowUtcMs);
+
+      // 2. Fetch due pending tasks without claiming leases yet.
       final dueTasks = await _fetchDueTasks(forceSync);
-
       if (dueTasks.isEmpty) {
         _log.fine('No due tasks found in sync queue');
         return;
@@ -177,82 +305,129 @@ class RetryExecutor {
 
       _log.info('Found ${dueTasks.length} due tasks in sync queue');
 
+      // 3. Order mixed batch (creates/updates ascending, deletes descending).
       final prioritizedTasks = _prioritizeAndOrderTasks(dueTasks);
-      await _processTaskList(prioritizedTasks);
+      await _processTaskList(
+        prioritizedTasks,
+        deadline: deadline,
+        allowWhenStopped: allowWhenStopped,
+        attemptedInThisLoop: attemptedInThisLoop,
+      );
     } catch (e, stackTrace) {
       _log.severe('Error processing due tasks', e, stackTrace);
-    } finally {
-      // Mark operation as complete and remove from tracking
-      _ongoingOperations.remove(operationCompleter);
-      if (!operationCompleter.isCompleted) {
-        operationCompleter.complete();
-      }
     }
   }
 
-  /// Fetches due tasks based on force sync mode and connectivity.
+  /// Fetches due tasks based on [forceSync] mode.
   Future<List<Map<String, dynamic>>> _fetchDueTasks(bool forceSync) async {
     if (forceSync) {
-      final isConnected = await SynquillStorage.isConnected;
-      if (isConnected) {
-        // When forceSync is true and connectivity is available,
-        // process ALL pending tasks immediately, ignoring retry delays
-        _log.info(
-          'Force sync enabled with connectivity - processing all pending tasks',
-        );
-        final allTasks = await _syncQueueDao.getAllItems();
-
-        // Filter out only pending and processing tasks (not dead ones)
-        return allTasks.where((task) {
-          final status = task['status'] as String? ?? SyncStatus.pending.name;
-          return status != SyncStatus.dead.name;
-        }).toList();
-      } else {
-        // Force sync requested but no connectivity - return empty list
-        _log.info(
-          'Force sync requested but device is offline - no tasks to process',
-        );
-        return [];
-      }
+      _log.info(
+        'Force sync enabled - processing all pending tasks',
+      );
+      final allTasks = await _syncQueueDao.getAllItems();
+      return allTasks.where((task) {
+        final status = task['status'] as String? ?? SyncStatus.pending.name;
+        return status == SyncStatus.pending.name;
+      }).toList();
     } else {
-      // Normal operation - only get due tasks
-      // (connectivity was already checked in _processDueTasks)
       _log.fine('Polling sync queue for due tasks');
       return await _syncQueueDao.getDueTasks();
     }
   }
 
-  /// Prioritizes tasks by network errors and applies dependency ordering.
+  /// Orders mixed batches: all `create`/`update` tasks first (strictly
+  /// ascending by dependency level, prioritizing network-error tasks within
+  /// the same dependency level, then FIFO by `created_at` / `id`), then all
+  /// `delete` tasks (strictly descending by dependency level, then FIFO).
   List<Map<String, dynamic>> _prioritizeAndOrderTasks(
     List<Map<String, dynamic>> dueTasks,
   ) {
-    // Separate network error tasks for immediate retry
-    final networkErrorTasks =
-        dueTasks.where((task) => _hasNetworkError(task)).toList();
+    final writeTasks = <Map<String, dynamic>>[];
+    final deleteTasks = <Map<String, dynamic>>[];
 
-    final otherTasks =
-        dueTasks.where((task) => !_hasNetworkError(task)).toList();
+    for (final task in dueTasks) {
+      if (task['op'] == SyncOperation.delete.name) {
+        deleteTasks.add(task);
+      } else {
+        writeTasks.add(task);
+      }
+    }
 
-    // Apply dependency ordering to both groups using DependencyResolver
-    final orderedNetworkErrorTasks =
-        DependencyResolver.sortTasksByDependencyOrder(networkErrorTasks);
-    final orderedOtherTasks = DependencyResolver.sortTasksByDependencyOrder(
-      otherTasks,
+    final networkErrorCount =
+        writeTasks.where((task) => _hasNetworkError(task)).length;
+
+    writeTasks.sort((a, b) {
+      final levelA = DependencyResolver.getDependencyLevel(
+        a['model_type'] as String,
+      );
+      final levelB = DependencyResolver.getDependencyLevel(
+        b['model_type'] as String,
+      );
+      final levelCmp = levelA.compareTo(levelB);
+      if (levelCmp != 0) return levelCmp;
+
+      final netA = _hasNetworkError(a) ? 0 : 1;
+      final netB = _hasNetworkError(b) ? 0 : 1;
+      final netCmp = netA.compareTo(netB);
+      if (netCmp != 0) return netCmp;
+
+      return _compareTasksFifo(a, b);
+    });
+
+    final orderedDeletes = DependencyResolver.sortTasksByDependencyOrder(
+      deleteTasks,
+      descending: true,
     );
 
-    _logPrioritizationInfo(networkErrorTasks.length, otherTasks.length);
+    _logPrioritizationInfo(
+      networkErrorCount,
+      (writeTasks.length - networkErrorCount) + deleteTasks.length,
+    );
 
-    // Process network error tasks first (with dependency ordering), then others
-    return [...orderedNetworkErrorTasks, ...orderedOtherTasks];
+    return [
+      ...writeTasks,
+      ...orderedDeletes,
+    ];
   }
 
-  /// Checks if a task has a network-related error.
+  int _compareTasksFifo(Map<String, dynamic> a, Map<String, dynamic> b) {
+    final createdAtA = _parseTaskCreatedAt(a['created_at']);
+    final createdAtB = _parseTaskCreatedAt(b['created_at']);
+    int cmp;
+    if (createdAtA == null && createdAtB == null) {
+      cmp = 0;
+    } else if (createdAtA == null) {
+      cmp = 1;
+    } else if (createdAtB == null) {
+      cmp = -1;
+    } else {
+      cmp = createdAtA.compareTo(createdAtB);
+    }
+    if (cmp != 0) return cmp;
+
+    final idA = a['id'];
+    final idB = b['id'];
+    if (idA == null && idB == null) return 0;
+    if (idA == null) return 1;
+    if (idB == null) return -1;
+    if (idA is num && idB is num) {
+      return idA.compareTo(idB);
+    }
+    return idA.toString().compareTo(idB.toString());
+  }
+
+  DateTime? _parseTaskCreatedAt(Object? raw) {
+    if (raw is DateTime) return raw;
+    if (raw is int) return DateTime.fromMillisecondsSinceEpoch(raw);
+    if (raw is String) return DateTime.tryParse(raw);
+    return null;
+  }
+
   bool _hasNetworkError(Map<String, dynamic> task) {
     final lastError = task['last_error'] as String?;
     return lastError != null && _isNetworkError(lastError);
   }
 
-  /// Logs prioritization information for debugging.
   void _logPrioritizationInfo(int networkErrorCount, int otherTasksCount) {
     if (networkErrorCount > 0) {
       _log.info(
@@ -268,12 +443,41 @@ class RetryExecutor {
     }
   }
 
-  /// Processes a list of prioritized tasks sequentially.
-  Future<void> _processTaskList(List<Map<String, dynamic>> tasks) async {
-    for (final taskData in tasks) {
-      // Double-check connectivity before processing each task
-      // This prevents processing if connection is lost during task list
-      // execution
+  /// Processes a list of prioritized tasks sequentially, claiming each task's
+  /// lease individually right before dispatch.
+  Future<void> _processTaskList(
+    List<Map<String, dynamic>> tasks, {
+    DateTime? deadline,
+    bool allowWhenStopped = false,
+    Set<String>? attemptedInThisLoop,
+  }) async {
+    final unsyncedCreateKeys = await _syncQueueDao.getUnsyncedCreateKeys();
+    final hasDeletes =
+        tasks.any((task) => task['op'] == SyncOperation.delete.name);
+    final unsyncedDeleteTasksById = hasDeletes
+        ? await _syncQueueDao.getUnsyncedDeleteTasks()
+        : <int, Map<String, dynamic>>{};
+    var skippedDueToDependency = false;
+    var anyTaskSucceeded = false;
+    var authPausedThisPass = false;
+
+    for (final candidate in tasks) {
+      if (!allowWhenStopped && !_isRunning) break;
+      if (_isAuthPaused || authPausedThisPass) break;
+      if (deadline != null && DateTime.now().isAfter(deadline)) {
+        _log.info('Reached background sync deadline; stopping pass');
+        break;
+      }
+
+      final candidateId = candidate['id'] as int;
+      final candidateRev = candidate['revision'] as int? ?? 1;
+      final loopKey = '$candidateId:$candidateRev';
+      if (attemptedInThisLoop != null &&
+          attemptedInThisLoop.contains(loopKey)) {
+        continue;
+      }
+
+      // Mid-batch offline abort check.
       final isConnected = await SynquillStorage.isConnected;
       if (!isConnected) {
         _log.info(
@@ -282,91 +486,330 @@ class RetryExecutor {
         break;
       }
 
-      await _processQueueTask(taskData);
+      // Defer tasks whose FK dependency is still unsynced in SQLite (whether
+      // pending on backoff, processing in another worker, or dead) without
+      // claiming their lease.
+      final candidateOp = candidate['op'] as String;
+      if (candidateOp == SyncOperation.delete.name) {
+        if (_hasUnsyncedChildDelete(candidate, unsyncedDeleteTasksById)) {
+          _log.fine(
+            'Deferring delete task $candidateId because a dependent child '
+            'delete is still unsynced in the sync queue',
+          );
+          skippedDueToDependency = true;
+          continue;
+        }
+      } else if (_hasUnsyncedParentCreate(candidate, unsyncedCreateKeys)) {
+        _log.fine(
+          'Deferring task $candidateId because a referenced parent create '
+          'is still unsynced in the sync queue',
+        );
+        skippedDueToDependency = true;
+        continue;
+      }
+
+      final claimedRow = await _syncQueueDao.claimTaskForProcessing(
+        candidateId,
+        leaseDuration: _leaseDuration,
+      );
+      if (claimedRow == null) {
+        // Already claimed by another worker or deleted.
+        continue;
+      }
+      attemptedInThisLoop?.add(loopKey);
+
+      final outcome = await _processClaimedTask(claimedRow);
+      if (outcome == _TaskOutcome.staleAuthRecovery) {
+        attemptedInThisLoop?.remove(loopKey);
+        continue;
+      }
+      if (outcome == _TaskOutcome.authPaused) {
+        authPausedThisPass = true;
+        break;
+      }
+      if (outcome == _TaskOutcome.succeeded) {
+        anyTaskSucceeded = true;
+        final completedOp = claimedRow['op'] as String;
+        if (completedOp == SyncOperation.create.name) {
+          final completedType = claimedRow['model_type'] as String;
+          final completedModelId = claimedRow['model_id'] as String;
+          unsyncedCreateKeys.remove('$completedType::$completedModelId');
+          final tempId = claimedRow['temporary_client_id'] as String?;
+          if (tempId != null && tempId.isNotEmpty) {
+            unsyncedCreateKeys.remove('$completedType::$tempId');
+          }
+        } else if (completedOp == SyncOperation.delete.name) {
+          unsyncedDeleteTasksById.remove(claimedRow['id'] as int);
+        }
+      }
+    }
+
+    if (skippedDueToDependency &&
+        anyTaskSucceeded &&
+        !_isAuthPaused &&
+        !authPausedThisPass) {
+      _rerunRequested = true;
     }
   }
 
-  /// Processes a single sync queue task.
-  Future<void> _processQueueTask(Map<String, dynamic> taskData) async {
+  Map<String, dynamic>? _tryDecodePayloadMap(String? payloadStr) {
+    if (payloadStr == null || payloadStr.isEmpty) return null;
+    try {
+      final decoded = convert.jsonDecode(payloadStr);
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (_) {
+      // Malformed payload is handled fail-closed in _createNetworkTaskFromQueue
+    }
+    return null;
+  }
+
+  String? _extractForeignKeyValue(
+    Map<String, dynamic> payload,
+    ForeignKeyRelation relation,
+  ) {
+    final primaryKey =
+        relation.jsonKey.isNotEmpty ? relation.jsonKey : relation.fieldName;
+    var raw = payload[primaryKey];
+    if (raw == null &&
+        relation.jsonKey.isNotEmpty &&
+        relation.jsonKey != relation.fieldName) {
+      raw = payload[relation.fieldName];
+    }
+    if (raw == null) return null;
+    final value = raw.toString();
+    return value.isEmpty ? null : value;
+  }
+
+  bool _hasUnsyncedParentCreate(
+    Map<String, dynamic> task,
+    Set<String> unsyncedCreateKeys,
+  ) {
+    if (unsyncedCreateKeys.isEmpty) return false;
+    final modelType = task['model_type'] as String;
+    final modelId = task['model_id'] as String;
+    final outgoingRelations =
+        ModelInfoRegistryProvider.getOutgoingForeignKeyRelations(modelType);
+    if (outgoingRelations.isEmpty) return false;
+
+    final payload = _tryDecodePayloadMap(task['payload'] as String?);
+    if (payload == null) return false;
+
+    for (final relation in outgoingRelations) {
+      final fkValue = _extractForeignKeyValue(payload, relation);
+      if (fkValue == null) continue;
+      // Never block a row on itself.
+      if (relation.targetType == modelType && fkValue == modelId) continue;
+      if (unsyncedCreateKeys.contains('${relation.targetType}::$fkValue')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool _hasUnsyncedChildDelete(
+    Map<String, dynamic> task,
+    Map<int, Map<String, dynamic>> unsyncedDeleteTasksById,
+  ) {
+    if (unsyncedDeleteTasksById.isEmpty) return false;
+    final parentType = task['model_type'] as String;
+    final parentId = task['model_id'] as String;
+    final parentTaskId = task['id'] as int;
+
+    for (final childTask in unsyncedDeleteTasksById.values) {
+      final childTaskId = childTask['id'] as int;
+      if (childTaskId == parentTaskId) continue;
+      final childType = childTask['model_type'] as String;
+      final childModelId = childTask['model_id'] as String;
+      if (childType == parentType && childModelId == parentId) continue;
+
+      final relations =
+          ModelInfoRegistryProvider.getForeignKeyRelationsBetween(
+        parentType: parentType,
+        childType: childType,
+      );
+      if (relations.isEmpty) continue;
+
+      final payload = _tryDecodePayloadMap(childTask['payload'] as String?);
+      if (payload == null) continue;
+
+      for (final relation in relations) {
+        final fkValue = _extractForeignKeyValue(payload, relation);
+        if (fkValue == parentId) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  Future<_TaskOutcome> _processClaimedTask(
+    Map<String, dynamic> taskData,
+  ) async {
     final taskId = taskData['id'] as int;
     final modelType = taskData['model_type'] as String;
     final operation = taskData['op'] as String;
-    final attemptCount = taskData['attempt_count'] as int;
+    final attemptCount = taskData['attempt_count'] as int? ?? 0;
     final idempotencyKey = taskData['idempotency_key'] as String?;
+    final claimedRevision = taskData['revision'] as int? ?? 1;
+    final claimedLeaseExpiresAtMs = taskData['lease_expires_at'] as int;
     final syncOperation = _tryParseSyncOperation(operation);
+    final taskAuthEpoch = _authEpoch;
 
     _log.fine('Processing sync queue task $taskId: $operation $modelType');
 
-    try {
-      // Mark as processing
-      await _syncQueueDao.updateItem(
-          id: taskId, status: SyncStatus.processing.name);
+    SynquillDataModel<dynamic>? createdServerItem;
+    SynquillRepositoryBase<SynquillDataModel<dynamic>>? createRepository;
+    final temporaryClientId = taskData['temporary_client_id'] as String?;
+    final queueModelId = taskData['model_id'] as String;
 
-      // Create NetworkTask for this sync operation
-      final networkTask = await _createNetworkTaskFromQueue(
+    NetworkTask<void>? networkTask;
+    try {
+      networkTask = await _createNetworkTaskFromQueue(
         taskData,
         idempotencyKey ?? '${cuid()}-$attemptCount',
+        claimedLeaseExpiresAtMs,
+        onCreateResult: (repo, serverItem) {
+          createRepository = repo;
+          createdServerItem = serverItem;
+        },
       );
-
-      // Determine which queue to use based on operation
-      final queueType = _getQueueTypeForOperation(operation);
-
-      // Enqueue the network task
-      await _queueManager.enqueueTask(networkTask, queueType: queueType);
-
-      // Wait for task completion with timeout protection
-      const maxTaskDuration = Duration(seconds: 20);
-      try {
-        await networkTask.future.timeout(
-          maxTaskDuration,
-          onTimeout: () {
-            _log.warning(
-              'Network task $taskId timed out after 20 seconds: '
-              '$operation $modelType',
-            );
-            throw TimeoutException(
-              'Network operation exceeded 20 seconds timeout',
-              maxTaskDuration,
-            );
-          },
-        );
-
-        // Success - delete from sync queue
-        await _syncQueueDao.deleteTask(taskId);
-        _log.info('Successfully synced task $taskId: $operation $modelType');
-      } catch (networkError, networkStackTrace) {
-        await _handleTaskFailure(
-          taskId: taskId,
-          attemptCount: attemptCount,
-          error: networkError,
-          stackTrace: networkStackTrace,
-          operation: syncOperation,
-        );
-      }
-    } catch (e, stackTrace) {
-      _log.severe('Error processing sync queue task $taskId', e, stackTrace);
+    } catch (parseError, parseStackTrace) {
+      // Fail-closed on corrupt JSON / invalid task metadata.
       await _handleTaskFailure(
         taskId: taskId,
+        modelType: modelType,
         attemptCount: attemptCount,
-        error: e,
-        stackTrace: stackTrace,
+        claimedRevision: claimedRevision,
+        claimedLeaseExpiresAtMs: claimedLeaseExpiresAtMs,
+        taskAuthEpoch: taskAuthEpoch,
+        error: parseError,
+        stackTrace: parseStackTrace,
         operation: syncOperation,
       );
+      return _TaskOutcome.terminalFailure;
+    }
+
+    final queueType = _getQueueTypeForOperation(operation);
+    final timeout = _effectiveConfig.maximumNetworkTimeout;
+    _inFlightTasks.add(networkTask);
+
+    try {
+      await _queueManager
+          .enqueueTask(networkTask, queueType: queueType)
+          .timeout(
+        timeout,
+        onTimeout: () {
+          _log.warning(
+            'Network task $taskId timed out after ${timeout.inSeconds}s: '
+            '$operation $modelType',
+          );
+          networkTask!.cancel();
+          throw TimeoutException(
+            'Network operation exceeded ${timeout.inSeconds}s timeout',
+            timeout,
+          );
+        },
+      );
+    } catch (networkError, networkStackTrace) {
+      _inFlightTasks.remove(networkTask);
+      return _handleTaskFailure(
+        taskId: taskId,
+        modelType: modelType,
+        attemptCount: attemptCount,
+        claimedRevision: claimedRevision,
+        claimedLeaseExpiresAtMs: claimedLeaseExpiresAtMs,
+        taskAuthEpoch: taskAuthEpoch,
+        error: networkError,
+        stackTrace: networkStackTrace,
+        operation: syncOperation,
+      );
+    } finally {
+      _inFlightTasks.remove(networkTask);
+    }
+
+    // Local CAS completion runs OUTSIDE the network try/catch so a local DB
+    // error never retries an already-succeeded remote write.
+    _consecutiveAuthPauseCount = 0;
+    try {
+      if (syncOperation == SyncOperation.create &&
+          createdServerItem != null &&
+          createRepository != null &&
+          (createdServerItem!.id != queueModelId ||
+              temporaryClientId != null)) {
+        final coordinator = ServerIdCoordinator(
+          _db,
+          syncQueueDao: _syncQueueDao,
+          logger: _log,
+        );
+        final coordResult = await coordinator.completeQueuedCreate(
+          repository: createRepository!,
+          taskId: taskId,
+          temporaryId: queueModelId,
+          serverItem: createdServerItem!,
+          modelType: modelType,
+          expectedRevision: claimedRevision,
+          expectedLeaseExpiresAtMs: claimedLeaseExpiresAtMs,
+        );
+        if (coordResult.needsRerun) {
+          _rerunRequested = true;
+        }
+        _log.info('Successfully synced task $taskId: $operation $modelType');
+        return _TaskOutcome.succeeded;
+      }
+
+      final needsRerun = await _syncQueueDao.completeTaskIfRevisionMatches(
+        taskId,
+        claimedRevision,
+        claimedLeaseExpiresAtMs,
+        isCreate: syncOperation == SyncOperation.create,
+      );
+      if (needsRerun) {
+        _rerunRequested = true;
+      }
+      _log.info('Successfully synced task $taskId: $operation $modelType');
+      return _TaskOutcome.succeeded;
+    } on IdConflictException catch (conflictError, conflictStack) {
+      _log.severe(
+        'ID conflict during local completion of task $taskId '
+        '($operation $modelType); parking row as dead/conflict',
+        conflictError,
+        conflictStack,
+      );
+      await _syncQueueDao.markTaskAsDead(
+        taskId,
+        conflictError.toString(),
+        idNegotiationStatus: IdNegotiationStatus.conflict.name,
+      );
+      return _TaskOutcome.terminalFailure;
+    } catch (localError, localStack) {
+      _log.severe(
+        'Unexpected local completion error for task $taskId '
+        '($operation $modelType); parking row as dead',
+        localError,
+        localStack,
+      );
+      await _syncQueueDao.markTaskAsDead(taskId, localError.toString());
+      return _TaskOutcome.terminalFailure;
     }
   }
 
-  /// Creates a NetworkTask from sync queue data.
-  Future<NetworkTask> _createNetworkTaskFromQueue(
+  /// Creates a [NetworkTask] from sync queue data (fail-closed on corrupt
+  /// JSON).
+  Future<NetworkTask<void>> _createNetworkTaskFromQueue(
     Map<String, dynamic> taskData,
     String idempotencyKey,
-  ) async {
+    int claimedLeaseExpiresAtMs, {
+    void Function(
+      SynquillRepositoryBase<SynquillDataModel<dynamic>> repository,
+      SynquillDataModel<dynamic>? serverItem,
+    )? onCreateResult,
+  }) async {
     final modelType = taskData['model_type'] as String;
     final payload = taskData['payload'] as String;
     final operation = taskData['op'] as String;
     final taskId = taskData['id'] as int;
     final queueModelId = taskData['model_id'];
 
-    // Parse optional JSON fields
     final headers = _parseJsonField<Map<String, String>>(
       taskData['headers'] as String?,
       'headers',
@@ -379,12 +822,14 @@ class RetryExecutor {
       (decoded) => decoded as Map<String, dynamic>,
     );
 
-    // Parse the sync operation
     final syncOp = _parseSyncOperation(operation);
-
-    // Parse model data from payload
     final modelData = _parseModelData(payload);
-    final modelId = _extractModelId(modelData, modelType, queueModelId);
+    final modelId = _extractModelId(
+      modelData,
+      modelType,
+      queueModelId,
+      operation: syncOp,
+    );
 
     return NetworkTask<void>(
       exec: () => _executeApiOperation(
@@ -395,6 +840,8 @@ class RetryExecutor {
         headers,
         extra,
         taskId,
+        claimedLeaseExpiresAtMs,
+        onCreateResult: onCreateResult,
       ),
       idempotencyKey: idempotencyKey,
       operation: syncOp,
@@ -404,7 +851,8 @@ class RetryExecutor {
     );
   }
 
-  /// Generic helper for parsing JSON fields with error handling.
+  /// Parses an optional JSON field fail-closed: throws
+  /// [InvalidSyncQueueTaskException] on malformed JSON or wrong shape.
   T? _parseJsonField<T>(
     String? jsonString,
     String fieldName,
@@ -416,12 +864,12 @@ class RetryExecutor {
       final decoded = convert.jsonDecode(jsonString);
       return converter(decoded);
     } catch (e) {
-      _log.warning('Failed to parse $fieldName from sync queue: $e');
-      return null;
+      throw InvalidSyncQueueTaskException(
+        'Failed to parse $fieldName from sync queue: $e',
+      );
     }
   }
 
-  /// Parses sync operation from string with validation.
   SyncOperation _parseSyncOperation(String operation) {
     try {
       return SyncOperation.values.firstWhere((op) => op.name == operation);
@@ -440,21 +888,34 @@ class RetryExecutor {
     }
   }
 
-  /// Parses model data from JSON payload.
   Map<String, dynamic> _parseModelData(String payload) {
     try {
-      return convert.jsonDecode(payload) as Map<String, dynamic>;
+      final decoded = convert.jsonDecode(payload);
+      if (decoded is! Map<String, dynamic>) {
+        throw const FormatException('Payload is not a JSON object');
+      }
+      return decoded;
     } catch (e) {
       throw InvalidSyncQueueTaskException('Failed to parse task payload: $e');
     }
   }
 
-  /// Extracts model ID from model data.
+  /// Extracts model ID from queue row / model data.
+  ///
+  /// For [SyncOperation.delete], prioritizes `queueModelId` over `payload` so
+  /// a renamed or minimal delete payload always targets the right remote ID.
   String _extractModelId(
     Map<String, dynamic> modelData,
     String modelType,
-    Object? queueModelId,
-  ) {
+    Object? queueModelId, {
+    SyncOperation? operation,
+  }) {
+    if (operation == SyncOperation.delete &&
+        queueModelId is String &&
+        queueModelId.isNotEmpty) {
+      return queueModelId;
+    }
+
     final idJsonKey = ModelInfoRegistryProvider.getIdJsonKey(modelType);
     if (idJsonKey != 'id') {
       final customModelId = modelData[idJsonKey];
@@ -475,7 +936,6 @@ class RetryExecutor {
     throw InvalidSyncQueueTaskException('Model data missing ID');
   }
 
-  /// Executes the actual API operation for a sync task.
   Future<void> _executeApiOperation(
     SyncOperation operation,
     String modelType,
@@ -484,7 +944,12 @@ class RetryExecutor {
     Map<String, String>? headers,
     Map<String, dynamic>? extra,
     int taskId,
-  ) async {
+    int claimedLeaseExpiresAtMs, {
+    void Function(
+      SynquillRepositoryBase<SynquillDataModel<dynamic>> repository,
+      SynquillDataModel<dynamic>? serverItem,
+    )? onCreateResult,
+  }) async {
     _log.info('Executing API operation: ${operation.name} for $modelType');
 
     try {
@@ -497,6 +962,8 @@ class RetryExecutor {
         headers,
         extra,
         taskId,
+        claimedLeaseExpiresAtMs,
+        onCreateResult: onCreateResult,
       );
 
       _log.info(
@@ -512,14 +979,12 @@ class RetryExecutor {
     }
   }
 
-  /// Gets repository for the specified model type.
   SynquillRepositoryBase<SynquillDataModel<dynamic>> _getRepository(
     String modelType,
   ) {
-    final db = DatabaseProvider.instance;
     final repository = SynquillRepositoryProvider.getByTypeNameFrom(
       modelType,
-      db,
+      _db,
     );
 
     if (repository == null) {
@@ -532,7 +997,6 @@ class RetryExecutor {
     return repository;
   }
 
-  /// Performs the sync operation based on the operation type.
   Future<void> _performSyncOperation(
     SyncOperation operation,
     SynquillRepositoryBase<SynquillDataModel<dynamic>> repository,
@@ -541,16 +1005,24 @@ class RetryExecutor {
     Map<String, String>? headers,
     Map<String, dynamic>? extra,
     int taskId,
-  ) async {
+    int claimedLeaseExpiresAtMs, {
+    void Function(
+      SynquillRepositoryBase<SynquillDataModel<dynamic>> repository,
+      SynquillDataModel<dynamic>? serverItem,
+    )? onCreateResult,
+  }) async {
     switch (operation) {
       case SyncOperation.create:
-        await _performCreateOperation(
+        final created = await _performCreateOperation(
           repository,
           modelId,
           modelData,
           headers,
           extra,
+          taskId,
+          claimedLeaseExpiresAtMs,
         );
+        onCreateResult?.call(repository, created);
         break;
 
       case SyncOperation.update:
@@ -568,11 +1040,6 @@ class RetryExecutor {
         await _performDeleteOperation(repository, modelId, headers, extra);
         break;
 
-      // Read operations are intentionally not supported in the retry executor.
-      // Reads are stateless, do not modify remote or local data, and do not
-      // require retry or idempotency guarantees. All read operations should be
-      // handled through direct API calls or the load queue, not via the
-      // sync/retry system.
       case SyncOperation.read:
         throw StateError(
           'Read operations should not be processed through retry executor',
@@ -580,32 +1047,29 @@ class RetryExecutor {
     }
   }
 
-  /// Performs create operation with local existence check.
-  Future<void> _performCreateOperation(
+  Future<SynquillDataModel<dynamic>?> _performCreateOperation(
     SynquillRepositoryBase<SynquillDataModel<dynamic>> repository,
     String modelId,
     Map<String, dynamic> modelData,
     Map<String, String>? headers,
     Map<String, dynamic>? extra,
+    int taskId,
+    int claimedLeaseExpiresAtMs,
   ) async {
     if (repository.localOnly == true) {
       _log.fine(
         'Repository ${repository.runtimeType} is local-only, '
         'operation will not be performed',
       );
-      return;
+      return null;
     }
-    // For create operations, check if model still exists locally
-    final existingModel = await repository.fetchFromLocal(modelId);
 
+    final existingModel = await repository.fetchFromLocal(modelId);
     if (existingModel == null) {
       _log.warning(
         'Model ${repository.runtimeType} $modelId no longer exists locally, '
         'skipping create sync operation',
       );
-
-      // Throw a specific exception to indicate we should remove
-      // this task from sync queue without retrying
       throw ModelNoLongerExistsException(
         'Model ${repository.runtimeType} $modelId was deleted locally '
         'before sync could complete',
@@ -613,14 +1077,13 @@ class RetryExecutor {
     }
 
     final modelObject = repository.apiAdapter.fromJson(modelData);
-    await repository.apiAdapter.createOne(
+    return repository.apiAdapter.createOne(
       modelObject,
       headers: headers,
       extra: extra,
     );
   }
 
-  /// Performs update operation with fallback to create on 404.
   Future<void> _performUpdateOperation(
     SynquillRepositoryBase<SynquillDataModel<dynamic>> repository,
     String modelId,
@@ -636,17 +1099,13 @@ class RetryExecutor {
       );
       return;
     }
-    // For update operations, check if model still exists locally
-    final existingModel = await repository.fetchFromLocal(modelId);
 
+    final existingModel = await repository.fetchFromLocal(modelId);
     if (existingModel == null) {
       _log.warning(
         'Model ${repository.runtimeType} $modelId no longer exists locally, '
         'skipping update sync operation',
       );
-
-      // Throw a specific exception to indicate we should remove
-      // this task from sync queue without retrying
       throw ModelNoLongerExistsException(
         'Model ${repository.runtimeType} $modelId was deleted locally '
         'before sync could complete',
@@ -673,7 +1132,6 @@ class RetryExecutor {
     }
   }
 
-  /// Handles update operation fallback when model is not found (404).
   Future<void> _handleUpdateNotFoundFallback(
     SynquillRepositoryBase<SynquillDataModel<dynamic>> repository,
     String modelId,
@@ -704,11 +1162,10 @@ class RetryExecutor {
         extra: extra,
       );
 
-      // Update the sync queue entry to reflect the operation change
       await _syncQueueDao.updateItem(
         id: taskId,
         operation: SyncOperation.create.name,
-        lastError: null, // Clear any previous error
+        clearLastError: true,
       );
 
       _log.info(
@@ -725,7 +1182,6 @@ class RetryExecutor {
     }
   }
 
-  /// Handles the case when both update and create operations fail with 404.
   Future<void> _handleDoubleFallbackFailure(
     int taskId,
     ApiExceptionNotFound originalError,
@@ -739,19 +1195,15 @@ class RetryExecutor {
       'Create error: $createError',
     );
 
-    // For double-404 failures, update the task but don't schedule
-    // exponential backoff since this is likely a configuration issue
-    // that needs immediate attention
     await _syncQueueDao.updateItem(
       id: taskId,
       operation: SyncOperation.update.name,
-      clearNextRetryAt: true, // Keep immediately due for retry
+      clearNextRetryAt: true,
       lastError: 'Fallback failed: Both update and create '
           'returned 404. Update error: ${originalError.message}, '
           'Create error: ${createError.message}',
     );
 
-    // Throw a special exception to avoid normal exponential backoff retry logic
     throw DoubleFallbackException(
       'Both update and create operations failed with 404 for model $modelId',
       originalError: originalError,
@@ -759,15 +1211,12 @@ class RetryExecutor {
     );
   }
 
-  /// Performs delete operation.
   Future<void> _performDeleteOperation(
     SynquillRepositoryBase<SynquillDataModel<dynamic>> repository,
     String id,
     Map<String, String>? headers,
     Map<String, dynamic>? extra,
   ) async {
-    // For delete operations, we just need the ID
-    // No need to check local existence - deletion should proceed
     if (repository.localOnly == true) {
       _log.fine(
         'Repository ${repository.runtimeType} is local-only, '
@@ -778,71 +1227,124 @@ class RetryExecutor {
     await repository.apiAdapter.deleteOne(id, headers: headers, extra: extra);
   }
 
-  /// Determines which queue to use for a sync operation.
   QueueType _getQueueTypeForOperation(String operation) {
-    // Background sync operations always use backgroundQueue
     return QueueType.background;
   }
 
-  /// Schedules a retry for a failed task with exponential backoff.
-  ///
-  /// If the task has exceeded the maximum retry attempts, it will be marked
-  /// as dead and removed from the sync queue.
-  Future<void> _scheduleRetry(
-    int taskId,
-    int currentAttempt,
-    String error,
-  ) async {
-    final nextAttempt = currentAttempt + 1;
-    final config = SynquillStorage.config!;
-
-    // Check if task has exceeded maximum retry attempts
-    if (nextAttempt > config.maxRetryAttempts) {
-      _log.warning(
-        'Task $taskId has exceeded maximum retry attempts '
-        '(${config.maxRetryAttempts}). Marking as dead',
-      );
-
-      // Mark task as dead and remove from sync queue
-      await _markTaskAsDead(taskId, error);
-      return;
-    }
-
-    final retryDelay = _calculateRetryDelay(nextAttempt);
-    final nextRetryAt = DateTime.now().add(retryDelay);
-
-    await _syncQueueDao.updateTaskRetry(
-      taskId,
-      nextRetryAt,
-      nextAttempt,
-      error,
-    );
-
-    _log.info(
-      'Scheduled retry $nextAttempt/${config.maxRetryAttempts} for task $taskId '
-      'at $nextRetryAt (delay: ${retryDelay.inSeconds}s)',
-    );
-  }
-
-  Future<void> _handleTaskFailure({
+  Future<_TaskOutcome> _handleTaskFailure({
     required int taskId,
+    required String modelType,
     required int attemptCount,
+    required int claimedRevision,
+    required int claimedLeaseExpiresAtMs,
+    required int taskAuthEpoch,
     required Object error,
     required StackTrace stackTrace,
     required SyncOperation? operation,
   }) async {
+    // D4 Auth-Pause handling for HTTP 401 / AuthenticationException.
+    if (RetryPolicy.isAuthenticationFailure(error) &&
+        _effectiveConfig.effectivePauseSyncOnAuthError) {
+      if (taskAuthEpoch < _authEpoch) {
+        // Auth was already refreshed while this task was in flight; release
+        // lease to pending without pausing or calling onAuthRequired again.
+        await _syncQueueDao.releaseLeaseToPendingIfRevisionMatches(
+          taskId,
+          claimedRevision,
+          claimedLeaseExpiresAtMs,
+        );
+        _rerunRequested = true;
+        return _TaskOutcome.staleAuthRecovery;
+      }
+
+      _consecutiveAuthPauseCount++;
+      final DateTime? nextRetryAt;
+      if (_consecutiveAuthPauseCount == 1) {
+        nextRetryAt = null;
+      } else {
+        final shift = (_consecutiveAuthPauseCount - 2).clamp(0, 5);
+        final backoffSeconds = math.min(30, 1 << shift);
+        nextRetryAt =
+            DateTime.now().toUtc().add(Duration(seconds: backoffSeconds));
+      }
+
+      await _syncQueueDao.releaseLeaseToPendingIfRevisionMatches(
+        taskId,
+        claimedRevision,
+        claimedLeaseExpiresAtMs,
+        lastError: error.toString(),
+        nextRetryAt: nextRetryAt,
+      );
+
+      // Re-check auth epoch after awaiting DB write in case resumeSync() or
+      // pauseSync() ran concurrently while releasing the lease.
+      if (taskAuthEpoch < _authEpoch) {
+        _rerunRequested = true;
+        return _TaskOutcome.staleAuthRecovery;
+      }
+
+      _isAuthPaused = true;
+      final onAuthRequired = _effectiveConfig.onAuthRequired;
+      if (onAuthRequired != null) {
+        scheduleMicrotask(() {
+          try {
+            onAuthRequired(error, modelType: modelType);
+          } catch (cbError, cbStack) {
+            _log.warning(
+              'onAuthRequired callback threw an exception',
+              cbError,
+              cbStack,
+            );
+          }
+        });
+      }
+      return _TaskOutcome.authPaused;
+    }
+
     final decision = RetryPolicy.evaluate(error, operation: operation);
 
     switch (decision.action) {
       case RetryDecisionAction.retry:
-        await _scheduleRetry(taskId, attemptCount, error.toString());
+        final nextAttempt = attemptCount + 1;
+        final config = _effectiveConfig;
+        if (nextAttempt > config.maxRetryAttempts) {
+          _log.warning(
+            'Task $taskId has exceeded maximum retry attempts '
+            '(${config.maxRetryAttempts}). Marking as dead',
+          );
+          final needsRerun = await _syncQueueDao.failTaskIfRevisionMatches(
+            taskId,
+            claimedRevision,
+            claimedLeaseExpiresAtMs,
+            markDead: true,
+            lastError: error.toString(),
+            attemptCount: nextAttempt,
+          );
+          if (needsRerun) _rerunRequested = true;
+          return _TaskOutcome.terminalFailure;
+        }
+
+        final retryDelay = _calculateRetryDelay(nextAttempt);
+        final nextRetryAt = DateTime.now().toUtc().add(retryDelay);
+        final needsRerun = await _syncQueueDao.failTaskIfRevisionMatches(
+          taskId,
+          claimedRevision,
+          claimedLeaseExpiresAtMs,
+          markDead: false,
+          lastError: error.toString(),
+          nextRetryAt: nextRetryAt,
+          attemptCount: nextAttempt,
+        );
+        if (needsRerun) _rerunRequested = true;
         _log.warning(
           'Retryable sync queue task failure for task $taskId '
-          '(${decision.reason}); scheduled retry',
+          '(${decision.reason}); scheduled retry $nextAttempt/'
+          '${config.maxRetryAttempts} at $nextRetryAt',
           error,
           stackTrace,
         );
-        break;
+        return _TaskOutcome.transientFailure;
+
       case RetryDecisionAction.markDead:
         _log.severe(
           'Non-retryable sync queue task failure for task $taskId '
@@ -850,15 +1352,29 @@ class RetryExecutor {
           error,
           stackTrace,
         );
-        await _markTaskAsDead(taskId, _formatTerminalError(error));
-        break;
+        final needsRerun = await _syncQueueDao.failTaskIfRevisionMatches(
+          taskId,
+          claimedRevision,
+          claimedLeaseExpiresAtMs,
+          markDead: true,
+          lastError: _formatTerminalError(error),
+        );
+        if (needsRerun) _rerunRequested = true;
+        return _TaskOutcome.terminalFailure;
+
       case RetryDecisionAction.discard:
-        await _syncQueueDao.deleteTask(taskId);
+        final needsRerun = await _syncQueueDao.completeTaskIfRevisionMatches(
+          taskId,
+          claimedRevision,
+          claimedLeaseExpiresAtMs,
+          isCreate: operation == SyncOperation.create,
+        );
+        if (needsRerun) _rerunRequested = true;
         _log.info(
           'Discarded sync queue task $taskId after non-retryable '
           'completion condition (${decision.reason})',
         );
-        break;
+        return _TaskOutcome.succeeded;
     }
   }
 
@@ -869,84 +1385,48 @@ class RetryExecutor {
     return error.toString();
   }
 
-  /// Marks a task as dead and removes it from the sync queue.
-  ///
-  /// Dead tasks are those that have exceeded the maximum retry attempts
-  /// and should no longer be processed.
-  Future<void> _markTaskAsDead(int taskId, String lastError) async {
-    try {
-      // Log the dead task for debugging
-      _log.severe('Marking task $taskId as dead. Last error: $lastError');
-
-      // Remove the task from sync queue
-      await _syncQueueDao.markTaskAsDead(taskId, lastError);
-
-      _log.info('Dead task $taskId marked successfully');
-    } catch (e, stackTrace) {
-      _log.severe('Failed to mark task $taskId as dead', e, stackTrace);
-    }
-  }
-
-  /// Calculates retry delay with exponential backoff and jitter.
+  /// Calculates retry delay with exponential backoff and jitter via
+  /// [RetryPolicy.calculateBackoffDelay].
   Duration _calculateRetryDelay(int attemptNumber) {
-    final config = SynquillStorage.config!;
-
-    // Calculate base delay: 2s, 4s, 8s, 16s, etc., up to max
-    final baseDelayMs = (config.initialRetryDelay.inMilliseconds *
-            math.pow(config.backoffMultiplier, attemptNumber - 1))
-        .toInt();
-
-    final cappedDelayMs = math.min(
-      baseDelayMs,
-      config.maxRetryDelay.inMilliseconds,
+    final config = _effectiveConfig;
+    return RetryPolicy.calculateBackoffDelay(
+      attempt: attemptNumber - 1,
+      initialDelay: config.initialRetryDelay,
+      maxDelay: config.maxRetryDelay,
+      minDelay: config.minRetryDelay,
+      backoffMultiplier: config.backoffMultiplier,
+      jitterPercent: config.jitterPercent,
     );
-
-    // Add jitter for better distribution.
-    final jitterMs = (cappedDelayMs * config.jitterPercent).toInt();
-    if (jitterMs <= 0) {
-      return Duration(
-        milliseconds: math.max(
-          config.minRetryDelay.inMilliseconds,
-          cappedDelayMs,
-        ),
-      );
-    }
-
-    final random = math.Random();
-    final randomOffset = random.nextInt(jitterMs * 2) - jitterMs;
-
-    final finalDelayMs = math.max(
-      config.minRetryDelay.inMilliseconds,
-      cappedDelayMs + randomOffset,
-    );
-
-    return Duration(milliseconds: finalDelayMs);
   }
 
   /// Manually triggers processing of due tasks.
-  ///
-  /// This method is used for:
-  /// - Testing purposes
-  /// - Connectivity restoration (immediate processing)
-  /// - External triggers from background tasks
-  Future<void> processDueTasksNow({bool forceSync = false}) async {
+  Future<void> processDueTasksNow({
+    bool forceSync = false,
+    DateTime? deadline,
+  }) async {
+    if (_isAuthPaused) {
+      _log.fine('Sync is auth-paused; skipping processDueTasksNow');
+      return;
+    }
     _log.info('Processing due tasks immediately (triggered externally)');
-    await _processDueTasks(forceSync: forceSync);
+    await _runSingleFlightPass(
+      forceSync: forceSync,
+      deadline: deadline,
+      allowWhenStopped: true,
+    );
   }
 
-  /// Checks if an error is network-related and should trigger immediate retry.
-  ///
-  /// Network errors include:
-  /// - HTTP 5xx status codes
-  /// - Connection timeouts
-  /// - Network connectivity issues
   bool _isNetworkError(String errorMessage) {
-    // Check for HTTP 5xx status codes using cached regex
     if (_httpServerErrorPattern.hasMatch(errorMessage)) return true;
-
-    // Check for common network error keywords using Set.contains
-    // for O(1) lookup performance
     final lowerError = errorMessage.toLowerCase();
     return _networkErrorKeywords.any((keyword) => lowerError.contains(keyword));
   }
+}
+
+enum _TaskOutcome {
+  succeeded,
+  transientFailure,
+  terminalFailure,
+  authPaused,
+  staleAuthRecovery,
 }

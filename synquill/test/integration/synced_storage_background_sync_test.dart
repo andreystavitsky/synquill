@@ -25,11 +25,16 @@ void main() {
 
       // Set up logging
       logger = Logger('BackgroundSyncTest');
+      final previousLogLevel = Logger.root.level;
       Logger.root.level = Level.ALL;
-      Logger.root.onRecord.listen((record) {
+      final logSub = Logger.root.onRecord.listen((record) {
         // Uncomment for debugging:
         // print('[${record.level.name}] ${record.loggerName}: '
         //     '${record.message}');
+      });
+      addTearDown(() async {
+        await logSub.cancel();
+        Logger.root.level = previousLogLevel;
       });
 
       // Initialize SyncedStorage with test configuration using generated

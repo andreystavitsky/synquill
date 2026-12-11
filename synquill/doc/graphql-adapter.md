@@ -150,13 +150,14 @@ The `GraphQLApiAdapter` inherits from `ApiAdapterBase` and handles all core CRUD
 
 ### Customizing Response Fields
 
-By default, the adapter extracts return data using the following convention:
-- **findOne**: `data[type]`
-- **findAll**: `data[pluralType]`
-- **createOne**: `data['create' + CapitalizedType]`
-- **updateOne**: `data['update' + CapitalizedType]`
-- **replaceOne**: `data['update' + CapitalizedType]`
-- **deleteOne**: `data['delete' + CapitalizedType]`
+By default, the adapter extracts return data using canonical camelCase/PascalCase field names (for example, for a `TodoItem` model):
+- **findOne**: `data['todoItem']`
+- **findAll**: `data['todoItems']`
+- **createOne**: `data['createTodoItem']`
+- **updateOne**: `data['updateTodoItem']`
+- **replaceOne**: `data['updateTodoItem']`
+- **deleteOne**: `data['deleteTodoItem']`
+- **subscribeEvents**: `data['todoItemEvents']`
 
 If your GraphQL schema uses different field names in responses, you can override these getters in your adapter:
 
@@ -363,3 +364,10 @@ Always clean up active GraphQL adapter resources to prevent connection leaks. Ca
 - Closes all active WebSocket subscription link connections and emits an error on remaining subscription streams.
 
 The `dispose()` method is designed to be idempotent and can be safely called multiple times during lifecycle hooks.
+
+
+## Security, `findOne` QueryParams & Subscription Header Filtering
+
+- **WebSocket TLS (`enforceSecureWebSocket`)**: Non-loopback `ws://` endpoints log a `WARNING` by default. Override `bool get enforceSecureWebSocket => true;` to reject insecure non-loopback `ws://` endpoints.
+- **`findOne` with `QueryParams`**: `findOne` delegates to `@protected executeFindOneRequestWithQueryParams(...)` (which delegates to `executeFindOneRequest` when `queryParams` is empty, preserving subclass overrides).
+- **Subscription `connection_init` headers**: Override `@protected bool shouldForwardSubscriptionHeader(String normalizedName)` to customize which headers are forwarded in `buildSubscriptionInitialPayload` (by default, auth and `x-*` headers are forwarded while `cookie`, `set-cookie`, `proxy-authorization`, and HTTP transport headers are excluded).

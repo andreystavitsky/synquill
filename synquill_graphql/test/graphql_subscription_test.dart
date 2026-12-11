@@ -62,21 +62,21 @@ class SubscriptionTestAdapter extends TestGraphQLAdapter {
   @override
   String? get subscribeOneSubscription =>
       r'subscription WatchTestModel($id: ID!) { '
-      r'test_model(id: $id) { id name value } }';
+      r'testModel(id: $id) { id name value } }';
 
   @override
   String? get subscribeAllSubscription =>
       r'subscription WatchTestModels($filter: TestFilter) { '
-      r'test_models(filter: $filter) { id name value } }';
+      r'testModels(filter: $filter) { id name value } }';
 
   @override
   String? get subscribeEventsSubscription =>
       r'subscription WatchTestModelEvents($id: ID, $filter: TestFilter) { '
-      r'test_model_events(id: $id, filter: $filter) { '
+      r'testModel_events(id: $id, filter: $filter) { '
       r'type id item { id name value } metadata } }';
 
   @override
-  String get subscribeEventsResponseField => 'test_model_events';
+  String get subscribeEventsResponseField => 'testModel_events';
 
   @override
   Link createSubscriptionLink({
@@ -118,7 +118,7 @@ void main() {
           )
           .listen(values.add);
 
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       expect(
         link.capturedRequest?.operation.operationName,
@@ -145,7 +145,7 @@ void main() {
           )
           .listen((_) {});
 
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       expect(
         link.capturedRequest?.variables,
@@ -171,7 +171,7 @@ void main() {
           )
           .listen((_) {});
 
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       expect(
         link.capturedRequest?.variables,
@@ -189,12 +189,12 @@ void main() {
     test('subscribeEvents parses standard event envelope', () async {
       final values = <RealtimeEvent<TestModel>>[];
       final subscription = adapter.subscribeEvents().listen(values.add);
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       link.add(
         const gql_exec.Response(
           data: {
-            'test_model_events': {
+            'testModel_events': {
               'type': 'updated',
               'id': '1',
               'item': {'id': '1', 'name': 'One', 'value': 1},
@@ -204,7 +204,7 @@ void main() {
           response: {},
         ),
       );
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       expect(values.single.type, RealtimeEventType.updated);
       expect(values.single.id, '1');
@@ -217,12 +217,12 @@ void main() {
     test('subscribeEvents emits ApiException for malformed envelope', () async {
       final stream = adapter.subscribeEvents();
       final expectation = expectLater(stream, emitsError(isA<ApiException>()));
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       link.add(
         const gql_exec.Response(
           data: {
-            'test_model_events': {'type': 'not-real', 'id': '1'},
+            'testModel_events': {'type': 'not-real', 'id': '1'},
           },
           response: {},
         ),
@@ -235,7 +235,7 @@ void main() {
       final customAdapter = CustomEventSubscriptionAdapter(link);
       final values = <RealtimeEvent<TestModel>>[];
       final subscription = customAdapter.subscribeEvents().listen(values.add);
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       link.add(
         const gql_exec.Response(
@@ -248,7 +248,7 @@ void main() {
           response: {},
         ),
       );
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       expect(values.single.type, RealtimeEventType.created);
       expect(values.single.id, '1');
@@ -270,13 +270,13 @@ void main() {
     test('subscribeOne emits multiple payloads in order', () async {
       final values = <TestModel?>[];
       final subscription = adapter.subscribeOne('1').listen(values.add);
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       link
         ..add(
           const gql_exec.Response(
             data: {
-              'test_model': {'id': '1', 'name': 'One', 'value': 1},
+              'testModel': {'id': '1', 'name': 'One', 'value': 1},
             },
             response: {},
           ),
@@ -284,12 +284,12 @@ void main() {
         ..add(
           const gql_exec.Response(
             data: {
-              'test_model': {'id': '1', 'name': 'Two', 'value': 2},
+              'testModel': {'id': '1', 'name': 'Two', 'value': 2},
             },
             response: {},
           ),
         );
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       expect(
         values,
@@ -305,15 +305,15 @@ void main() {
     test('subscribeOne emits null for null one-item payload', () async {
       final values = <TestModel?>[];
       final subscription = adapter.subscribeOne('missing').listen(values.add);
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       link.add(
         const gql_exec.Response(
-          data: {'test_model': null},
+          data: {'testModel': null},
           response: {},
         ),
       );
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       expect(values, equals([null]));
 
@@ -324,13 +324,13 @@ void main() {
         () async {
       final values = <List<TestModel>>[];
       final subscription = adapter.subscribeAll().listen(values.add);
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       link
         ..add(
           const gql_exec.Response(
             data: {
-              'test_models': [
+              'testModels': [
                 {'id': '1', 'name': 'One', 'value': 1},
               ],
             },
@@ -339,17 +339,17 @@ void main() {
         )
         ..add(
           const gql_exec.Response(
-            data: {'test_models': <Object?>[]},
+            data: {'testModels': <Object?>[]},
             response: {},
           ),
         )
         ..add(
           const gql_exec.Response(
-            data: {'test_models': null},
+            data: {'testModels': null},
             response: {},
           ),
         );
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       expect(values[0], equals([TestModel(id: '1', name: 'One', value: 1)]));
       expect(values[1], isEmpty);
@@ -364,7 +364,7 @@ void main() {
         stream,
         emitsError(isA<AuthenticationException>()),
       );
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       link.add(
         const gql_exec.Response(
@@ -389,7 +389,7 @@ void main() {
         stream,
         emitsError(isA<NetworkException>()),
       );
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       link.addError(TestLinkException('Connection refused'));
 
@@ -415,11 +415,11 @@ void main() {
         stream,
         emitsError(isA<ApiException>()),
       );
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       link.add(
         const gql_exec.Response(
-          data: {'test_model': 'not an object'},
+          data: {'testModel': 'not an object'},
           response: {},
         ),
       );
@@ -429,7 +429,7 @@ void main() {
 
     test('cancel closes upstream subscription and disposes link', () async {
       final subscription = adapter.subscribeOne('1').listen((_) {});
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       await subscription.cancel();
 
@@ -450,10 +450,10 @@ void main() {
           done = true;
         },
       );
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       adapter.dispose();
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
 
       expect(error, isA<ApiException>());
       expect(done, isTrue);

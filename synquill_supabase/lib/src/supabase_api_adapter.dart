@@ -59,25 +59,44 @@ abstract class SupabaseApiAdapter<TModel extends SynquillDataModel<TModel>>
   /// Logger for Supabase adapter operations.
   Logger get logger => Logger('SupabaseApiAdapter');
 
-  SupabaseSelectRequest _selectRequest({
+  NormalizedQuery _normalizeQueryParams(QueryParams? queryParams) {
+    try {
+      return QueryNormalizer.normalize(queryParams);
+    } on ArgumentError catch (e) {
+      throw ApiException(
+        e.message?.toString() ?? e.toString(),
+        statusCode: 400,
+      );
+    }
+  }
+
+  SupabaseSelectRequest _selectRequestFromPlan({
     String? id,
-    QueryParams? queryParams,
+    required SupabaseQueryPlan plan,
     required Map<String, String> headers,
   }) {
-    final mapped = queryParamsToSupabaseQuery(queryParams);
     return SupabaseSelectRequest(
       schema: schema,
       table: tableName,
       selectColumns: selectColumns,
       idColumn: idColumn,
       id: id,
-      filters: mapped.filters,
-      sorts: mapped.sorts,
-      limit: mapped.limit,
-      rangeFrom: mapped.rangeFrom,
-      rangeTo: mapped.rangeTo,
+      filters: plan.filters,
+      sorts: plan.sorts,
+      limit: plan.limit,
+      rangeFrom: plan.rangeFrom,
+      rangeTo: plan.rangeTo,
       headers: headers,
     );
+  }
+
+  SupabaseSelectRequest _selectRequest({
+    String? id,
+    QueryParams? queryParams,
+    required Map<String, String> headers,
+  }) {
+    final mapped = queryParamsToSupabaseQuery(queryParams);
+    return _selectRequestFromPlan(id: id, plan: mapped, headers: headers);
   }
 
   SupabaseMutationRequest _mutationRequest({
@@ -284,27 +303,26 @@ abstract class SupabaseApiAdapter<TModel extends SynquillDataModel<TModel>>
       return const SupabaseQueryPlan();
     }
 
-    final filters = queryParams.filters.map(_filterToSupabaseFilter).toList();
-    final sorts = queryParams.sorts.map((sort) {
+    final normalized = _normalizeQueryParams(queryParams);
+    final filters = normalized.filters.map(_filterToSupabaseFilter).toList();
+    final sorts = normalized.sorts.map((sort) {
       return SupabaseSort(
         field: sort.field.fieldName,
         ascending: sort.direction == SortDirection.ascending,
       );
     }).toList();
 
-    final pagination = queryParams.pagination;
+    final pagination = normalized.pagination;
     if (pagination == null) {
-      return SupabaseQueryPlan(filters: filters, sorts: sorts);
+      return SupabaseQueryPlan(
+        filters: filters,
+        sorts: sorts,
+        isUnsatisfiable: normalized.isUnsatisfiable,
+      );
     }
 
     final limit = pagination.limit;
     final offset = pagination.offset;
-    if (limit != null && limit <= 0) {
-      throw ApiException('Supabase pagination limit must be greater than 0.');
-    }
-    if (offset != null && offset < 0) {
-      throw ApiException('Supabase pagination offset cannot be negative.');
-    }
     if (offset != null && limit == null) {
       throw ApiException(
         'Supabase offset pagination requires a limit so an inclusive range '
@@ -317,10 +335,16 @@ abstract class SupabaseApiAdapter<TModel extends SynquillDataModel<TModel>>
         sorts: sorts,
         rangeFrom: offset,
         rangeTo: offset + limit! - 1,
+        isUnsatisfiable: normalized.isUnsatisfiable,
       );
     }
 
-    return SupabaseQueryPlan(filters: filters, sorts: sorts, limit: limit);
+    return SupabaseQueryPlan(
+      filters: filters,
+      sorts: sorts,
+      limit: limit,
+      isUnsatisfiable: normalized.isUnsatisfiable,
+    );
   }
 
   SupabaseFilter _filterToSupabaseFilter(FilterCondition filter) {
@@ -511,15 +535,15 @@ abstract class SupabaseApiAdapter<TModel extends SynquillDataModel<TModel>>
     QueryParams? queryParams,
     Map<String, dynamic>? extra,
   }) async {
+    final plan = queryParamsToSupabaseQuery(queryParams);
+    if (plan.isUnsatisfiable) {
+      return null;
+    }
     final mergedHeaders = await mergeHeaders(headers, extra: extra);
     final row = await _executeTransport(
       'findOne',
       () => transport.selectOne(
-        _selectRequest(
-          id: id,
-          queryParams: queryParams,
-          headers: mergedHeaders,
-        ),
+        _selectRequestFromPlan(id: id, plan: plan, headers: mergedHeaders),
       ),
     );
     return _parseOptionalRow(row, 'findOne');
@@ -531,11 +555,15 @@ abstract class SupabaseApiAdapter<TModel extends SynquillDataModel<TModel>>
     QueryParams? queryParams,
     Map<String, dynamic>? extra,
   }) async {
+    final plan = queryParamsToSupabaseQuery(queryParams);
+    if (plan.isUnsatisfiable) {
+      return <TModel>[];
+    }
     final mergedHeaders = await mergeHeaders(headers, extra: extra);
     final rows = await _executeTransport(
       'findAll',
       () => transport.selectMany(
-        _selectRequest(queryParams: queryParams, headers: mergedHeaders),
+        _selectRequestFromPlan(plan: plan, headers: mergedHeaders),
       ),
     );
     return _parseRows(rows, 'findAll');
@@ -737,12 +765,9 @@ abstract class SupabaseApiAdapter<TModel extends SynquillDataModel<TModel>>
                   try {
                     controller.add(parseSupabaseRealtimePayload(payload));
                   } catch (e, st) {
-                    controller.addError(
-                      e is SynquillStorageException
-                          ? e
-                          : ApiException(
-                              'Failed to parse Supabase realtime payload: $e',
-                            ),
+                    logger.warning(
+                      'Skipping malformed Supabase realtime payload',
+                      e,
                       st,
                     );
                   }
@@ -847,6 +872,7 @@ abstract class SupabaseApiAdapter<TModel extends SynquillDataModel<TModel>>
   }
 
   /// Disposes active realtime streams owned by this adapter.
+  @override
   void dispose() {
     if (_disposed) return;
     _disposed = true;
@@ -874,6 +900,7 @@ class SupabaseQueryPlan {
     this.limit,
     this.rangeFrom,
     this.rangeTo,
+    this.isUnsatisfiable = false,
   });
 
   /// Filters to apply.
@@ -890,4 +917,9 @@ class SupabaseQueryPlan {
 
   /// Inclusive range end.
   final int? rangeTo;
+
+  /// Whether the query contains an unsatisfiable predicate (such as
+  /// `inList([])`), allowing callers to short-circuit without hitting the
+  /// transport.
+  final bool isUnsatisfiable;
 }

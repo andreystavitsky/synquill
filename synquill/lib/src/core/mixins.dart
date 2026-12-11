@@ -66,6 +66,17 @@ mixin BaseDaoMixin<T> {
     Set<String> excludedIds, {
     QueryParams? queryParams,
   });
+
+  /// Optionally retrieves all models that do not have pending sync operations
+  /// in a single SQL query (e.g. via `NOT EXISTS`).
+  ///
+  /// Returns `null` by default so custom DAOs that do not override this method
+  /// automatically fall back to `getModelIdsWithPendingOps` +
+  /// [getAllExcludingIds].
+  Future<List<T>>? tryGetAllWithoutPendingSyncOps({
+    QueryParams? queryParams,
+  }) =>
+      null;
 }
 
 /// Mixin that provides common repository operations to reduce code duplication
@@ -155,6 +166,16 @@ mixin RepositoryHelpersMixin<T extends SynquillDataModel<T>> {
   Future<List<T>> fetchAllFromLocalWithoutPendingSyncOps({
     QueryParams? queryParams,
   }) async {
+    if (dao is BaseDaoMixin<T>) {
+      final singleQueryResult =
+          (dao as BaseDaoMixin<T>).tryGetAllWithoutPendingSyncOps(
+        queryParams: queryParams,
+      );
+      if (singleQueryResult != null) {
+        return await singleQueryResult;
+      }
+    }
+
     final syncQueueDao = SyncQueueDao(db);
     final pendingIds = await syncQueueDao.getModelIdsWithPendingOps(
       T.toString(),
@@ -250,74 +271,72 @@ mixin RepositoryHelpersMixin<T extends SynquillDataModel<T>> {
   Future<void> updateLocalCache(List<T> items) async {
     final syncQueueDao = SyncQueueDao(db);
     final updatedItems = <T>[];
+    final recreatedItems = <T>[];
 
-    for (final item in items) {
-      final pendingTasks = await syncQueueDao.getTasksForModelId(
+    await db.transaction(() async {
+      final pendingIds = await syncQueueDao.getModelIdsWithPendingOps(
         T.toString(),
-        item.id,
       );
 
-      // Skip updating local cache for items that have ANY pending sync
-      // operations (create, update, or delete). This prevents overwriting
-      // local changes that haven't been synced yet.
-      if (pendingTasks.isNotEmpty) {
-        continue;
+      for (final item in items) {
+        // Skip updating local cache for items that have ANY pending sync
+        // operations (create, update, or delete).
+        if (pendingIds.contains(item.id)) {
+          continue;
+        }
+
+        // No pending operations, safe to update local cache with remote data
+        await saveToLocal(item);
+        updatedItems.add(item);
       }
 
-      // No pending operations, safe to update local cache with remote data
-      await saveToLocal(item);
-      updatedItems.add(item);
-    }
+      // After processing remote items, check for active CREATE/UPDATE
+      // operations in sync queue and recreate those models from their stored
+      // payload. Skip dead tasks so server-rejected records are not restored.
+      final allQueueTasks = await syncQueueDao.getItemsByModelType(
+        T.toString(),
+      );
 
-    // After processing remote items, check for pending CREATE/UPDATE operations
-    // in sync queue and recreate those models from their stored payload.
-    // This is important for data refresh workflows where local storage is
-    // truncated but we need to restore models with pending operations.
-    final allPendingTasks = await syncQueueDao.getItemsByModelType(
-      T.toString(),
-    );
+      for (final task in allQueueTasks) {
+        final status = task['status'] as String?;
+        if (status == 'dead') {
+          continue;
+        }
 
-    final recreatedItems = <T>[];
-    for (final task in allPendingTasks) {
-      final operation = task['op'] as String;
-      final modelId = task['model_id'] as String;
+        final operation = task['op'] as String;
+        final modelId = task['model_id'] as String;
 
-      // Only recreate for CREATE and UPDATE operations
-      if (operation == 'create' || operation == 'update') {
-        // Check if model already exists in local storage
-        final existing = await fetchFromLocal(modelId);
-        if (existing == null) {
-          // Model doesn't exist locally, recreate from sync queue payload
-          try {
-            final payload = task['payload'] as String;
-            final modelData =
-                convert.jsonDecode(payload) as Map<String, dynamic>;
-
-            // Create model instance from JSON data
-            // We need to use the API adapter's fromJson method to properly
-            // reconstruct the model
-            final recreatedModel = apiAdapter.fromJson(modelData);
-            await saveToLocal(recreatedModel);
-            recreatedItems.add(recreatedModel);
-          } catch (e) {
-            // Log error but don't fail the entire operation
-            log.warning(
-              'Warning: Failed to recreate model $modelId from sync queue: $e',
-            );
+        // Only recreate for CREATE and UPDATE operations
+        if (operation == 'create' || operation == 'update') {
+          final existing = await fetchFromLocal(modelId);
+          if (existing == null) {
+            try {
+              final payload = task['payload'] as String;
+              final modelData =
+                  convert.jsonDecode(payload) as Map<String, dynamic>;
+              final recreatedModel = apiAdapter.fromJson(modelData);
+              await saveToLocal(recreatedModel);
+              recreatedItems.add(recreatedModel);
+            } catch (e) {
+              log.warning(
+                'Failed to recreate model $modelId from sync queue: $e',
+              );
+            }
           }
         }
       }
-    }
+    });
 
     // Emit change events for updated items
-    for (final item in updatedItems) {
-      changeController.add(RepositoryChange.updated(item));
-    }
+    if (!changeController.isClosed) {
+      for (final item in updatedItems) {
+        changeController.add(RepositoryChange.updated(item));
+      }
 
-    // Emit change events for recreated items (these are typically creates
-    // that were restored from sync queue)
-    for (final item in recreatedItems) {
-      changeController.add(RepositoryChange.created(item));
+      // Emit change events for recreated items
+      for (final item in recreatedItems) {
+        changeController.add(RepositoryChange.created(item));
+      }
     }
   }
 }

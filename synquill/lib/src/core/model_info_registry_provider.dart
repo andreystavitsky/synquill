@@ -1,5 +1,6 @@
 import 'package:logging/logging.dart';
 import 'package:synquill/src/core/synquill_storage.dart';
+import 'package:synquill_utils/synquill_utils.dart';
 
 /// Represents a foreign key relationship where this model references another
 class ForeignKeyRelation {
@@ -12,20 +13,51 @@ class ForeignKeyRelation {
   /// The table name that contains this foreign key
   final String sourceTable;
 
+  /// The source model type name that owns this foreign key (e.g., 'Todo')
+  final String sourceModelType;
+
+  /// The JSON key name used when serializing this foreign key for APIs
+  final String jsonKey;
+
   /// Creates a [ForeignKeyRelation] describing a foreign key relationship.
   ///
   /// [fieldName] is the field that contains the foreign key,
   /// [targetType] is the name of the target model type,
-  /// and [sourceTable] is the table name containing this foreign key.
+  /// [sourceTable] is the table name containing this foreign key,
+  /// [sourceModelType] is the Dart model type name owning the foreign key,
+  /// and [jsonKey] is the JSON key used for API serialization.
   const ForeignKeyRelation({
     required this.fieldName,
     required this.targetType,
     required this.sourceTable,
+    this.sourceModelType = '',
+    this.jsonKey = '',
   });
 
   @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ForeignKeyRelation &&
+          runtimeType == other.runtimeType &&
+          fieldName == other.fieldName &&
+          targetType == other.targetType &&
+          sourceTable == other.sourceTable &&
+          sourceModelType == other.sourceModelType &&
+          jsonKey == other.jsonKey;
+
+  @override
+  int get hashCode => Object.hash(
+        fieldName,
+        targetType,
+        sourceTable,
+        sourceModelType,
+        jsonKey,
+      );
+
+  @override
   String toString() => 'ForeignKeyRelation(fieldName: $fieldName, '
-      'targetType: $targetType, sourceTable: $sourceTable)';
+      'targetType: $targetType, sourceTable: $sourceTable, '
+      'sourceModelType: $sourceModelType, jsonKey: $jsonKey)';
 }
 
 /// Represents a cascade delete relationship between models
@@ -253,6 +285,44 @@ class ModelInfoRegistryProvider {
       'for target $targetModelType',
     );
     return relations;
+  }
+
+  static bool _matchesSourceModel(
+    ForeignKeyRelation relation,
+    String sourceModelType,
+  ) {
+    if (relation.sourceModelType.isNotEmpty) {
+      return relation.sourceModelType == sourceModelType;
+    }
+    return relation.sourceTable ==
+        PluralizationUtils.toSnakeCasePlural(sourceModelType);
+  }
+
+  /// Returns all [ForeignKeyRelation] entries owned by [sourceModelType]
+  /// (outgoing foreign keys referencing parent models).
+  static List<ForeignKeyRelation> getOutgoingForeignKeyRelations(
+    String sourceModelType,
+  ) {
+    final matches = <ForeignKeyRelation>[];
+    for (final relations in _foreignKeyRelations.values) {
+      for (final relation in relations) {
+        if (_matchesSourceModel(relation, sourceModelType)) {
+          matches.add(relation);
+        }
+      }
+    }
+    return matches;
+  }
+
+  /// Returns all [ForeignKeyRelation] entries where [childType] references
+  /// [parentType].
+  static List<ForeignKeyRelation> getForeignKeyRelationsBetween({
+    required String parentType,
+    required String childType,
+  }) {
+    return getForeignKeyRelations(parentType)
+        .where((relation) => _matchesSourceModel(relation, childType))
+        .toList();
   }
 
   /// Clears all registered model information

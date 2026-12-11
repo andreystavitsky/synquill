@@ -12,17 +12,17 @@ extension FavoritePlaceIdManagement on FavoritePlace {
   /// Create a new model instance with a different ID
   /// This is used during ID negotiation when server assigns a different ID
   FavoritePlace $replaceIdEverywhere(String newId) {
-    final json = toJson();
-    json['id'] = newId;
-    return fromJson(json);
+    final json = Map<String, dynamic>.from(toJson());
+    json['placeId'] = newId;
+    return FavoritePlace.fromJson(json);
   }
 
-  /// Whether this model currently has a temporary ID 
-  /// (always false for client-generated IDs)
+  /// Whether this model currently has a temporary ID
+  /// Note: Use repository.hasTemporaryId(model) for actual status
   bool get $hasTemporaryId => false;
 
-  /// Get temporary client ID for this model 
-  /// (always null for client-generated IDs)
+  /// Get temporary client ID for this model
+  /// Note: Use repository.getTemporaryClientId(model) for actual value
   String? get $temporaryClientId => null;
 }
 
@@ -38,17 +38,17 @@ extension GraphqlPostIdManagement on GraphqlPost {
   /// Create a new model instance with a different ID
   /// This is used during ID negotiation when server assigns a different ID
   GraphqlPost $replaceIdEverywhere(String newId) {
-    final json = toJson();
+    final json = Map<String, dynamic>.from(toJson());
     json['id'] = newId;
-    return fromJson(json);
+    return GraphqlPost.fromJson(json);
   }
 
-  /// Whether this model currently has a temporary ID 
-  /// (always false for client-generated IDs)
+  /// Whether this model currently has a temporary ID
+  /// Note: Use repository.hasTemporaryId(model) for actual status
   bool get $hasTemporaryId => false;
 
-  /// Get temporary client ID for this model 
-  /// (always null for client-generated IDs)
+  /// Get temporary client ID for this model
+  /// Note: Use repository.getTemporaryClientId(model) for actual value
   String? get $temporaryClientId => null;
 }
 
@@ -64,17 +64,15 @@ extension LocalNoteIdManagement on LocalNote {
   /// Create a new model instance with a different ID
   /// This is used during ID negotiation when server assigns a different ID
   LocalNote $replaceIdEverywhere(String newId) {
-    final json = toJson();
-    json['id'] = newId;
-    return fromJson(json);
+    throw UnsupportedError('\$replaceIdEverywhere is not supported for local-only model LocalNote.');
   }
 
-  /// Whether this model currently has a temporary ID 
-  /// (always false for client-generated IDs)
+  /// Whether this model currently has a temporary ID
+  /// Note: Use repository.hasTemporaryId(model) for actual status
   bool get $hasTemporaryId => false;
 
-  /// Get temporary client ID for this model 
-  /// (always null for client-generated IDs)
+  /// Get temporary client ID for this model
+  /// Note: Use repository.getTemporaryClientId(model) for actual value
   String? get $temporaryClientId => null;
 }
 
@@ -144,7 +142,7 @@ extension LocalNoteRelationExtensions on LocalNote {
       return sourceRepository.watchOne(
         id,
         loadPolicy: DataLoadPolicy.localOnly,
-        watchRemote: watchRemote,
+        watchRemote: false,
         retryOnFail: retryOnFail,
         headers: headers,
         extra: extra,
@@ -199,17 +197,17 @@ extension PlainModelIdManagement on PlainModel {
   /// Create a new model instance with a different ID
   /// This is used during ID negotiation when server assigns a different ID
   PlainModel $replaceIdEverywhere(String newId) {
-    final json = toJson();
+    final json = Map<String, dynamic>.from(toJson());
     json['id'] = newId;
-    return fromJson(json);
+    return PlainModel.fromJson(json);
   }
 
-  /// Whether this model currently has a temporary ID 
-  /// (always false for client-generated IDs)
+  /// Whether this model currently has a temporary ID
+  /// Note: Use repository.hasTemporaryId(model) for actual status
   bool get $hasTemporaryId => false;
 
-  /// Get temporary client ID for this model 
-  /// (always null for client-generated IDs)
+  /// Get temporary client ID for this model
+  /// Note: Use repository.getTemporaryClientId(model) for actual value
   String? get $temporaryClientId => null;
 }
 
@@ -225,17 +223,17 @@ extension PostIdManagement on Post {
   /// Create a new model instance with a different ID
   /// This is used during ID negotiation when server assigns a different ID
   Post $replaceIdEverywhere(String newId) {
-    final json = toJson();
+    final json = Map<String, dynamic>.from(toJson());
     json['id'] = newId;
-    return fromJson(json);
+    return Post.fromJson(json);
   }
 
-  /// Whether this model currently has a temporary ID 
-  /// (always false for client-generated IDs)
+  /// Whether this model currently has a temporary ID
+  /// Note: Use repository.hasTemporaryId(model) for actual status
   bool get $hasTemporaryId => false;
 
-  /// Get temporary client ID for this model 
-  /// (always null for client-generated IDs)
+  /// Get temporary client ID for this model
+  /// Note: Use repository.getTemporaryClientId(model) for actual value
   String? get $temporaryClientId => null;
 }
 
@@ -360,17 +358,17 @@ extension TodoIdManagement on Todo {
   /// Create a new model instance with a different ID
   /// This is used during ID negotiation when server assigns a different ID
   Todo $replaceIdEverywhere(String newId) {
-    final json = toJson();
+    final json = Map<String, dynamic>.from(toJson());
     json['id'] = newId;
-    return fromJson(json);
+    return Todo.fromJson(json);
   }
 
-  /// Whether this model currently has a temporary ID 
-  /// (always false for client-generated IDs)
+  /// Whether this model currently has a temporary ID
+  /// Note: Use repository.hasTemporaryId(model) for actual status
   bool get $hasTemporaryId => false;
 
-  /// Get temporary client ID for this model 
-  /// (always null for client-generated IDs)
+  /// Get temporary client ID for this model
+  /// Note: Use repository.getTemporaryClientId(model) for actual value
   String? get $temporaryClientId => null;
 }
 
@@ -495,17 +493,17 @@ extension UserIdManagement on User {
   /// Create a new model instance with a different ID
   /// This is used during ID negotiation when server assigns a different ID
   User $replaceIdEverywhere(String newId) {
-    final json = toJson();
+    final json = Map<String, dynamic>.from(toJson());
     json['id'] = newId;
-    return fromJson(json);
+    return User.fromJson(json);
   }
 
-  /// Whether this model currently has a temporary ID 
-  /// (always false for client-generated IDs)
+  /// Whether this model currently has a temporary ID
+  /// Note: Use repository.hasTemporaryId(model) for actual status
   bool get $hasTemporaryId => false;
 
-  /// Get temporary client ID for this model 
-  /// (always null for client-generated IDs)
+  /// Get temporary client ID for this model
+  /// Note: Use repository.getTemporaryClientId(model) for actual value
   String? get $temporaryClientId => null;
 }
 
@@ -735,7 +733,7 @@ extension UserRelationExtensions on User {
       
       return repository.watchAll(
         queryParams: mergedQueryParams,
-        watchRemote: watchRemote,
+        watchRemote: false,
         retryOnFail: retryOnFail,
         headers: headers,
         extra: extra,

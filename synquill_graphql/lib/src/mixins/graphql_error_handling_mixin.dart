@@ -1,7 +1,7 @@
 import 'package:meta/meta.dart';
-import 'package:dio/dio.dart';
 import 'package:logging/logging.dart';
 import 'package:synquill/synquill_contracts.dart';
+import 'package:synquill/synquill_rest.dart';
 
 /// Mixin for handling GraphQL errors and mapping them to
 /// [SynquillStorageException].
@@ -18,7 +18,12 @@ mixin GraphQLErrorHandlingMixin<TModel extends SynquillDataModel<TModel>>
     int? httpStatusCode,
   ) {
     final String message = error['message'] as String? ?? 'GraphQL Error';
-    final extensions = error['extensions'] as Map<String, dynamic>?;
+    final rawExtensions = error['extensions'];
+    final extensions = rawExtensions is Map<String, dynamic>
+        ? rawExtensions
+        : (rawExtensions is Map
+            ? rawExtensions.map((k, v) => MapEntry(k.toString(), v))
+            : null);
     final String? code = extensions?['code'] as String?;
 
     switch (code) {
@@ -50,6 +55,24 @@ mixin GraphQLErrorHandlingMixin<TModel extends SynquillDataModel<TModel>>
       case 'INTERNAL_SERVER_ERROR':
         return ServerException(message);
       default:
+        if (httpStatusCode == 401) {
+          return AuthenticationException(message);
+        }
+        if (httpStatusCode == 403) {
+          return AuthorizationException(message);
+        }
+        if (httpStatusCode == 404) {
+          return ApiExceptionNotFound(message);
+        }
+        if (httpStatusCode == 409) {
+          return ConflictException(message);
+        }
+        if (httpStatusCode == 410) {
+          return ApiExceptionGone(message);
+        }
+        if (httpStatusCode != null && httpStatusCode >= 500) {
+          return ServerException(message);
+        }
         return ApiException(message, statusCode: httpStatusCode);
     }
   }
@@ -64,113 +87,20 @@ mixin GraphQLErrorHandlingMixin<TModel extends SynquillDataModel<TModel>>
       error.error,
       error.stackTrace,
     );
-    switch (error.type) {
-      case DioExceptionType.connectionTimeout:
-      case DioExceptionType.sendTimeout:
-      case DioExceptionType.receiveTimeout:
-      case DioExceptionType.transformTimeout:
-        return NetworkException(
-          'Connection timeout: ${error.message ?? "Unknown error"}',
-          error.stackTrace,
-        );
-      case DioExceptionType.badResponse:
-        final statusCode = error.response?.statusCode;
-        final responseData = error.response?.data;
-        final validationErrors = _extractValidationErrors(responseData);
-
-        switch (statusCode) {
-          case 400:
-            if (validationErrors != null) {
-              return ValidationException(
-                'Validation failed',
-                validationErrors,
-                error.stackTrace,
-              );
-            }
-            break;
-          case 401:
-            return AuthenticationException(
-              'Authentication failed: '
-              '${error.message ?? "Invalid credentials"}',
-              error.stackTrace,
-            );
-          case 403:
-            return AuthorizationException(
-              'Authorization failed: '
-              '${error.message ?? "Permission denied"}',
-              error.stackTrace,
-            );
-          case 404:
-            return ApiExceptionNotFound(
-              error.requestOptions.path,
-              stackTrace: error.stackTrace,
-            );
-          case 409:
-            return ConflictException(
-              'Conflict: ${error.message ?? "Resource conflict"}',
-              error.stackTrace,
-            );
-          case 410:
-            return ApiExceptionGone(
-              error.requestOptions.path,
-              stackTrace: error.stackTrace,
-            );
-          default:
-            if (statusCode != null && statusCode >= 500) {
-              return ServerException(
-                'Server error: ${error.message ?? "Internal server error"}',
-                error.stackTrace,
-              );
-            }
-        }
-        return ApiException(
-          'API error: ${error.message ?? "Unknown API error"}',
-          statusCode: statusCode,
-          stackTrace: error.stackTrace,
-        );
-      case DioExceptionType.connectionError:
-        return NetworkException(
-          'Connection error: '
-          '${error.message ?? "Failed to connect to the server"}',
-          error.stackTrace,
-        );
-      case DioExceptionType.badCertificate:
-        return NetworkException(
-          'Bad certificate: ${error.message ?? "Invalid SSL certificate"}',
-          error.stackTrace,
-        );
-      case DioExceptionType.cancel:
-        return ApiException(
-          'Request cancelled: ${error.message ?? "Request was cancelled"}',
-          stackTrace: error.stackTrace,
-        );
-      case DioExceptionType.unknown:
-        return ApiException(
-          'Unknown API error: '
-          '${error.message ?? "An unexpected error occurred"}',
-          stackTrace: error.stackTrace,
-        );
-    }
-  }
-
-  Map<String, List<String>>? _extractValidationErrors(dynamic responseData) {
-    if (responseData is Map<String, dynamic>) {
-      for (final key in ['errors', 'validation_errors']) {
-        if (responseData.containsKey(key) && responseData[key] is Map) {
-          final errorsMap = responseData[key] as Map;
-          return errorsMap.map((k, value) {
-            if (value is List) {
-              return MapEntry(
-                  k.toString(), value.map((e) => e.toString()).toList());
-            } else if (value is String) {
-              return MapEntry(k.toString(), [value]);
-            }
-            return MapEntry(k.toString(), [value.toString()]);
-          });
+    if (error.type == DioExceptionType.badResponse) {
+      final responseData = error.response?.data;
+      final statusCode = error.response?.statusCode;
+      if (responseData is Map<String, dynamic> &&
+          responseData['errors'] is List &&
+          (responseData['errors'] as List).isNotEmpty) {
+        try {
+          checkGraphQLErrors(responseData, statusCode);
+        } on SynquillStorageException catch (e) {
+          return e;
         }
       }
     }
-    return null;
+    return mapDioExceptionToSynquillStorageException(error);
   }
 
   /// Checks the GraphQL response data for any errors and throws if present.
@@ -181,7 +111,16 @@ mixin GraphQLErrorHandlingMixin<TModel extends SynquillDataModel<TModel>>
       return;
     }
 
-    final graphQLErrors = errors.cast<Map<String, dynamic>>();
+    final graphQLErrors = <Map<String, dynamic>>[];
+    for (final item in errors) {
+      if (item is Map<String, dynamic>) {
+        graphQLErrors.add(item);
+      } else if (item is Map) {
+        graphQLErrors.add(item.map((k, v) => MapEntry(k.toString(), v)));
+      }
+    }
+    if (graphQLErrors.isEmpty) return;
+
     final validationExceptions = <ValidationException>[];
     final otherExceptions = <SynquillStorageException>[];
 

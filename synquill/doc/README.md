@@ -111,3 +111,19 @@ Found an error or want to improve the documentation? Contributions are welcome!
 ---
 
 Happy coding with Synquill! 🚀
+
+
+## Web & Barrel Entrypoints
+
+`package:synquill/synquill.dart` is the full native entrypoint (including `drift/native` and `dio`). For Web or platform-neutral code, import the narrow barrels instead:
+
+- `package:synquill/synquill_contracts.dart` — platform-neutral contracts, models, query types, and `QueryNormalizer`
+- `package:synquill/synquill_core.dart` — contracts + `logging`
+- `package:synquill/synquill_rest.dart` — REST adapter (`BasicApiAdapter`, Dio mixins, `NetworkTask`)
+- `package:synquill/synquill_drift.dart` — Drift entrypoint (`package:drift/drift.dart`, `package:drift/native.dart`, `SyncQueueDao`, `SynquillMigrations`)
+- `package:synquill_graphql/synquill_graphql.dart` — Web-compatible GraphQL adapter
+- `package:synquill_supabase/synquill_supabase.dart` — Web-compatible Supabase adapter
+
+## Internal Table Migrations & `onBeforeOpen`
+
+Generated `SynquillDatabase` automatically runs `SynquillMigrations.migrateInternalTables(this, indexStatements: ...)` inside `MigrationStrategy.beforeOpen` before invoking any user-supplied `onBeforeOpen` callback. `SynquillStorage.init(...)` also runs `SynquillMigrations.migrateInternalTables(database)` idempotently.

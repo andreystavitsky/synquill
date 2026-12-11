@@ -47,6 +47,11 @@ mixin RepositoryServerIdMixin<T extends SynquillDataModel<T>>
     _idNegotiationService.markAsTemporary(model, temporaryClientId);
   }
 
+  /// Mark ID negotiation as completed for [temporaryId] -> [serverId].
+  void completeIdNegotiation(String temporaryId, String serverId) {
+    _idNegotiationService.completeIdNegotiation(temporaryId, serverId);
+  }
+
   /// Create a new model instance with a different ID
   /// This is used during ID negotiation when server assigns a different ID
   T replaceIdEverywhere(T model, String newId) {

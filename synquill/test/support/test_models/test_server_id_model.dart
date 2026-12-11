@@ -46,9 +46,6 @@ class ServerTestModel extends SynquillDataModel<ServerTestModel> {
     required this.name,
     required this.description,
   });
-
-  @override
-  ServerTestModel fromDb() => this;
 }
 
 /// Test model using client-generated IDs (for comparison)
@@ -88,9 +85,6 @@ class ClientTestModel extends SynquillDataModel<ClientTestModel> {
     required this.id,
     required this.name,
   });
-
-  @override
-  ClientTestModel fromDb() => this;
 }
 
 /// Server ID model with One-to-Many relationships
@@ -144,9 +138,6 @@ class ServerParentModel extends SynquillDataModel<ServerParentModel> {
     required this.name,
     required this.category,
   });
-
-  @override
-  ServerParentModel fromDb() => this;
 }
 
 /// Server ID model with Many-to-One relationship
@@ -202,7 +193,4 @@ class ServerChildModel extends SynquillDataModel<ServerChildModel> {
     required this.parentId,
     required this.data,
   });
-
-  @override
-  ServerChildModel fromDb() => this;
 }

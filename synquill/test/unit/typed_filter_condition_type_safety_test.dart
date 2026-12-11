@@ -37,8 +37,7 @@ void main() {
     });
 
     test('should correctly convert to FilterCondition', () {
-      final typedCondition = intField.equals(42);
-      final filterCondition = typedCondition;
+      final filterCondition = intField.equals(42);
 
       expect(filterCondition.field.fieldName, equals('value'));
       expect(filterCondition.operator, equals(FilterOperator.equals));
@@ -46,8 +45,7 @@ void main() {
     });
 
     test('should correctly handle list values in conversion', () {
-      final typedCondition = stringField.inList(['a', 'b']);
-      final filterCondition = typedCondition;
+      final filterCondition = stringField.inList(['a', 'b']);
 
       expect(filterCondition.field.fieldName, equals('name'));
       expect(filterCondition.operator, equals(FilterOperator.inList));
@@ -55,12 +53,11 @@ void main() {
     });
 
     test('should correctly handle null values in conversion', () {
-      final typedCondition = intField.isNull();
-      final filterCondition = typedCondition;
+      final filterCondition = intField.isNull();
 
       expect(filterCondition.field.fieldName, equals('value'));
       expect(filterCondition.operator, equals(FilterOperator.isNull));
-      //expect(filterCondition.value, isNull);
+      expect(filterCondition.value, isA<NoValue>());
     });
 
     test('should have proper equality and hashCode', () {

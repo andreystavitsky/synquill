@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
 import 'package:queue/queue.dart';
@@ -57,8 +58,7 @@ class RetryPolicy {
       return const RetryDecision.discard('model no longer exists locally');
     }
 
-    if (operation == SyncOperation.delete &&
-        (error is ApiExceptionNotFound || error is ApiExceptionGone)) {
+    if (operation == SyncOperation.delete && _isRemoteAlreadyGone(error)) {
       return const RetryDecision.discard('remote resource already gone');
     }
 
@@ -127,6 +127,70 @@ class RetryPolicy {
     }
 
     return const RetryDecision.markDead('unknown failure');
+  }
+
+  /// Returns `true` when [error] represents an HTTP 401 authentication failure.
+  static bool isAuthenticationFailure(Object error) {
+    if (error is AuthenticationException) return true;
+    if (error is ApiException && error.statusCode == 401) return true;
+    if (error is DioException && error.response?.statusCode == 401) {
+      return true;
+    }
+    return false;
+  }
+
+  /// Calculates an exponential backoff delay with clamped exponent and bounded
+  /// jitter.
+  static Duration calculateBackoffDelay({
+    required int attempt,
+    Duration initialDelay = const Duration(seconds: 2),
+    Duration maxDelay = const Duration(minutes: 30),
+    Duration minDelay = const Duration(seconds: 1),
+    double backoffMultiplier = 2.0,
+    double jitterPercent = 0.2,
+    math.Random? random,
+  }) {
+    final minMs = minDelay.inMilliseconds < 0 ? 0 : minDelay.inMilliseconds;
+    final maxMs =
+        maxDelay.inMilliseconds < minMs ? minMs : maxDelay.inMilliseconds;
+    final baseMs =
+        initialDelay.inMilliseconds < 0 ? 0 : initialDelay.inMilliseconds;
+    final safeAttempt = attempt.clamp(0, 30);
+    final safeMultiplier = backoffMultiplier < 1.0 ? 1.0 : backoffMultiplier;
+
+    final rawMs = baseMs * math.pow(safeMultiplier, safeAttempt);
+    final double cappedMs;
+    if (rawMs.isNaN || rawMs.isInfinite || rawMs > maxMs) {
+      cappedMs = maxMs.toDouble();
+    } else if (rawMs < minMs) {
+      cappedMs = minMs.toDouble();
+    } else {
+      cappedMs = rawMs.toDouble();
+    }
+
+    final safeJitter = jitterPercent.clamp(0.0, 1.0);
+    if (safeJitter == 0.0) {
+      return Duration(milliseconds: cappedMs.round().clamp(minMs, maxMs));
+    }
+
+    final rng = random ?? math.Random();
+    final jitterFactor = 1.0 + (rng.nextDouble() * 2.0 - 1.0) * safeJitter;
+    final jitteredMs = (cappedMs * jitterFactor).round().clamp(minMs, maxMs);
+    return Duration(milliseconds: jitteredMs);
+  }
+
+  static bool _isRemoteAlreadyGone(Object error) {
+    if (error is ApiExceptionNotFound || error is ApiExceptionGone) {
+      return true;
+    }
+    if (error is ApiException) {
+      return error.statusCode == 404 || error.statusCode == 410;
+    }
+    if (error is DioException) {
+      final statusCode = error.response?.statusCode;
+      return statusCode == 404 || statusCode == 410;
+    }
+    return false;
   }
 
   static bool _isRetryableDioException(DioException error) {

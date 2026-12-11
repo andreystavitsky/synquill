@@ -14,11 +14,16 @@ part of 'database.generated.dart';
 @TableIndex(name: 'idx_status', columns: {#status})
 @TableIndex(name: 'idx_next_retry_at', columns: {#nextRetryAt})
 @TableIndex(name: 'idx_created_at', columns: {#createdAt})
-@TableIndex(
-  name: 'idx_temporary_client_id', 
-  columns: {#temporaryClientId},
-  unique: true)
 @TableIndex(name: 'idx_id_negotiation_status', columns: {#idNegotiationStatus})
+@TableIndex.sql(
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_queue_active_op "
+  "ON sync_queue_items (model_type, model_id, op) WHERE status != 'dead'",
+)
+@TableIndex.sql(
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_temporary_client_id "
+  "ON sync_queue_items (temporary_client_id) "
+  "WHERE temporary_client_id IS NOT NULL AND status != 'dead'",
+)
 class SyncQueueItems extends Table {
   /// Unique identifier for the queue item.
   IntColumn get id => integer().autoIncrement()();
@@ -36,9 +41,9 @@ class SyncQueueItems extends Table {
     .nullable()();
   
   /// ID negotiation status for server-generated ID models.
-  /// Values: 'complete', 'pending', 'failed'
+  /// Values: 'completed', 'pending', 'inprogress', 'conflict', 'failed'
   TextColumn get idNegotiationStatus => text().named('id_negotiation_status')
-      .withDefault(const Constant('complete'))();
+      .withDefault(const Constant('completed'))();
 
   /// JSON string representation of the model data.
   /// For 'delete' operations, this might store the ID or key fields.
@@ -69,8 +74,8 @@ class SyncQueueItems extends Table {
   TextColumn get idempotencyKey =>
       text().named('idempotency_key').nullable().unique()();
 
-  /// Status of the sync queue item (pending, synced, dead).
-  TextColumn get status => text().withDefault(const Constant('synced'))();
+  /// Status of the sync queue item (pending, processing, dead).
+  TextColumn get status => text().withDefault(const Constant('pending'))();
 
   /// JSON string representation of HTTP headers for the sync operation.
   /// Stored as nullable text to preserve headers for retry operations.
@@ -80,10 +85,12 @@ class SyncQueueItems extends Table {
   /// Stored as nullable text to preserve extra data for retry operations.
   TextColumn get extra => text().nullable()();
 
-  @override
-  List<Set<Column>> get uniqueKeys => [
-    {modelId, operation}, // Ensure only one operation per model ID
-  ];
+  /// Execution lease expiration timestamp in UTC epoch milliseconds.
+  IntColumn get leaseExpiresAt =>
+      integer().named('lease_expires_at').nullable()();
+
+  /// Monotonically increasing data revision counter for CAS updates.
+  IntColumn get revision => integer().withDefault(const Constant(1))();
 }
 
 
@@ -127,22 +134,28 @@ class SynquillDatabase extends _$SynquillDatabase {
   /// Optional callback for custom migration logic.
   final Future<void> Function(Migrator, int, int)? _onCustomMigration;
 
+  /// Optional callback invoked during beforeOpen.
+  final Future<void> Function(OpeningDetails)? _onBeforeOpen;
+
   /// Creates a new SynquillDatabase instance
   /// 
   /// [executor] The database executor (usually a file-based connection)
   /// [onDatabaseCreated] Optional callback for initial database setup
   /// [onCustomMigration] Optional callback for handling database migrations
+  /// [onBeforeOpen] Optional callback invoked after internal migrations
   SynquillDatabase(
     super.executor, {
     Future<void> Function(Migrator)? onDatabaseCreated,
     Future<void> Function(Migrator, int, int)? onCustomMigration,
+    Future<void> Function(OpeningDetails)? onBeforeOpen,
   }) : _onDatabaseCreated = onDatabaseCreated,
-       _onCustomMigration = onCustomMigration;
+       _onCustomMigration = onCustomMigration,
+       _onBeforeOpen = onBeforeOpen;
 
   late final SyncQueueDao _syncQueueDao = SyncQueueDao(this);
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 1;
 
   /// Provides migration strategy for schema upgrades.
   ///
@@ -166,7 +179,28 @@ class SynquillDatabase extends _$SynquillDatabase {
         if (_onCustomMigration != null) {
           await _onCustomMigration!(m, from, to);
         } else {
+          _log.warning('Database upgraded from version $from to $to without an onCustomMigration callback.');
           await onCustomMigration(m, from, to);
+        }
+      },
+      beforeOpen: (details) async {
+        await SynquillMigrations.migrateInternalTables(
+          this,
+          indexStatements: const <String>[
+            'CREATE INDEX IF NOT EXISTS "idx_favorite_places_created_at" ON "favorite_places" ("created_at")',
+            'CREATE INDEX IF NOT EXISTS "idx_graphql_posts_created_at" ON "graphql_posts" ("created_at")',
+            'CREATE INDEX IF NOT EXISTS "idx_local_notes_created_at" ON "local_notes" ("created_at")',
+            'CREATE INDEX IF NOT EXISTS "idx_plain_models_created_at" ON "plain_models" ("created_at")',
+            'CREATE INDEX IF NOT EXISTS "idx_posts_created_at" ON "posts" ("created_at")',
+            'CREATE INDEX IF NOT EXISTS "idx_todos_created_at" ON "todos" ("created_at")',
+            'CREATE INDEX IF NOT EXISTS "idx_users_created_at" ON "users" ("created_at")',
+            'CREATE INDEX IF NOT EXISTS "idx_todos_userId" ON "todos" ("user_id")',
+            'CREATE INDEX IF NOT EXISTS "idx_posts_userId" ON "posts" ("user_id")',
+            'CREATE INDEX IF NOT EXISTS "idx_local_notes_ownerId" ON "local_notes" ("owner_id")',
+          ],
+        );
+        if (_onBeforeOpen != null) {
+          await _onBeforeOpen!(details);
         }
       },
     );

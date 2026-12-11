@@ -53,6 +53,7 @@ class NetworkTask<T> {
   final NetworkTaskCancellationContext _cancellationContext =
       NetworkTaskCancellationContext();
   final Completer<void> _executionSettled = Completer<void>();
+  final Zone _creationZone = Zone.current;
 
   /// Internal flag tracking whether this task was explicitly cancelled.
   bool _wasCancelled = false;
@@ -76,15 +77,17 @@ class NetworkTask<T> {
   bool get isCancelled => _wasCancelled;
 
   /// Cancels this task with a QueueCancelledException.
-  void cancel() {
+  void cancel([String? reason]) {
     _wasCancelled = true;
-    _cancellationContext.cancel();
+    _cancellationContext.cancel(reason);
     if (!completer.isCompleted) {
-      // Cancellation may arrive while execute() is still waiting on transport.
-      // Attach a handler before completing with an error so the deliberate
-      // cancellation is not reported as an unhandled async error in that gap.
-      unawaited(completer.future.then<void>((_) {}, onError: (_) {}));
-      completer.completeError(QueueCancelledException());
+      // Attach the error handler and complete the error in the Completer's
+      // creation zone so cross-zone cancel() calls never violate Dart's
+      // Zone.inSameErrorZone invariant and leak an unhandled async error.
+      _creationZone.run(() {
+        unawaited(completer.future.then<void>((_) {}, onError: (_) {}));
+        completer.completeError(QueueCancelledException());
+      });
     }
     if (!_executionStarted) {
       _settleExecution();
@@ -93,6 +96,10 @@ class NetworkTask<T> {
 
   /// Executes the task and completes the completer.
   Future<void> execute() async {
+    if (_wasCancelled) {
+      _settleExecution();
+      return;
+    }
     _executionStarted = true;
     try {
       // Wrap exec() in Future.sync() to handle both sync and async exceptions
@@ -141,9 +148,9 @@ class NetworkTaskCancellationContext {
       Zone.current[_zoneKey] as NetworkTaskCancellationContext?;
 
   /// Cancels the Dio token associated with the running task.
-  void cancel() {
+  void cancel([String? reason]) {
     if (!cancelToken.isCancelled) {
-      cancelToken.cancel('NetworkTask cancelled');
+      cancelToken.cancel(reason ?? 'NetworkTask cancelled');
     }
   }
 

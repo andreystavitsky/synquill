@@ -89,13 +89,16 @@ void main() {
 
       // Simulate connectivity changes
       connectivityController.add(true);
-      await Future.delayed(const Duration(milliseconds: 50));
+      await pumpEventQueue();
+      expect(await SynquillStorage.isConnected, isTrue);
 
       connectivityController.add(false);
-      await Future.delayed(const Duration(milliseconds: 50));
+      await pumpEventQueue();
+      expect(await SynquillStorage.isConnected, isFalse);
 
       connectivityController.add(true);
-      await Future.delayed(const Duration(milliseconds: 50));
+      await pumpEventQueue();
+      expect(await SynquillStorage.isConnected, isTrue);
 
       // The connectivity handler should have been triggered
       await connectivityController.close();
@@ -147,7 +150,7 @@ void main() {
 
         // Send connectivity status through stream
         connectivityController.add(false);
-        await Future.delayed(const Duration(milliseconds: 50));
+        await pumpEventQueue();
 
         // Should return stream status even when checker fails
         final isConnected = await SynquillStorage.isConnected;
@@ -192,7 +195,7 @@ void main() {
 
       // Send an error through the stream
       connectivityController.addError('Network error');
-      await Future.delayed(const Duration(milliseconds: 50));
+      await pumpEventQueue();
 
       // Should still work normally
       final isConnected = await SynquillStorage.isConnected;
@@ -212,11 +215,13 @@ void main() {
         enableInternetMonitoring: true,
       );
 
+      expect(connectivityController.hasListener, isTrue);
+
       // Reset should clean up subscription
       await SynquillStorage.close();
 
-      // Controller should still be usable (subscription cleaned up)
-      expect(connectivityController.isClosed, isFalse);
+      // Subscription should be cancelled
+      expect(connectivityController.hasListener, isFalse);
       await connectivityController.close();
     });
 
@@ -238,6 +243,10 @@ void main() {
       // Get sync queue DAO to add test task
       final syncQueueDao = SyncQueueDao(database);
 
+      // Set device to offline before inserting the task
+      connectivityController.add(false);
+      await pumpEventQueue();
+
       // Add a test task to sync queue
       final testTaskId = await syncQueueDao.insertItem(
         modelType: 'TestUser',
@@ -253,10 +262,6 @@ void main() {
       expect(tasksBeforeOffline.length, equals(1));
       expect(tasksBeforeOffline.first['id'], equals(testTaskId));
 
-      // Set device to offline
-      connectivityController.add(false);
-      await Future.delayed(const Duration(milliseconds: 100));
-
       // Try to process tasks while offline
       final retryExecutor = SynquillStorage.retryExecutor;
       await retryExecutor.processDueTasksNow();
@@ -268,7 +273,7 @@ void main() {
 
       // Set device back online
       connectivityController.add(true);
-      await Future.delayed(const Duration(milliseconds: 100));
+      await pumpEventQueue();
 
       // Now processing should work (but will fail due to mock adapter)
       await retryExecutor.processDueTasksNow();
@@ -288,7 +293,7 @@ void main() {
     });
 
     test(
-      'RetryExecutor should process tasks with forceSync even when offline',
+      'RetryExecutor should skip processing tasks with forceSync when offline',
       () async {
         final connectivityController = StreamController<bool>();
 
@@ -306,7 +311,7 @@ void main() {
 
         // Set device to offline first
         connectivityController.add(false);
-        await Future.delayed(const Duration(milliseconds: 100));
+        await pumpEventQueue();
 
         // Get sync queue DAO to add test task
         final syncQueueDao = SyncQueueDao(database);

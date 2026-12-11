@@ -22,7 +22,7 @@ class AuthHeaderAdapter extends TestGraphQLAdapter {
       variables: variables,
       headers: {
         'Authorization': 'Bearer generated-token',
-        if (headers != null) ...headers,
+        ...?headers,
       },
       operationName: operationName,
       extra: extra,
@@ -192,7 +192,7 @@ void main() {
       configureAdapter();
       stubPost({
         'data': {
-          'test_model': {'id': '1', 'name': 'Secured', 'value': 1},
+          'testModel': {'id': '1', 'name': 'Secured', 'value': 1},
         },
       });
 
@@ -228,7 +228,7 @@ void main() {
       configureAdapter();
       stubPost({
         'data': {
-          'test_models': {
+          'testModels': {
             'edges': [
               {
                 'node': {'id': '1', 'name': 'Relay A', 'value': 10},
@@ -277,7 +277,7 @@ void main() {
       configureAdapter();
       stubPost({
         'data': {
-          'test_models': {
+          'testModels': {
             'edges': [
               {
                 'node': {'id': '1', 'name': 'Combined', 'value': 30},

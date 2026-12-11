@@ -91,11 +91,6 @@ class PluralizationUtils {
           RegExp(r'woman$', caseSensitive: false),
           'women',
         );
-      case 'todo':
-        return singular.replaceFirst(
-          RegExp(r'todo$', caseSensitive: false),
-          'todos',
-        );
     }
 
     // Standard pluralization rules
@@ -173,6 +168,7 @@ class PluralizationUtils {
 
   /// Capitalizes the first letter of the given [target] string.
   static String capitalize(String target) {
+    if (target.isEmpty) return target;
     return '${target[0].toUpperCase()}${target.substring(1)}';
   }
 }

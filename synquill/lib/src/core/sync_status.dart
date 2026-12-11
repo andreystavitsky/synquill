@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import 'package:synquill/src/core/date_time_utils.dart';
 
 /// Enum representing the synchronization status of a record
 enum SyncStatus {
@@ -76,28 +77,32 @@ class SyncDetails {
 
   /// Creates a [SyncDetails] instance from a sync queue task map.
   factory SyncDetails.fromSyncQueueTask(Map<String, dynamic> task) {
-    SyncStatus status;
+    final SyncStatus status;
     final statusStr = task['status'] as String?;
 
-    if (statusStr == 'dead') {
-      status = SyncStatus.dead;
-    } else {
-      status = SyncStatus.pending;
+    switch (statusStr) {
+      case 'dead':
+        status = SyncStatus.dead;
+      case 'processing':
+        status = SyncStatus.processing;
+      case 'synced':
+        status = SyncStatus.synced;
+      default:
+        status = SyncStatus.pending;
     }
 
     return SyncDetails(
       lastError: task['last_error'] as String?,
-      nextRetryAt: task['next_retry_at'] != null
-          ? DateTime.fromMillisecondsSinceEpoch(task['next_retry_at'] as int)
-          : null,
+      nextRetryAt: parseDriftDateTime(task['next_retry_at']),
       attemptCount: task['attempt_count'] as int? ?? 0,
       status: status,
       operation: task['op'] as String?,
     );
   }
 
-  /// Whether the model has a pending sync operation.
-  bool get hasPendingSync => status == SyncStatus.pending;
+  /// Whether the model has a pending or in-flight sync operation.
+  bool get hasPendingSync =>
+      status == SyncStatus.pending || status == SyncStatus.processing;
 
   /// Whether the model failed to sync and is marked as dead.
   bool get isDead => status == SyncStatus.dead;

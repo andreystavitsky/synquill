@@ -9,6 +9,7 @@ export 'src/core/database_provider.dart';
 export 'src/core/exceptions.dart';
 export 'src/core/mixins.dart' show RepositoryHelpersMixin;
 export 'src/core/model_info_registry_provider.dart';
+export 'src/core/query_normalizer.dart';
 export 'src/core/query_parameters.dart';
 export 'src/core/realtime_event.dart';
 export 'src/core/repository_mixins/repository_server_id_mixin.dart';

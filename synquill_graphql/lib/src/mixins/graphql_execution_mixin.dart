@@ -63,6 +63,9 @@ mixin GraphQLExecutionMixin<TModel extends SynquillDataModel<TModel>>
 
     try {
       final document = gql_language.parseString(operation);
+      if (_documentCache.length >= 256) {
+        _documentCache.clear();
+      }
       _documentCache[operation] = document;
       return document;
     } catch (e) {
@@ -177,7 +180,7 @@ mixin GraphQLExecutionMixin<TModel extends SynquillDataModel<TModel>>
       }
 
       if (shouldBatch) {
-        return _enqueueGraphQLOperation(
+        return await _enqueueGraphQLOperation(
           operation: operationBody,
           headers: mergedHeaders,
         );
@@ -217,11 +220,14 @@ mixin GraphQLExecutionMixin<TModel extends SynquillDataModel<TModel>>
     required Object data,
     required Map<String, String> headers,
     Map<String, dynamic>? extra,
+    bool useZoneCancelToken = true,
   }) {
     return dio.post<dynamic>(
       baseUrl.toString(),
       data: data,
-      cancelToken: NetworkTaskCancellationContext.current?.cancelToken,
+      cancelToken: useZoneCancelToken
+          ? NetworkTaskCancellationContext.current?.cancelToken
+          : null,
       options: Options(
         headers: headers,
         extra: extra,
@@ -239,6 +245,14 @@ mixin GraphQLExecutionMixin<TModel extends SynquillDataModel<TModel>>
       );
     }
 
+    final callerCancelToken =
+        NetworkTaskCancellationContext.current?.cancelToken;
+    if (callerCancelToken != null && callerCancelToken.isCancelled) {
+      return Future<Map<String, dynamic>>.error(
+        ApiException('Request cancelled: ${callerCancelToken.cancelError}'),
+      );
+    }
+
     final key = _GraphQLBatchKey(
       endpoint: baseUrl.toString(),
       headersKey: _canonicalHeadersKey(headers),
@@ -251,6 +265,17 @@ mixin GraphQLExecutionMixin<TModel extends SynquillDataModel<TModel>>
     );
 
     final completer = Completer<Map<String, dynamic>>();
+    if (callerCancelToken != null) {
+      unawaited(
+        callerCancelToken.whenCancel.then((cancelError) {
+          _completeIfPending(
+            completer,
+            ApiException('Request cancelled: $cancelError'),
+          );
+        }),
+      );
+    }
+
     batch.items.add(
       _GraphQLBatchItem(
         operation: operation,
@@ -281,6 +306,7 @@ mixin GraphQLExecutionMixin<TModel extends SynquillDataModel<TModel>>
       final response = await _postGraphQLOperation(
         data: items.map((item) => item.operation.toJson()).toList(),
         headers: items.first.headers,
+        useZoneCancelToken: false,
       );
 
       final responseData = response.data;
@@ -354,28 +380,36 @@ mixin GraphQLExecutionMixin<TModel extends SynquillDataModel<TModel>>
   /// Converts [QueryParams] to GraphQL variables.
   @protected
   Map<String, dynamic> queryParamsToGraphQLVariables(QueryParams? queryParams) {
-    if (queryParams == null || !queryParams.hasParameters) {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    final effective = normalized.queryParams;
+    if (!effective.hasParameters) {
       return const {};
     }
 
     final variables = <String, dynamic>{};
 
     // 1. Map Filters
-    if (queryParams.hasFilters) {
+    if (effective.hasFilters) {
       final filterMap = <String, Map<String, dynamic>>{};
-      for (final filter in queryParams.filters) {
+      for (final filter in effective.filters) {
         final fieldName = filter.field.fieldName;
         final op = _getOperatorString(filter.operator);
         final val = _getFilterValue(filter.value);
 
-        filterMap.putIfAbsent(fieldName, () => {})[op] = val;
+        final fieldOps = filterMap.putIfAbsent(fieldName, () => {});
+        if (fieldOps.containsKey(op)) {
+          throw ArgumentError(
+            'Duplicate filter operator "$op" for field "$fieldName".',
+          );
+        }
+        fieldOps[op] = val;
       }
       variables['filter'] = filterMap;
     }
 
     // 2. Map Sorts
-    if (queryParams.hasSorts) {
-      final sortList = queryParams.sorts.map((sort) {
+    if (effective.hasSorts) {
+      final sortList = effective.sorts.map((sort) {
         return {
           'field': sort.field.fieldName,
           'direction':
@@ -386,8 +420,8 @@ mixin GraphQLExecutionMixin<TModel extends SynquillDataModel<TModel>>
     }
 
     // 3. Map Pagination
-    if (queryParams.hasPagination) {
-      final pag = queryParams.pagination!;
+    if (effective.hasPagination) {
+      final pag = effective.pagination!;
       variables['pagination'] = {
         'limit': pag.limit,
         'offset': pag.offset,
@@ -431,12 +465,19 @@ mixin GraphQLExecutionMixin<TModel extends SynquillDataModel<TModel>>
   dynamic _getFilterValue(FilterValue value) {
     switch (value) {
       case SingleValue(:final value):
-        return value;
+        return _serializeFilterScalar(value);
       case ListValue(:final values):
-        return values;
+        return values.map(_serializeFilterScalar).toList();
       case NoValue():
         return true;
     }
+  }
+
+  dynamic _serializeFilterScalar(dynamic value) {
+    if (value is DateTime) {
+      return value.toIso8601String();
+    }
+    return value;
   }
 
   /// Executes a single document findOne request.
@@ -457,6 +498,43 @@ mixin GraphQLExecutionMixin<TModel extends SynquillDataModel<TModel>>
     return parseFindOneGraphQLResponse(data, responseField);
   }
 
+  /// Executes a findOne request, merging [queryParams] variables when present
+  /// and delegating to [executeFindOneRequest] otherwise (H13).
+  @protected
+  Future<TModel?> executeFindOneRequestWithQueryParams({
+    required String query,
+    required String responseField,
+    required String id,
+    QueryParams? queryParams,
+    Map<String, String>? headers,
+    Map<String, dynamic>? extra,
+  }) async {
+    if (queryParams == null || !queryParams.hasParameters) {
+      return executeFindOneRequest(
+        query: query,
+        responseField: responseField,
+        id: id,
+        headers: headers,
+        extra: extra,
+      );
+    }
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return null;
+    }
+    final vars = <String, dynamic>{
+      'id': id,
+      ...queryParamsToGraphQLVariables(normalized.queryParams),
+    };
+    final data = await executeGraphQLOperation(
+      operation: query,
+      variables: vars,
+      headers: headers,
+      extra: extra,
+    );
+    return parseFindOneGraphQLResponse(data, responseField);
+  }
+
   /// Executes a findAll query request.
   @protected
   Future<List<TModel>> executeFindAllRequest({
@@ -466,7 +544,11 @@ mixin GraphQLExecutionMixin<TModel extends SynquillDataModel<TModel>>
     Map<String, String>? headers,
     Map<String, dynamic>? extra,
   }) async {
-    final vars = queryParamsToGraphQLVariables(queryParams);
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <TModel>[];
+    }
+    final vars = queryParamsToGraphQLVariables(normalized.queryParams);
     final data = await executeGraphQLOperation(
       operation: query,
       variables: vars.isEmpty ? null : vars,
@@ -540,12 +622,30 @@ mixin GraphQLExecutionMixin<TModel extends SynquillDataModel<TModel>>
     Map<String, String>? headers,
     Map<String, dynamic>? extra,
   }) async {
-    await executeGraphQLOperation(
+    final data = await executeGraphQLOperation(
       operation: mutation,
       variables: {'id': id},
       headers: headers,
       extra: extra,
     );
+    if (data.containsKey(responseField)) {
+      final result = data[responseField];
+      if (result == null || result == false) {
+        throw ApiException(
+          'Delete mutation "$responseField" returned $result for id "$id".',
+        );
+      }
+    } else if (data.isEmpty) {
+      throw ApiException(
+        'Delete mutation returned empty data; expected "$responseField".',
+      );
+    } else {
+      logger.warning(
+        'Delete mutation data did not contain "$responseField" '
+        '(keys: ${data.keys.join(', ')}). Consider overriding '
+        'deleteResponseField.',
+      );
+    }
   }
 }
 

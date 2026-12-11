@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:gql/ast.dart' as gql_ast;
 import 'package:gql_exec/gql_exec.dart' as gql_exec;
-import 'package:gql_link/gql_link.dart';
+import 'package:gql_link/gql_link.dart' as gql_link;
 import 'package:gql_websocket_link/gql_websocket_link.dart';
 import 'package:meta/meta.dart';
 import 'package:synquill/synquill_contracts.dart';
 import 'package:synquill_graphql/src/mixins/graphql_error_handling_mixin.dart';
 import 'package:synquill_graphql/src/mixins/graphql_execution_mixin.dart';
+import 'package:synquill_graphql/src/mixins/graphql_io_error_helper_stub.dart'
+    if (dart.library.io) 'package:synquill_graphql/src/mixins/graphql_io_error_helper_io.dart';
 import 'package:synquill_graphql/src/mixins/graphql_response_parsing_mixin.dart';
 
 /// Mixin for executing GraphQL subscriptions over `graphql-transport-ws`.
@@ -19,8 +21,13 @@ mixin GraphQLSubscriptionMixin<TModel extends SynquillDataModel<TModel>>
         GraphQLExecutionMixin<TModel> {
   final Set<StreamController<dynamic>> _activeSubscriptionControllers =
       <StreamController<dynamic>>{};
-  final Set<Link> _activeSubscriptionLinks = <Link>{};
+  final Set<StreamSubscription<gql_exec.Response>>
+      _activeLinkSubscriptions = <StreamSubscription<gql_exec.Response>>{};
+  final Set<gql_link.Link> _activeSubscriptionLinks = <gql_link.Link>{};
   bool _subscriptionsDisposed = false;
+
+  /// When `true`, rejects non-loopback `ws://` subscription endpoints (H11).
+  bool get enforceSecureWebSocket => false;
 
   /// WebSocket endpoint for GraphQL subscriptions.
   ///
@@ -58,7 +65,19 @@ mixin GraphQLSubscriptionMixin<TModel extends SynquillDataModel<TModel>>
   String get subscribeAllResponseField => findAllResponseField;
 
   /// Response field used by [subscribeEvents].
-  String get subscribeEventsResponseField => '${type}Events';
+  String get subscribeEventsResponseField => '${_camelCaseType(type)}Events';
+
+  String _camelCaseType(String s) {
+    if (s.isEmpty) return s;
+    final parts = s.split('_').where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return s;
+    final first = parts.first;
+    final camelFirst = first[0].toLowerCase() + first.substring(1);
+    final rest = parts.skip(1).map(
+          (p) => p[0].toUpperCase() + p.substring(1),
+        );
+    return '$camelFirst${rest.join()}';
+  }
 
   /// Response JSON key for findOne queries.
   String get findOneResponseField;
@@ -107,7 +126,11 @@ mixin GraphQLSubscriptionMixin<TModel extends SynquillDataModel<TModel>>
       );
     }
 
-    final variables = queryParamsToGraphQLVariables(queryParams);
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream<List<TModel>>.value(const []);
+    }
+    final variables = queryParamsToGraphQLVariables(normalized.queryParams);
     return executeGraphQLSubscription<List<TModel>>(
       subscription: subscription,
       variables: variables.isEmpty ? null : variables,
@@ -135,11 +158,15 @@ mixin GraphQLSubscriptionMixin<TModel extends SynquillDataModel<TModel>>
       );
     }
 
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream<RealtimeEvent<TModel>>.empty();
+    }
     final variables = <String, dynamic>{};
     if (id != null) {
       variables['id'] = id;
     }
-    variables.addAll(queryParamsToGraphQLVariables(queryParams));
+    variables.addAll(queryParamsToGraphQLVariables(normalized.queryParams));
 
     return executeGraphQLSubscription<RealtimeEvent<TModel>>(
       subscription: subscription,
@@ -153,17 +180,18 @@ mixin GraphQLSubscriptionMixin<TModel extends SynquillDataModel<TModel>>
     );
   }
 
-  /// Creates the [Link] used for one subscription stream.
+  /// Creates the [gql_link.Link] used for one subscription stream.
   ///
   /// Realtime repository watchers own their retry policy. Direct GraphQL
   /// subscription users can override this for transport-specific retry
   /// behavior.
   @protected
-  Link createSubscriptionLink({
+  gql_link.Link createSubscriptionLink({
     required Uri endpoint,
     Map<String, String>? headers,
     Map<String, dynamic>? extra,
   }) {
+    _validateWebSocketEndpoint(endpoint);
     return TransportWebSocketLink(
       TransportWsClientOptions(
         socketMaker: WebSocketMaker.url(() => endpoint.toString()),
@@ -175,6 +203,51 @@ mixin GraphQLSubscriptionMixin<TModel extends SynquillDataModel<TModel>>
     );
   }
 
+  void _validateWebSocketEndpoint(Uri endpoint) {
+    if (endpoint.scheme != 'ws') return;
+    final host = endpoint.host.toLowerCase();
+    final isLoopback = host == 'localhost' ||
+        host == '127.0.0.1' ||
+        host == '::1' ||
+        host == '[::1]';
+    if (isLoopback) return;
+
+    final message =
+        'Insecure WebSocket subscription endpoint "$endpoint" uses ws:// on '
+        'non-loopback host "${endpoint.host}". Use wss:// in production.';
+    if (enforceSecureWebSocket) {
+      throw ApiException(message);
+    }
+    logger.warning(message);
+  }
+
+  /// Determines whether a header with lowercased [normalizedName] should be
+  /// forwarded in the WebSocket `connection_init` payload.
+  @protected
+  bool shouldForwardSubscriptionHeader(String normalizedName) {
+    const blockedHeaders = {
+      'cookie',
+      'set-cookie',
+      'proxy-authorization',
+      'content-type',
+      'host',
+      'user-agent',
+      'accept',
+      'content-length',
+    };
+    if (blockedHeaders.contains(normalizedName)) return false;
+
+    const allowedAuthHeaders = {
+      'authorization',
+      'x-api-key',
+      'apikey',
+      'x-auth-token',
+      'x-access-token',
+    };
+    return allowedAuthHeaders.contains(normalizedName) ||
+        normalizedName.startsWith('x-');
+  }
+
   /// Builds the `connection_init` payload for the subscription transport.
   @protected
   FutureOr<Map<String, Object?>?> buildSubscriptionInitialPayload({
@@ -182,7 +255,13 @@ mixin GraphQLSubscriptionMixin<TModel extends SynquillDataModel<TModel>>
     Map<String, dynamic>? extra,
   }) async {
     final mergedHeaders = await mergeHeaders(headers, extra: extra);
-    return mergedHeaders.isEmpty ? null : <String, Object?>{...mergedHeaders};
+    final filtered = <String, Object?>{};
+    for (final entry in mergedHeaders.entries) {
+      if (shouldForwardSubscriptionHeader(entry.key.toLowerCase())) {
+        filtered[entry.key] = entry.value;
+      }
+    }
+    return filtered.isEmpty ? null : filtered;
   }
 
   /// Builds the [gql_exec.Request] sent through the subscription [Link].
@@ -297,14 +376,19 @@ mixin GraphQLSubscriptionMixin<TModel extends SynquillDataModel<TModel>>
   }) {
     late final StreamController<TResult> controller;
     StreamSubscription<gql_exec.Response>? linkSubscription;
-    Link? link;
+    gql_link.Link? link;
     var cleanedUp = false;
 
     Future<void> cleanup() async {
       if (cleanedUp) return;
       cleanedUp = true;
       _activeSubscriptionControllers.remove(controller);
-      await linkSubscription?.cancel();
+      final activeSub = linkSubscription;
+      linkSubscription = null;
+      if (activeSub != null) {
+        _activeLinkSubscriptions.remove(activeSub);
+        await activeSub.cancel();
+      }
       final activeLink = link;
       if (activeLink != null) {
         final shouldDispose = _activeSubscriptionLinks.remove(activeLink);
@@ -351,18 +435,25 @@ mixin GraphQLSubscriptionMixin<TModel extends SynquillDataModel<TModel>>
 
           linkSubscription = link!.request(request).listen(
             (response) {
+              if (controller.isClosed) return;
               try {
                 checkGraphQLSubscriptionResponse(response);
-                controller.add(parseData(response.data ?? const {}));
+                if (!controller.isClosed) {
+                  controller.add(parseData(response.data ?? const {}));
+                }
               } catch (e, st) {
-                controller.addError(mapSubscriptionError(e), st);
+                if (!controller.isClosed) {
+                  controller.addError(mapSubscriptionError(e), st);
+                }
               }
             },
             onError: (Object error, StackTrace stackTrace) {
-              controller.addError(
-                mapSubscriptionError(error),
-                stackTrace,
-              );
+              if (!controller.isClosed) {
+                controller.addError(
+                  mapSubscriptionError(error),
+                  stackTrace,
+                );
+              }
             },
             onDone: () {
               unawaited(cleanup());
@@ -371,10 +462,15 @@ mixin GraphQLSubscriptionMixin<TModel extends SynquillDataModel<TModel>>
               }
             },
           );
+          _activeLinkSubscriptions.add(linkSubscription!);
         } catch (e, st) {
-          controller.addError(mapSubscriptionError(e), st);
+          if (!controller.isClosed) {
+            controller.addError(mapSubscriptionError(e), st);
+          }
           unawaited(cleanup());
-          unawaited(controller.close());
+          if (!controller.isClosed) {
+            unawaited(controller.close());
+          }
         }
       },
       onCancel: cleanup,
@@ -426,12 +522,36 @@ mixin GraphQLSubscriptionMixin<TModel extends SynquillDataModel<TModel>>
       return error;
     }
 
-    final isNetwork = error is LinkException ||
-        error.toString().toLowerCase().contains('socket') ||
-        error.toString().toLowerCase().contains('websocket') ||
-        error.toString().toLowerCase().contains('connection');
+    if (error is gql_link.ServerException) {
+      final statusCode = error.statusCode;
+      final detail = error.originalException ?? error;
+      if (statusCode == 401) {
+        return AuthenticationException(
+          'GraphQL subscription authentication failed: $detail',
+        );
+      }
+      if (statusCode == 403) {
+        return AuthorizationException(
+          'GraphQL subscription authorization failed: $detail',
+        );
+      }
+      if (statusCode == 400) {
+        return ApiException(
+          'GraphQL subscription bad request: $detail',
+          statusCode: 400,
+        );
+      }
+      if (statusCode != null && statusCode >= 500) {
+        return ServerException(
+          'GraphQL subscription server error ($statusCode): $detail',
+        );
+      }
+      return NetworkException(
+        'GraphQL subscription server transport failure: $detail',
+      );
+    }
 
-    if (isNetwork) {
+    if (error is gql_link.LinkException || isIoNetworkException(error)) {
       return NetworkException('GraphQL subscription transport failure: $error');
     }
 
@@ -443,6 +563,11 @@ mixin GraphQLSubscriptionMixin<TModel extends SynquillDataModel<TModel>>
   void disposeGraphQLSubscriptions() {
     if (_subscriptionsDisposed) return;
     _subscriptionsDisposed = true;
+
+    for (final sub in _activeLinkSubscriptions.toList()) {
+      unawaited(sub.cancel());
+    }
+    _activeLinkSubscriptions.clear();
 
     final exception = ApiException('GraphQL adapter has been disposed.');
     for (final controller in _activeSubscriptionControllers.toList()) {

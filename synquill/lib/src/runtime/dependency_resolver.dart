@@ -29,6 +29,10 @@ class DependencyResolver {
   /// [childType] The model type that has the dependency
   /// [parentType] The model type that is depended upon
   static void registerDependency(String childType, String parentType) {
+    if (childType == parentType) {
+      _log.fine('Ignoring self-dependency on $childType');
+      return;
+    }
     _dependencyMap.putIfAbsent(childType, () => <String>{});
     _dependencyMap[childType]!.add(parentType);
 
@@ -67,8 +71,9 @@ class DependencyResolver {
   /// [tasks] List of sync queue task data
   /// Returns ordered list with dependencies resolved
   static List<Map<String, dynamic>> sortTasksByDependencyOrder(
-    List<Map<String, dynamic>> tasks,
-  ) {
+    List<Map<String, dynamic>> tasks, {
+    bool descending = false,
+  }) {
     if (tasks.isEmpty) return tasks;
 
     // Group tasks by model type
@@ -82,7 +87,9 @@ class DependencyResolver {
     // Sort model types by dependency level
     final sortedModelTypes = tasksByModelType.keys.toList()
       ..sort(
-        (a, b) => getDependencyLevel(a).compareTo(getDependencyLevel(b)),
+        (a, b) => descending
+            ? getDependencyLevel(b).compareTo(getDependencyLevel(a))
+            : getDependencyLevel(a).compareTo(getDependencyLevel(b)),
       );
 
     // Build result list maintaining dependency order
@@ -125,10 +132,28 @@ class DependencyResolver {
           }
         }
 
-        if (createdAtA == null && createdAtB == null) return 0;
-        if (createdAtA == null) return 1;
-        if (createdAtB == null) return -1;
-        return createdAtA.compareTo(createdAtB);
+        int cmp;
+        if (createdAtA == null && createdAtB == null) {
+          cmp = 0;
+        } else if (createdAtA == null) {
+          cmp = 1;
+        } else if (createdAtB == null) {
+          cmp = -1;
+        } else {
+          cmp = createdAtA.compareTo(createdAtB);
+        }
+        if (cmp != 0) return cmp;
+
+        // Deterministic tie-break by task['id'] (numeric when both are num)
+        final idA = a['id'];
+        final idB = b['id'];
+        if (idA == null && idB == null) return 0;
+        if (idA == null) return 1;
+        if (idB == null) return -1;
+        if (idA is num && idB is num) {
+          return idA.compareTo(idB);
+        }
+        return idA.toString().compareTo(idB.toString());
       });
 
       sortedTasks.addAll(modelTasks);
@@ -163,43 +188,89 @@ class DependencyResolver {
       allModelTypes.addAll(deps);
     }
 
-    // Initialize all model types to level 0
-    for (final modelType in allModelTypes) {
-      _dependencyLevels[modelType] = 0;
-    }
+    // Tarjan's SCC condensation: nodes in a cycle of any length share a
+    // uniform level, and children depending on any node in the cycle receive
+    // cycleLevel + 1.
+    var nextIndex = 0;
+    final indices = <String, int>{};
+    final lowlink = <String, int>{};
+    final stack = <String>[];
+    final onStack = <String>{};
+    final sccs = <List<String>>[];
+    final nodeToScc = <String, int>{};
 
-    // Calculate levels using iterative approach
-    bool changed = true;
-    int iteration = 0;
-    const maxIterations = 100; // Prevent infinite loops
+    void strongConnect(String node) {
+      indices[node] = nextIndex;
+      lowlink[node] = nextIndex;
+      nextIndex++;
+      stack.add(node);
+      onStack.add(node);
 
-    while (changed && iteration < maxIterations) {
-      changed = false;
-      iteration++;
-
-      for (final childType in _dependencyMap.keys) {
-        final dependencies = _dependencyMap[childType]!;
-        if (dependencies.isEmpty) continue;
-
-        // Find the maximum level among all dependencies
-        final maxDependencyLevel = dependencies
-            .map((parentType) => _dependencyLevels[parentType] ?? 0)
-            .fold(0, (max, level) => level > max ? level : max);
-
-        // Set child level to one more than the highest dependency
-        final newLevel = maxDependencyLevel + 1;
-        if (_dependencyLevels[childType] != newLevel) {
-          _dependencyLevels[childType] = newLevel;
-          changed = true;
+      for (final parent in _dependencyMap[node] ?? const <String>{}) {
+        if (parent == node) continue;
+        if (!indices.containsKey(parent)) {
+          strongConnect(parent);
+          final parentLow = lowlink[parent]!;
+          if (parentLow < lowlink[node]!) {
+            lowlink[node] = parentLow;
+          }
+        } else if (onStack.contains(parent)) {
+          final parentIdx = indices[parent]!;
+          if (parentIdx < lowlink[node]!) {
+            lowlink[node] = parentIdx;
+          }
         }
+      }
+
+      if (lowlink[node] == indices[node]) {
+        final sccId = sccs.length;
+        final component = <String>[];
+        while (true) {
+          final member = stack.removeLast();
+          onStack.remove(member);
+          nodeToScc[member] = sccId;
+          component.add(member);
+          if (member == node) break;
+        }
+        sccs.add(component);
       }
     }
 
-    if (iteration >= maxIterations) {
-      _log.warning(
-        'Dependency level calculation reached maximum iterations. '
-        'Possible circular dependency detected.',
-      );
+    for (final modelType in allModelTypes) {
+      if (!indices.containsKey(modelType)) {
+        strongConnect(modelType);
+      }
+    }
+
+    // Tarjan emits SCCs in reverse topological order of outgoing edges
+    // (parents before children), so a single forward pass computes exact
+    // levels on the condensed DAG.
+    final sccLevels = List<int>.filled(sccs.length, 0);
+    for (var sccId = 0; sccId < sccs.length; sccId++) {
+      final component = sccs[sccId];
+      var maxParentLevel = -1;
+      for (final node in component) {
+        for (final parent in _dependencyMap[node] ?? const <String>{}) {
+          final parentSccId = nodeToScc[parent];
+          if (parentSccId != null && parentSccId != sccId) {
+            final parentLevel = sccLevels[parentSccId];
+            if (parentLevel > maxParentLevel) {
+              maxParentLevel = parentLevel;
+            }
+          }
+        }
+      }
+      final level = maxParentLevel + 1;
+      sccLevels[sccId] = level;
+      for (final node in component) {
+        _dependencyLevels[node] = level;
+      }
+      if (component.length > 1) {
+        _log.warning(
+          'Circular dependency detected among ${component.join(', ')}; '
+          'assigned equal dependency level $level.',
+        );
+      }
     }
 
     _log.fine(

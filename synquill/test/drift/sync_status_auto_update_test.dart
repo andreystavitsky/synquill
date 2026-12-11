@@ -23,7 +23,7 @@ class _TestDatabase extends GeneratedDatabase {
             model_type TEXT NOT NULL,
             model_id TEXT NOT NULL,
             temporary_client_id TEXT,
-            id_negotiation_status TEXT default 'complete',
+            id_negotiation_status TEXT NOT NULL DEFAULT 'completed',
             payload TEXT NOT NULL,
             op TEXT NOT NULL,
             attempt_count INTEGER NOT NULL DEFAULT 0,
@@ -33,9 +33,21 @@ class _TestDatabase extends GeneratedDatabase {
             headers TEXT,
             extra TEXT,
             status TEXT NOT NULL DEFAULT 'pending',
-            created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now'))
+            created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
+            lease_expires_at INTEGER,
+            revision INTEGER NOT NULL DEFAULT 1
           )
         ''');
+        await customStatement(
+          'CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_queue_active_op '
+          'ON sync_queue_items (model_type, model_id, op) '
+          "WHERE status != 'dead'",
+        );
+        await customStatement(
+          'CREATE UNIQUE INDEX IF NOT EXISTS idx_temporary_client_id '
+          'ON sync_queue_items (temporary_client_id) '
+          "WHERE temporary_client_id IS NOT NULL AND status != 'dead'",
+        );
 
         // Create test model table with syncStatus field
         await customStatement('''

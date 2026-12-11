@@ -97,6 +97,26 @@ void main() {
 
         expect(DependencyResolver.hasCircularDependencies(), isFalse);
       });
+
+      test('should ignore self-edges in dependency registration', () {
+        DependencyResolver.registerDependency('Category', 'Category');
+
+        expect(DependencyResolver.hasDependencies('Category'), isFalse);
+        expect(DependencyResolver.getDependencyLevel('Category'), equals(0));
+        expect(DependencyResolver.hasCircularDependencies(), isFalse);
+      });
+
+      test('should assign equal level to mutual cycle Company <-> Department',
+          () {
+        DependencyResolver.registerDependency('Company', 'Department');
+        DependencyResolver.registerDependency('Department', 'Company');
+
+        expect(DependencyResolver.hasCircularDependencies(), isTrue);
+        expect(
+          DependencyResolver.getDependencyLevel('Company'),
+          equals(DependencyResolver.getDependencyLevel('Department')),
+        );
+      });
     });
 
     group('Task Sorting', () {
@@ -178,6 +198,65 @@ void main() {
         // Should maintain creation time order when no dependencies
         expect(sortedTasks[0]['id'], equals('1'));
         expect(sortedTasks[1]['id'], equals('2'));
+      });
+
+      test('should tie-break equal timestamps numerically by task id', () {
+        final ts = DateTime(2024, 1, 1, 12, 0, 0);
+        final tasks = [
+          {'model_type': 'User', 'id': 10, 'created_at': ts},
+          {'model_type': 'User', 'id': 2, 'created_at': ts},
+          {'model_type': 'User', 'id': 1, 'created_at': ts},
+        ];
+
+        final sortedTasks = DependencyResolver.sortTasksByDependencyOrder(
+          tasks,
+        );
+
+        expect(
+          sortedTasks.map((t) => t['id']).toList(),
+          equals([1, 2, 10]),
+        );
+      });
+
+      test(
+        'handles 3-node cycle and places cycle child at cycleLevel + 1 (M-6)',
+        () {
+        // Cycle: A -> B -> C -> A, plus child D -> B
+        DependencyResolver.registerDependency('A', 'B');
+        DependencyResolver.registerDependency('B', 'C');
+        DependencyResolver.registerDependency('C', 'A');
+        DependencyResolver.registerDependency('D', 'B');
+
+        final levels = DependencyResolver.getDebugDependencyLevels();
+        expect(levels['A'], equals(levels['B']));
+        expect(levels['B'], equals(levels['C']));
+        expect(levels['D'], equals(levels['B']! + 1));
+      });
+
+      test('sorts tasks in descending dependency order when descending: true '
+          '(H-4)', () {
+        DependencyResolver.registerDependency('Project', 'User');
+        DependencyResolver.registerDependency('Task', 'Project');
+
+        final tasks = [
+          {'model_type': 'User', 'id': 1, 'created_at': DateTime(2024, 1, 1)},
+          {
+            'model_type': 'Project',
+            'id': 2,
+            'created_at': DateTime(2024, 1, 1),
+          },
+          {'model_type': 'Task', 'id': 3, 'created_at': DateTime(2024, 1, 1)},
+        ];
+
+        final sorted = DependencyResolver.sortTasksByDependencyOrder(
+          tasks,
+          descending: true,
+        );
+
+        expect(
+          sorted.map((t) => t['model_type']).toList(),
+          equals(['Task', 'Project', 'User']),
+        );
       });
     });
 

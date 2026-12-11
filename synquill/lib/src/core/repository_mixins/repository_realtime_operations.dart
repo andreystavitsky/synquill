@@ -10,6 +10,7 @@ import 'package:synquill/src/adapters/realtime_api_adapter.dart';
 import 'package:synquill/src/core/exceptions.dart';
 import 'package:synquill/src/core/query_parameters.dart';
 import 'package:synquill/src/core/realtime_event.dart';
+import 'package:synquill/src/core/sensitive_headers.dart';
 import 'package:synquill/src/core/repository_mixins/repository_delete_operations.dart';
 import 'package:synquill/src/core/repository_mixins/repository_local_operations.dart';
 import 'package:synquill/src/core/repository_mixins/repository_types.dart';
@@ -31,6 +32,7 @@ mixin RepositoryRealtimeOperations<T extends SynquillDataModel<T>>
   Logger get log;
 
   /// The generated database instance for this repository.
+  @override
   GeneratedDatabase get db;
 
   /// The API adapter used for remote operations.
@@ -40,6 +42,12 @@ mixin RepositoryRealtimeOperations<T extends SynquillDataModel<T>>
   /// The stream controller for repository change events.
   @override
   StreamController<RepositoryChange<T>> get changeController;
+
+  /// Verifies synchronously that [apiAdapter] implements [RealtimeApiAdapter].
+  @protected
+  void ensureRealtimeSupported() {
+    _realtimeAdapterOrThrow();
+  }
 
   /// Wraps a local watch stream and ties a remote realtime subscription to
   /// the returned stream's lifecycle.
@@ -58,9 +66,11 @@ mixin RepositoryRealtimeOperations<T extends SynquillDataModel<T>>
     late final StreamController<TResult> controller;
     StreamSubscription<TResult>? localSubscription;
     _RealtimeSubscriptionKey? key;
+    var cancelled = false;
 
     controller = StreamController<TResult>(
       onListen: () {
+        if (cancelled) return;
         key = _retainRealtimeSubscription(
           scope: scope,
           id: id,
@@ -83,11 +93,16 @@ mixin RepositoryRealtimeOperations<T extends SynquillDataModel<T>>
         localSubscription?.resume();
       },
       onCancel: () async {
+        cancelled = true;
         await localSubscription?.cancel();
+        localSubscription = null;
         final activeKey = key;
+        key = null;
         if (activeKey != null) {
-          await _releaseRealtimeSubscription(activeKey,
-              retryOnFail: retryOnFail);
+          await _releaseRealtimeSubscription(
+            activeKey,
+            retryOnFail: retryOnFail,
+          );
         }
       },
     );
@@ -178,22 +193,15 @@ mixin RepositoryRealtimeOperations<T extends SynquillDataModel<T>>
   @protected
   Duration realtimeRetryDelay(int attemptNumber) {
     final config = SynquillStorage.config ?? const SynquillStorageConfig();
-    final baseDelayMs = (config.initialRetryDelay.inMilliseconds *
-            math.pow(config.backoffMultiplier, attemptNumber - 1))
-        .round();
-    final cappedMs = math.min(baseDelayMs, config.maxRetryDelay.inMilliseconds);
-    final flooredMs = math.max(cappedMs, config.minRetryDelay.inMilliseconds);
-
-    if (config.jitterPercent <= 0) {
-      return Duration(milliseconds: flooredMs);
-    }
-
-    final jitterRange = flooredMs * config.jitterPercent;
-    final jitterOffset =
-        ((_realtimeJitterRandom.nextDouble() * 2) - 1) * jitterRange;
-    final jitteredMs = (flooredMs + jitterOffset).round();
-    final finalMs = math.max(jitteredMs, config.minRetryDelay.inMilliseconds);
-    return Duration(milliseconds: finalMs);
+    return RetryPolicy.calculateBackoffDelay(
+      attempt: math.max(0, attemptNumber - 1),
+      initialDelay: config.initialRetryDelay,
+      maxDelay: config.maxRetryDelay,
+      minDelay: config.minRetryDelay,
+      backoffMultiplier: config.backoffMultiplier,
+      jitterPercent: config.jitterPercent,
+      random: _realtimeJitterRandom,
+    );
   }
 
   /// Disposes all active realtime subscriptions owned by this repository.
@@ -238,12 +246,17 @@ mixin RepositoryRealtimeOperations<T extends SynquillDataModel<T>>
     required Map<String, dynamic>? extra,
     required bool retryOnFail,
   }) {
+    final normalizedHeaders = <String, String>{
+      if (headers != null)
+        for (final entry in headers.entries)
+          entry.key.toLowerCase(): entry.value,
+    };
     final key = _RealtimeSubscriptionKey(
       modelType: T.toString(),
       scope: scope,
       id: id,
       queryParamsKey: _canonicalQueryParamsKey(queryParams),
-      headersKey: _canonicalMapKey(headers),
+      headers: normalizedHeaders,
       extraKey: _canonicalMapKey(extra),
     );
 
@@ -300,7 +313,14 @@ mixin RepositoryRealtimeOperations<T extends SynquillDataModel<T>>
       )
           .listen(
         (event) {
-          active.trackWork(_handleRealtimeEvent(active, event));
+          final sub = active.subscription;
+          sub?.pause();
+          final work = _handleRealtimeEvent(active, event).whenComplete(() {
+            if (!active.disposed && identical(active.subscription, sub)) {
+              sub?.resume();
+            }
+          });
+          active.trackWork(work);
         },
         onError: (Object error, StackTrace stackTrace) {
           active.trackWork(_handleRealtimeFailure(active, error, stackTrace));
@@ -561,7 +581,7 @@ class _RealtimeSubscriptionKey {
     required this.scope,
     required this.id,
     required this.queryParamsKey,
-    required this.headersKey,
+    required this.headers,
     required this.extraKey,
   });
 
@@ -569,7 +589,7 @@ class _RealtimeSubscriptionKey {
   final String scope;
   final String? id;
   final String queryParamsKey;
-  final String headersKey;
+  final Map<String, String> headers;
   final String extraKey;
 
   @override
@@ -579,7 +599,7 @@ class _RealtimeSubscriptionKey {
         scope == other.scope &&
         id == other.id &&
         queryParamsKey == other.queryParamsKey &&
-        headersKey == other.headersKey &&
+        _stringMapEquals(headers, other.headers) &&
         extraKey == other.extraKey;
   }
 
@@ -590,8 +610,26 @@ class _RealtimeSubscriptionKey {
       scope,
       id,
       queryParamsKey,
-      headersKey,
+      Object.hashAllUnordered(
+        headers.entries.map((e) => Object.hash(e.key, e.value)),
+      ),
       extraKey,
     );
   }
+
+  @override
+  String toString() {
+    final redacted = redactHeadersForLog(headers);
+    return '_RealtimeSubscriptionKey('
+        'modelType: $modelType, scope: $scope, id: $id, '
+        'queryParams: $queryParamsKey, headers: $redacted, extra: $extraKey)';
+  }
+}
+
+bool _stringMapEquals(Map<String, String> a, Map<String, String> b) {
+  if (a.length != b.length) return false;
+  for (final entry in a.entries) {
+    if (b[entry.key] != entry.value) return false;
+  }
+  return true;
 }

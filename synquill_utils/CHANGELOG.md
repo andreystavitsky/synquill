@@ -1,7 +1,15 @@
 ## 0.10.0
 
-- Synchronized version with core packages and raised minimum Dart SDK
-  constraint to `>=3.10.0 <4.0.0`.
+### Breaking Changes
+- Raised minimum Dart SDK constraint to `>=3.10.0 <4.0.0`.
+
+### Changed
+- Synchronized version with core packages.
+
+### Fixed
+- `PluralizationUtils.capitalize('')` now returns `''` instead of throwing
+  `RangeError`, and removed duplicate `case 'todo'` while preserving existing
+  SQLite table naming.
 
 ## 0.9.0
 

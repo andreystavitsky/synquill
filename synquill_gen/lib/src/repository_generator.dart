@@ -33,23 +33,18 @@ class $adapterClassName extends BasicApiAdapter<$className> {
 ''';
     }
 
-    // Extract adapter type names
-    final adapterNames =
-        adapters.map((adapter) => adapter.adapterName).toList();
-
     // Generate class with mixins
     // Model-specific adapters (e.g., TodoApiAdapter) don't need type parameters
     // because they're already defined for a specific type
     // Generic adapters (e.g., BaseJsonApiAdapter<T>) need type parameters
-    final mixinParts = adapterNames.map((name) {
-      // Check if this is a generic adapter by looking at the isGeneric flag
-      final adapter = adapters.firstWhere((a) => a.adapterName == name);
+    final adapterByName = <String, AdapterInfo>{
+      for (final adapter in adapters) adapter.adapterName: adapter,
+    };
+    final mixinParts = adapterByName.values.map((adapter) {
       if (adapter.isGeneric) {
-        // Generic adapters need type parameters
-        return '$name<$className>';
+        return '${adapter.adapterName}<$className>';
       } else {
-        // Model-specific adapters already have their type constraint
-        return name;
+        return adapter.adapterName;
       }
     }).toList();
 
@@ -232,7 +227,8 @@ $constructorBody
 
     // Generate apiAdapter getter based on whether adapters are defined
     final apiAdapterField = hasAdapters
-        ? '''  late final ApiAdapterBase<$className> _apiAdapter = _${className}Adapter();
+        ? '''  ApiAdapterBase<$className>? _apiAdapter;
+  bool _apiAdapterInitialized = false;
 '''
         : '';
     final apiAdapterGetter = !hasAdapters
@@ -242,7 +238,18 @@ $constructorBody
   }'''
         : '''  @override
   ApiAdapterBase<$className> get apiAdapter {
-    return _apiAdapter;
+    if (!_apiAdapterInitialized) {
+      _apiAdapter = _${className}Adapter();
+      _apiAdapterInitialized = true;
+    }
+    return _apiAdapter!;
+  }
+
+  @override
+  FutureOr<void> disposeAdapterIfInitialized() {
+    if (_apiAdapterInitialized) {
+      return _apiAdapter?.dispose();
+    }
   }''';
 
     // Generate constructor with ID negotiation service initialization

@@ -2,8 +2,10 @@
 
 import 'package:analyzer/dart/constant/value.dart';
 import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/dart/element/type.dart';
 import 'package:build/build.dart';
 import 'package:glob/glob.dart';
+import 'package:json_annotation/json_annotation.dart';
 import 'package:source_gen/source_gen.dart';
 import 'package:synquill_utils/synquill_utils.dart';
 
@@ -26,8 +28,13 @@ const _synquillIdKeyChecker = TypeChecker.fromUrl(
 const _synquillRepositoryChecker = TypeChecker.fromUrl(
   'package:synquill_utils/src/annotations.dart#SynquillRepository',
 );
-const _jsonKeyChecker = TypeChecker.fromUrl(
-  'package:json_annotation/json_annotation.dart#JsonKey',
+const _jsonKeyChecker = TypeChecker.typeNamed(
+  JsonKey,
+  inPackage: 'json_annotation',
+);
+const _jsonSerializableChecker = TypeChecker.typeNamed(
+  JsonSerializable,
+  inPackage: 'json_annotation',
 );
 
 /// Analyzes Dart source files to extract model information
@@ -46,9 +53,14 @@ class ModelAnalyzer {
     final annotatedModels = <ModelInfo>[];
 
     for (final asset in dartFiles) {
+      // Skip our own generated outputs
+      if (asset.path == 'lib/synquill.generated.dart' ||
+          asset.path.startsWith('lib/generated/')) {
+        continue;
+      }
+
       // Skip part files - they can't be processed as libraries
-      final content = await buildStep.readAsString(asset);
-      if (content.trimLeft().startsWith('part of ')) {
+      if (!await buildStep.resolver.isLibrary(asset)) {
         continue;
       }
 
@@ -65,9 +77,6 @@ class ModelAnalyzer {
             final tableName = reader.peek('tableName')?.stringValue ??
                 PluralizationUtils.toSnakeCasePlural(element.displayName);
 
-            final endpoint = reader.peek('endpoint')?.stringValue ??
-                '/${PluralizationUtils.toSnakeCasePlural(element.displayName)}';
-
             // Extract adapter information with import paths
             final adapters = await _extractAdapterInfo(
               reader.peek('adapters')?.listValue ?? [],
@@ -75,30 +84,47 @@ class ModelAnalyzer {
             );
 
             // Extract class-level relations from relations field
-            final relations = _extractClassLevelRelations(
+            final rawRelations = _extractClassLevelRelations(
               reader.peek('relations')?.listValue ?? [],
+              sourceModelType: element.displayName,
             );
 
             // Extract localOnly parameter
             final localOnly = reader.peek('localOnly')?.boolValue ?? false;
 
-            // Extract idGeneration parameter
+            // Extract idGeneration parameter safely
             final idGenerationConstant = reader.peek('idGeneration');
-            // Default to client for backward compatibility
             String idGeneration = 'client';
 
-            if (idGenerationConstant != null) {
-              // The idGeneration field is an enum, get its string
-              // representation
-              final enumValue = idGenerationConstant.objectValue
-                  .getField('_name')
-                  ?.toStringValue();
+            if (idGenerationConstant != null && !idGenerationConstant.isNull) {
+              final enumObj = idGenerationConstant.objectValue;
+              final enumValue = enumObj.getField('_name')?.toStringValue() ??
+                  enumObj.variable?.name;
               if (enumValue == 'server') {
                 idGeneration = 'server';
               }
             }
 
-            final fields = extractFields(element, relations);
+            final fields = extractFields(element, rawRelations);
+            final fieldJsonKeys = {
+              for (final f in fields) f.name: f.jsonKey ?? f.name,
+            };
+            final relations = rawRelations.map((r) {
+              if (r.relationType == RelationType.manyToOne &&
+                  r.foreignKeyColumn != null) {
+                return RelationInfo(
+                  relationType: r.relationType,
+                  targetType: r.targetType,
+                  mappedBy: r.mappedBy,
+                  foreignKeyColumn: r.foreignKeyColumn,
+                  cascadeDelete: r.cascadeDelete,
+                  sourceModelType: element.displayName,
+                  jsonKey: fieldJsonKeys[r.foreignKeyColumn] ??
+                      r.foreignKeyColumn,
+                );
+              }
+              return r;
+            }).toList();
             final idJsonKey = extractIdJsonKey(element);
 
             annotatedModels.add(
@@ -106,7 +132,6 @@ class ModelAnalyzer {
                 className: element.displayName,
                 importPath: asset.uri.toString(),
                 tableName: tableName,
-                endpoint: endpoint,
                 fields: fields,
                 adapters: adapters,
                 relations: relations,
@@ -120,15 +145,21 @@ class ModelAnalyzer {
       }
     }
 
-    // Remove duplicates based on className
+    // Detect duplicates based on className
     final uniqueModels = <String, ModelInfo>{};
     for (final model in annotatedModels) {
-      if (!uniqueModels.containsKey(model.className)) {
-        uniqueModels[model.className] = model;
+      if (uniqueModels.containsKey(model.className)) {
+        throw InvalidGenerationSourceError(
+          'Duplicate @SynquillRepository model class name '
+          '"${model.className}" found in "${model.importPath}" and '
+          '"${uniqueModels[model.className]!.importPath}".',
+        );
       }
+      uniqueModels[model.className] = model;
     }
 
-    final models = uniqueModels.values.toList();
+    final models = uniqueModels.values.toList()
+      ..sort((a, b) => a.className.compareTo(b.className));
 
     // Validate relations
     _validateRelations(models);
@@ -232,6 +263,9 @@ class ModelAnalyzer {
       }
     }
 
+    // Determine class-level @JsonSerializable(fieldRename: ...) if present
+    final fieldRename = _extractFieldRename(element);
+
     // Analyze all public, non-static fields
     for (final field in allFields) {
       final fieldName = field.name;
@@ -248,6 +282,32 @@ class ModelAnalyzer {
           continue;
         }
 
+        // Skip computed non-abstract getter-only properties (keep @freezed
+        // abstract getters, H9)
+        if (field.isOriginGetterSetter &&
+            field.setter == null &&
+            !(field.getter?.isAbstract ?? false)) {
+          continue;
+        }
+
+        // Respect @JsonKey(ignore: true) and
+        // @JsonKey(includeFromJson: false, includeToJson: false)
+        final jsonKeyAnnotation = _jsonKeyChecker.firstAnnotationOf(field);
+        String? jsonKey;
+        if (jsonKeyAnnotation != null) {
+          final jsonKeyReader = ConstantReader(jsonKeyAnnotation);
+          final isIgnored = jsonKeyReader.peek('ignore')?.boolValue ?? false;
+          final includeFromJson =
+              jsonKeyReader.peek('includeFromJson')?.boolValue;
+          final includeToJson = jsonKeyReader.peek('includeToJson')?.boolValue;
+          if (isIgnored ||
+              (includeFromJson == false && includeToJson == false)) {
+            continue;
+          }
+          jsonKey = jsonKeyReader.peek('name')?.stringValue;
+        }
+        jsonKey ??= _applyFieldRename(fieldName, fieldRename);
+
         // Check for relation annotations (deprecated field-level annotations)
         final oneToManyAnnotation = _oneToManyChecker.firstAnnotationOf(field);
         final manyToOneAnnotation = _manyToOneChecker.firstAnnotationOf(field);
@@ -255,9 +315,7 @@ class ModelAnalyzer {
 
         bool isManyToOne = false;
         String? foreignKeyColumn;
-        String? mappedBy;
         String? relationTarget;
-        bool cascadeDelete = false;
         bool isIndexed = false;
         String? indexName;
         bool isUniqueIndex = false;
@@ -268,7 +326,6 @@ class ModelAnalyzer {
           isManyToOne = true;
           relationTarget = relationInfo.targetType;
           foreignKeyColumn = field.name;
-          cascadeDelete = relationInfo.cascadeDelete;
         }
 
         // Check for field-level relation annotations -
@@ -313,11 +370,12 @@ class ModelAnalyzer {
         // Check for @Indexed annotation on relation fields - this should
         // cause an error
         if (indexedAnnotation != null && (isManyToOne)) {
-          throw ArgumentError(
+          throw InvalidGenerationSourceError(
             'Field "${field.name}" in class "${element.name}" is a foreign key '
             'or relation field and cannot have @Indexed annotation. Foreign '
             'key fields are automatically indexed for optimal query '
             'performance.',
+            element: field,
           );
         }
 
@@ -343,12 +401,11 @@ class ModelAnalyzer {
             isOneToMany: false,
             isManyToOne: isManyToOne,
             foreignKeyColumn: foreignKeyColumn,
-            mappedBy: mappedBy,
             relationTarget: relationTarget,
-            cascadeDelete: cascadeDelete,
             isIndexed: isIndexed,
             indexName: indexName,
             isUniqueIndex: isUniqueIndex,
+            jsonKey: jsonKey,
           ),
         );
       }
@@ -571,8 +628,9 @@ class ModelAnalyzer {
 
   /// Extract class-level relations from @SynquillRepository annotations
   static List<RelationInfo> _extractClassLevelRelations(
-    List<DartObject> relations,
-  ) {
+    List<DartObject> relations, {
+    String? sourceModelType,
+  }) {
     final List<RelationInfo> relationInfoList = [];
 
     for (final relation in relations) {
@@ -596,21 +654,26 @@ class ModelAnalyzer {
               targetType: target,
               mappedBy: mappedBy,
               cascadeDelete: cascadeDelete,
+              sourceModelType: sourceModelType,
             ),
           );
         }
       } else if (relationName == 'ManyToOne') {
         final target = _getRelationTarget(reader.peek('target'));
-        final foreignKeyColumn = reader.peek('foreignKeyColumn')?.stringValue;
+        final explicitFk = reader.peek('foreignKeyColumn')?.stringValue;
         final cascadeDelete = reader.peek('cascadeDelete')?.boolValue ?? false;
 
         if (target != null) {
+          // D6b: default foreignKeyColumn to ${camelCase(targetType)}Id
+          final foreignKeyColumn =
+              explicitFk ?? defaultForeignKeyColumn(target);
           relationInfoList.add(
             RelationInfo(
               relationType: RelationType.manyToOne,
               targetType: target,
               foreignKeyColumn: foreignKeyColumn,
               cascadeDelete: cascadeDelete,
+              sourceModelType: sourceModelType,
             ),
           );
         }
@@ -620,8 +683,18 @@ class ModelAnalyzer {
     return relationInfoList;
   }
 
+  /// Returns the default foreign key column name for a [ManyToOne] target type:
+  /// `${camelCase(targetType)}Id`.
+  static String defaultForeignKeyColumn(String targetType) {
+    if (targetType.isEmpty) return 'id';
+    return '${targetType[0].toLowerCase()}${targetType.substring(1)}Id';
+  }
+
   /// Validate that all relation fields exist in the referenced models
-  /// and ensure mappedBy fields for OneToMany relations are indexed
+  /// and ensure mappedBy fields for OneToMany relations are indexed.
+  static void validateRelations(List<ModelInfo> models) =>
+      _validateRelations(models);
+
   static void _validateRelations(List<ModelInfo> models) {
     // Create a map for quick model lookup
     final modelMap = <String, ModelInfo>{};
@@ -638,7 +711,7 @@ class ModelAnalyzer {
           // For OneToMany, check that the target model has the mappedBy field
           final targetModel = modelMap[relation.targetType];
           if (targetModel == null) {
-            throw ArgumentError(
+            throw InvalidGenerationSourceError(
               'OneToMany relation in ${model.className} references '
               'unknown target type ${relation.targetType}',
             );
@@ -646,14 +719,14 @@ class ModelAnalyzer {
 
           final mappedBy = relation.mappedBy;
           if (mappedBy == null) {
-            throw ArgumentError(
+            throw InvalidGenerationSourceError(
               'OneToMany relation in ${model.className} must specify mappedBy',
             );
           }
 
           final hasField = targetModel.fields.any((f) => f.name == mappedBy);
           if (!hasField) {
-            throw ArgumentError(
+            throw InvalidGenerationSourceError(
               'OneToMany relation in ${model.className} specifies '
               'mappedBy="$mappedBy", but ${relation.targetType} '
               'does not have a field named "$mappedBy"',
@@ -667,24 +740,32 @@ class ModelAnalyzer {
           // For ManyToOne, check that current model has foreignKeyColumn field
           final targetModel = modelMap[relation.targetType];
           if (targetModel == null) {
-            throw ArgumentError(
+            throw InvalidGenerationSourceError(
               'ManyToOne relation in ${model.className} references '
               'unknown target type ${relation.targetType}',
             );
           }
 
-          final foreignKeyColumn = relation.foreignKeyColumn;
-          if (foreignKeyColumn != null) {
-            final hasField = model.fields.any(
-              (f) => f.name == foreignKeyColumn,
+          final foreignKeyColumn = relation.foreignKeyColumn ??
+              defaultForeignKeyColumn(relation.targetType);
+          final matchingFields = model.fields.where(
+            (f) => f.name == foreignKeyColumn,
+          );
+          if (matchingFields.isEmpty) {
+            throw InvalidGenerationSourceError(
+              'ManyToOne relation in ${model.className} specifies '
+              'foreignKeyColumn="$foreignKeyColumn", but ${model.className} '
+              'does not have a field named "$foreignKeyColumn"',
             );
-            if (!hasField) {
-              throw ArgumentError(
-                'ManyToOne relation in ${model.className} specifies '
-                'foreignKeyColumn="$foreignKeyColumn", but ${model.className} '
-                'does not have a field named "$foreignKeyColumn"',
-              );
-            }
+          }
+
+          final fkField = matchingFields.first;
+          if (!_isStringOrNullableString(fkField.dartType)) {
+            throw InvalidGenerationSourceError(
+              'ManyToOne foreignKeyColumn "$foreignKeyColumn" in '
+              '${model.className} must have type String or String?, found '
+              '"${fkField.dartType.getDisplayString(withNullability: true)}".',
+            );
           }
         }
       }
@@ -702,20 +783,46 @@ class ModelAnalyzer {
             field.isIndexed &&
             !field.isManyToOne &&
             !field.isOneToMany) {
-          throw ArgumentError(
+          throw InvalidGenerationSourceError(
             'Field "${field.name}" in class "${model.className}" is a '
             'mappedBy field for a OneToMany relation and cannot have @Indexed '
             'annotation. Such fields are automatically indexed for optimal '
             'query performance.',
           );
         }
-
-        // Auto-index mappedBy fields
-        if (shouldBeIndexed && !field.isIndexed) {
-          // We need to modify the field to mark it as indexed
-          // Since FieldInfo is immutable, we'll handle this in the generator
-        }
       }
+    }
+  }
+
+  static bool _isStringOrNullableString(DartType type) {
+    final display = type.getDisplayString(withNullability: false);
+    return display == 'String';
+  }
+
+  static String? _extractFieldRename(ClassElement element) {
+    final annotation = _jsonSerializableChecker.firstAnnotationOf(element);
+    if (annotation == null) return null;
+    final reader = ConstantReader(annotation);
+    final fieldRenameReader = reader.peek('fieldRename');
+    if (fieldRenameReader == null || fieldRenameReader.isNull) return null;
+    final obj = fieldRenameReader.objectValue;
+    return obj.getField('_name')?.toStringValue() ?? obj.variable?.name;
+  }
+
+  static String _applyFieldRename(String fieldName, String? fieldRename) {
+    switch (fieldRename) {
+      case 'snake':
+        return PluralizationUtils.toSnakeCase(fieldName);
+      case 'kebab':
+        return PluralizationUtils.toSnakeCase(fieldName).replaceAll('_', '-');
+      case 'pascal':
+        return PluralizationUtils.capitalize(fieldName);
+      case 'screamingSnake':
+        return PluralizationUtils.toSnakeCase(fieldName).toUpperCase();
+      case 'none':
+      case null:
+      default:
+        return fieldName;
     }
   }
 

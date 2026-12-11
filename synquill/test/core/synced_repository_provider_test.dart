@@ -153,6 +153,11 @@ class TestRepository extends SynquillRepositoryBase<TestModel> {
   }
 
   @override
+  Future<void> truncateLocalStorage() async {
+    // Mock implementation
+  }
+
+  @override
   bool get localOnly => false;
 }
 

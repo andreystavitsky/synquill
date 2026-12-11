@@ -49,7 +49,7 @@ class _FkTestDatabase extends GeneratedDatabase {
               model_type TEXT NOT NULL,
               model_id TEXT NOT NULL,
               temporary_client_id TEXT,
-              id_negotiation_status TEXT DEFAULT 'complete',
+              id_negotiation_status TEXT NOT NULL DEFAULT 'completed',
               payload TEXT NOT NULL,
               op TEXT NOT NULL,
               attempt_count INTEGER NOT NULL DEFAULT 0,
@@ -59,9 +59,21 @@ class _FkTestDatabase extends GeneratedDatabase {
               status TEXT NOT NULL DEFAULT 'pending',
               created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
               headers TEXT,
-              extra TEXT
+              extra TEXT,
+              lease_expires_at INTEGER,
+              revision INTEGER NOT NULL DEFAULT 1
             )
           ''');
+          await customStatement(
+            'CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_queue_active_op '
+            'ON sync_queue_items (model_type, model_id, op) '
+            "WHERE status != 'dead'",
+          );
+          await customStatement(
+            'CREATE UNIQUE INDEX IF NOT EXISTS idx_temporary_client_id '
+            'ON sync_queue_items (temporary_client_id) '
+            "WHERE temporary_client_id IS NOT NULL AND status != 'dead'",
+          );
         },
       );
 }
@@ -211,35 +223,30 @@ void main() {
   // ─────────────────────────────────────────────────────────────────────────
   group('error resilience', () {
     test(
-        'swallows top-level errors and does not rethrow — '
-        'per spec: main ID replacement must succeed even if FK updates fail',
-        () async {
-      // Register a relation pointing at a non-existent table to trigger a
-      // DB error during _updateSingleForeignKeyReference.
+        'rethrows StateError when target table does not exist so enclosing '
+        'ServerIdCoordinator transaction rolls back atomically', () async {
       ModelInfoRegistryProvider.registerForeignKeyRelations('User', [
         const ForeignKeyRelation(
           fieldName: 'userId',
           targetType: 'User',
-          sourceTable: 'nonexistent_table', // Will cause SQLite error
+          sourceTable: 'nonexistent_table',
         ),
       ]);
 
-      // The method must complete (not throw) even when a relation fails.
       await expectLater(
         service.updateForeignKeyReferences('u1', 'u-new', 'User'),
-        completes,
+        throwsA(isA<StateError>()),
       );
     });
 
-    test('continues processing subsequent relations after one fails', () async {
+    test('fails fast on invalid relation instead of partially updating',
+        () async {
       ModelInfoRegistryProvider.registerForeignKeyRelations('User', [
-        // First relation: will fail (bad table).
         const ForeignKeyRelation(
           fieldName: 'userId',
           targetType: 'User',
           sourceTable: 'bad_table',
         ),
-        // Second relation: valid — should still be processed.
         const ForeignKeyRelation(
           fieldName: 'userId',
           targetType: 'User',
@@ -250,12 +257,13 @@ void main() {
       await _insertUser(db, 'u1', 'Alice');
       await _insertPost(db, 'p1', 'Post 1', 'u1');
 
-      await service.updateForeignKeyReferences('u1', 'u-new', 'User');
+      await expectLater(
+        service.updateForeignKeyReferences('u1', 'u-new', 'User'),
+        throwsA(isA<StateError>()),
+      );
 
       final posts = await _getPosts(db);
-      expect(posts.first['user_id'], equals('u-new'),
-          reason: 'The valid relation should have been processed '
-              'despite the earlier failure');
+      expect(posts.first['user_id'], equals('u1'));
     });
   });
 }

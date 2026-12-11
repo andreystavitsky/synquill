@@ -1,7 +1,5 @@
 // ignore_for_file: deprecated_member_use, depend_on_referenced_packages
 
-import 'package:analyzer/dart/element/nullability_suffix.dart';
-
 import 'package:synquill_gen/src/model_info.dart';
 import 'package:synquill_gen/src/builder_utils.dart';
 
@@ -136,9 +134,14 @@ class DaoGenerator {
       '  Future<List<${model.className}>> getAll('
       '{QueryParams? queryParams}) async {',
     );
-    buffer.writeln('    queryParams ??= QueryParams.empty;');
+    buffer.writeln(
+      '    final normalized = QueryNormalizer.normalize(queryParams);',
+    );
+    buffer.writeln('    if (normalized.isUnsatisfiable) {');
+    buffer.writeln('      return <${model.className}>[];');
+    buffer.writeln('    }');
     buffer.writeln('    final query = select($tableVariableName);');
-    buffer.writeln('    applyQueryParams(query, queryParams);');
+    buffer.writeln('    applyQueryParams(query, normalized.queryParams);');
     buffer.writeln('    final dataList = await query.get();');
     buffer.writeln('    return dataList;');
     buffer.writeln('  }');
@@ -151,12 +154,17 @@ class DaoGenerator {
       '  Future<${model.className}?> getById(String id, '
       '{QueryParams? queryParams}) async {',
     );
-    buffer.writeln('    queryParams ??= QueryParams.empty;');
+    buffer.writeln(
+      '    final normalized = QueryNormalizer.normalize(queryParams);',
+    );
+    buffer.writeln('    if (normalized.isUnsatisfiable) {');
+    buffer.writeln('      return null;');
+    buffer.writeln('    }');
     buffer.writeln(
       '    final query = select($tableVariableName)..'
       'where((t) => t.id.equals(id));',
     );
-    buffer.writeln('    applyQueryParams(query, queryParams);');
+    buffer.writeln('    applyQueryParams(query, normalized.queryParams);');
     buffer.writeln('    final data = await query.getSingleOrNull();');
     buffer.writeln('    return data;');
     buffer.writeln('  }');
@@ -200,9 +208,14 @@ class DaoGenerator {
       '  Stream<List<${model.className}>> watchAll('
       '{QueryParams? queryParams}) {',
     );
-    buffer.writeln('    queryParams ??= QueryParams.empty;');
+    buffer.writeln(
+      '    final normalized = QueryNormalizer.normalize(queryParams);',
+    );
+    buffer.writeln('    if (normalized.isUnsatisfiable) {');
+    buffer.writeln('      return Stream.value(<${model.className}>[]);');
+    buffer.writeln('    }');
     buffer.writeln('    final query = select($tableVariableName);');
-    buffer.writeln('    applyQueryParams(query, queryParams);');
+    buffer.writeln('    applyQueryParams(query, normalized.queryParams);');
     buffer.writeln('    return query.watch();');
     buffer.writeln('  }');
     buffer.writeln();
@@ -214,12 +227,17 @@ class DaoGenerator {
       '  Stream<${model.className}?> watchById(String id, '
       '{QueryParams? queryParams}) {',
     );
-    buffer.writeln('    queryParams ??= QueryParams.empty;');
+    buffer.writeln(
+      '    final normalized = QueryNormalizer.normalize(queryParams);',
+    );
+    buffer.writeln('    if (normalized.isUnsatisfiable) {');
+    buffer.writeln('      return Stream.value(null);');
+    buffer.writeln('    }');
     buffer.writeln(
       '    final query = select($tableVariableName)..'
       'where((t) => t.id.equals(id));',
     );
-    buffer.writeln('    applyQueryParams(query, queryParams);');
+    buffer.writeln('    applyQueryParams(query, normalized.queryParams);');
     buffer.writeln('    return query.watchSingleOrNull();');
     buffer.writeln('  }');
     buffer.writeln();
@@ -269,31 +287,22 @@ class DaoGenerator {
         );
       } else if (field.name == 'createdAt') {
         buffer.write(
-          '${field.name}: Value(model.${field.name} ?? '
-          'DateTime.now())',
+          '${field.name}: Value.absentIfNull(model.${field.name})',
         );
       } else if (field.name == 'syncStatus') {
         // syncStatus needs to be serialized to String
         buffer.write('${field.name}: Value(model.${field.name} ?? '
             'SyncStatus.synced)');
       } else {
-        // Handle nullable fields properly
-        if (field.dartType.nullabilitySuffix != NullabilitySuffix.none) {
-          // Field is nullable, use appropriate handling
-          buffer.write('${field.name}: Value(model.${field.name})');
-        } else {
-          // Field is non-nullable, use Value directly
-          buffer.write('${field.name}: Value(model.${field.name})');
-        }
+        buffer.write('${field.name}: Value(model.${field.name})');
       }
       hasFields = true;
     }
 
     // Add timestamp fields only if they don't exist in model
-    // Set createdAt only for new records (if field doesn't exist)
     if (!existingFieldNames.contains('createdAt')) {
       if (hasFields) buffer.write(', ');
-      buffer.write('createdAt: Value(DateTime.now())');
+      buffer.write('createdAt: Value.absentIfNull(model.createdAt)');
       hasFields = true;
     }
 
@@ -507,7 +516,8 @@ class DaoGenerator {
     buffer.writeln('  }');
     buffer.writeln();
 
-    // getAllExcludingIds: single NOT IN query, avoids N+1 per-item checks
+    // getAllExcludingIds: single NOT IN query for <= 500 IDs, Dart fallback
+    // for > 500 IDs to stay well under SQLite's variable limit.
     buffer.writeln(
       '  /// Returns all ${model.className.toLowerCase()}s whose IDs are '
       'not in [excludedIds].',
@@ -519,12 +529,94 @@ class DaoGenerator {
     buffer.writeln('    Set<String> excludedIds, {');
     buffer.writeln('    QueryParams? queryParams,');
     buffer.writeln('  }) async {');
-    buffer.writeln('    queryParams ??= QueryParams.empty;');
-    buffer.writeln('    final query = select($tableVariableName)');
     buffer.writeln(
-      '      ..where((t) => t.id.isNotIn(excludedIds.toList()));',
+      '    final normalized = QueryNormalizer.normalize(queryParams);',
     );
-    buffer.writeln('    applyQueryParams(query, queryParams);');
+    buffer.writeln('    if (normalized.isUnsatisfiable) {');
+    buffer.writeln('      return <${model.className}>[];');
+    buffer.writeln('    }');
+    buffer.writeln('    if (excludedIds.length <= 500) {');
+    buffer.writeln('      final query = select($tableVariableName);');
+    buffer.writeln('      if (excludedIds.isNotEmpty) {');
+    buffer.writeln(
+      '        query.where((t) => t.id.isNotIn(excludedIds.toList()));',
+    );
+    buffer.writeln('      }');
+    buffer.writeln('      applyQueryParams(query, normalized.queryParams);');
+    buffer.writeln('      return query.get();');
+    buffer.writeln('    }');
+    buffer.writeln('    final query = select($tableVariableName);');
+    buffer.writeln(
+      '    applyQueryParams(query, normalized.queryParams, '
+      'applyPagination: false);',
+    );
+    buffer.writeln('    final rows = await query.get();');
+    buffer.writeln(
+      '    var filtered = rows.where((item) => '
+      '!excludedIds.contains(item.id)).toList();',
+    );
+    buffer.writeln('    final pagination = normalized.queryParams.pagination;');
+    buffer.writeln('    if (pagination != null) {');
+    buffer.writeln('      final offset = pagination.offset ?? 0;');
+    buffer.writeln('      if (offset >= filtered.length) {');
+    buffer.writeln('        return <${model.className}>[];');
+    buffer.writeln('      }');
+    buffer.writeln('      if (offset > 0) {');
+    buffer.writeln('        filtered = filtered.sublist(offset);');
+    buffer.writeln('      }');
+    buffer.writeln('      final limit = pagination.limit;');
+    buffer.writeln(
+      '      if (limit != null && filtered.length > limit) {',
+    );
+    buffer.writeln('        filtered = filtered.sublist(0, limit);');
+    buffer.writeln('      }');
+    buffer.writeln('    }');
+    buffer.writeln('    return filtered;');
+    buffer.writeln('  }');
+    buffer.writeln();
+
+    // tryGetAllWithoutPendingSyncOps using typed Drift notExistsQuery
+    final modelTypeLiteral = BuilderUtils.dartStringLiteral(model.className);
+    buffer.writeln(
+      '  /// Returns all ${model.className.toLowerCase()}s that have no '
+      'active (non-dead) sync queue entries.',
+    );
+    buffer.writeln('  @override');
+    buffer.writeln(
+      '  Future<List<${model.className}>>? tryGetAllWithoutPendingSyncOps({',
+    );
+    buffer.writeln('    QueryParams? queryParams,');
+    buffer.writeln('  }) async {');
+    buffer.writeln(
+      '    final normalized = QueryNormalizer.normalize(queryParams);',
+    );
+    buffer.writeln('    if (normalized.isUnsatisfiable) {');
+    buffer.writeln('      return <${model.className}>[];');
+    buffer.writeln('    }');
+    buffer.writeln('    final query = select($tableVariableName)');
+    buffer.writeln('      ..where((t) {');
+    buffer.writeln(
+      '        final pendingSubquery = selectOnly('
+      'attachedDatabase.syncQueueItems)',
+    );
+    buffer.writeln('          ..addColumns([const Constant(1)])');
+    buffer.writeln('          ..where(');
+    buffer.writeln(
+      '            attachedDatabase.syncQueueItems.modelType'
+      '.equals($modelTypeLiteral) &',
+    );
+    buffer.writeln(
+      '                attachedDatabase.syncQueueItems.modelId'
+      '.equalsExp(t.id) &',
+    );
+    buffer.writeln(
+      '                attachedDatabase.syncQueueItems.status'
+      '.isNotIn(const [\'dead\']),',
+    );
+    buffer.writeln('          );');
+    buffer.writeln('        return notExistsQuery(pendingSubquery);');
+    buffer.writeln('      });');
+    buffer.writeln('    applyQueryParams(query, normalized.queryParams);');
     buffer.writeln('    return query.get();');
     buffer.writeln('  }');
     buffer.writeln();
@@ -551,8 +643,9 @@ mixin DaoHelpersMixin<Tbl extends Table, D>
   /// Apply query parameters (filters, sorting, pagination) to a query
   void applyQueryParams(
     SimpleSelectStatement<Tbl, D> query,
-    QueryParams queryParams,
-  ) {
+    QueryParams queryParams, {
+    bool applyPagination = true,
+  }) {
     // Apply filters
     for (final filter in queryParams.filters) {
       applyFilter(query, filter);
@@ -567,7 +660,7 @@ mixin DaoHelpersMixin<Tbl extends Table, D>
     }
 
     // Apply pagination
-    if (queryParams.pagination != null) {
+    if (applyPagination && queryParams.pagination != null) {
       final pagination = queryParams.pagination!;
       final limit = pagination.limit;
       final offset = pagination.offset;
@@ -575,8 +668,18 @@ mixin DaoHelpersMixin<Tbl extends Table, D>
         query.limit(limit, offset: offset);
       } else if (limit != null) {
         query.limit(limit);
+      } else if (offset != null) {
+        query.limit(-1, offset: offset);
       }
     }
+  }
+
+  /// Escapes SQL LIKE wildcards (%, _, \\) for safe literal matching.
+  String _escapeLike(String value) {
+    return value
+        .replaceAll(r'\\', r'\\\\')
+        .replaceAll('%', r'\\%')
+        .replaceAll('_', r'\\_');
   }
 
   /// Get column expression for a field name
@@ -616,38 +719,55 @@ mixin DaoHelpersMixin<Tbl extends Table, D>
           (col, val) => col.equals(val).not());
         break;
       case FilterOperator.contains:
-        if (fieldType == 'String' && filter.value is SingleValue) {
-          final value = (filter.value as SingleValue).value as String;
-          query.where((t) => (column as Expression<String>).contains(value));
+        if (fieldType != 'String' || filter.value is! SingleValue) {
+          throw ArgumentError(
+            'Operator \${filter.operator.name} is not supported for '
+            'field "\${filter.field.fieldName}" of type "\$fieldType".',
+          );
         }
+        final value = _escapeLike((filter.value as SingleValue).value as String);
+        query.where(
+          (t) => (column as Expression<String>).like(
+            '%\$value%',
+            escapeChar: r'\\',
+          ),
+        );
         break;
       case FilterOperator.startsWith:
-        if (fieldType == 'String' && filter.value is SingleValue) {
-          final value = (filter.value as SingleValue).value as String;
-          query.where((t) => (column as Expression<String>).like('\$value%'));
+        if (fieldType != 'String' || filter.value is! SingleValue) {
+          throw ArgumentError(
+            'Operator \${filter.operator.name} is not supported for '
+            'field "\${filter.field.fieldName}" of type "\$fieldType".',
+          );
         }
+        final value = _escapeLike((filter.value as SingleValue).value as String);
+        query.where(
+          (t) => (column as Expression<String>).like(
+            '\$value%',
+            escapeChar: r'\\',
+          ),
+        );
         break;
       case FilterOperator.endsWith:
-        if (fieldType == 'String' && filter.value is SingleValue) {
-          final value = (filter.value as SingleValue).value as String;
-          query.where((t) => (column as Expression<String>).like('%\$value'));
+        if (fieldType != 'String' || filter.value is! SingleValue) {
+          throw ArgumentError(
+            'Operator \${filter.operator.name} is not supported for '
+            'field "\${filter.field.fieldName}" of type "\$fieldType".',
+          );
         }
+        final value = _escapeLike((filter.value as SingleValue).value as String);
+        query.where(
+          (t) => (column as Expression<String>).like(
+            '%\$value',
+            escapeChar: r'\\',
+          ),
+        );
         break;
       case FilterOperator.greaterThan:
-        _applyComparisonFilter(query, column, filter, fieldType, 
-        _applyGreaterThan);
-        break;
       case FilterOperator.greaterThanOrEqual:
-        _applyComparisonFilter(query, column, filter, fieldType, 
-        _applyGreaterThanOrEqual);
-        break;
       case FilterOperator.lessThan:
-        _applyComparisonFilter(query, column, filter, fieldType, 
-        _applyLessThan);
-        break;
       case FilterOperator.lessThanOrEqual:
-        _applyComparisonFilter(query, column, filter, fieldType, 
-        _applyLessThanOrEqual);
+        _applyComparisonFilter(query, column, filter, fieldType);
         break;
       case FilterOperator.isNull:
         query.where((t) => column.isNull());
@@ -672,15 +792,24 @@ mixin DaoHelpersMixin<Tbl extends Table, D>
     String? fieldType,
     Expression<bool> Function(Expression<Object>, Object) operation,
   ) {
-    if (filter.value is SingleValue) {
-      if (fieldType == 'SyncStatus') {
-        final value = (filter.value as SingleValue).value;
-        final statusName = value is SyncStatus ? value.name : value;
-        query.where((t) => operation(column, statusName));
-      } else {
-        final value = (filter.value as SingleValue).value;
-        query.where((t) => operation(column, value));
-      }
+    if (fieldType == 'Uint8List') {
+      throw ArgumentError(
+        'Operator \${filter.operator.name} is not supported for '
+        'BlobColumn field "\${filter.field.fieldName}" (Uint8List).',
+      );
+    }
+    if (filter.value is! SingleValue) {
+      throw ArgumentError(
+        'Operator \${filter.operator.name} requires a SingleValue.',
+      );
+    }
+    if (fieldType == 'SyncStatus') {
+      final value = (filter.value as SingleValue).value;
+      final statusName = value is SyncStatus ? value.name : value;
+      query.where((t) => operation(column, statusName));
+    } else {
+      final value = (filter.value as SingleValue).value;
+      query.where((t) => operation(column, value));
     }
   }
 
@@ -690,107 +819,52 @@ mixin DaoHelpersMixin<Tbl extends Table, D>
     Expression<Object> column,
     FilterCondition filter,
     String? fieldType,
-    void Function(SimpleSelectStatement<Tbl, D>, 
-    Expression<Object>, Object, String) operation,
   ) {
-    if (filter.value is SingleValue) {
-      final value = (filter.value as SingleValue).value;
-      if (fieldType != null && (fieldType == 'int' 
-        || fieldType == 'double' || fieldType == 'DateTime')) {
-        operation(query, column, value, fieldType);
-      }
+    if (filter.value is! SingleValue ||
+        (fieldType != 'int' &&
+            fieldType != 'double' &&
+            fieldType != 'DateTime')) {
+      throw ArgumentError(
+        'Operator \${filter.operator.name} is not supported for '
+        'field "\${filter.field.fieldName}" of type "\$fieldType".',
+      );
     }
-  }
-
-  /// Apply greater than operation with type safety
-  void _applyGreaterThan(
-    SimpleSelectStatement<Tbl, D> query,
-    Expression<Object> column,
-    Object value,
-    String fieldType,
-  ) {
+    final value = (filter.value as SingleValue).value;
     switch (fieldType) {
       case 'int':
-        query.where((t) => (column as Expression<int>)
-          .isBiggerThan(Variable<int>(value as int)));
+        final col = column as Expression<int>;
+        final v = Variable<int>(value as int);
+        query.where((t) => _compareExpression(col, v, filter.operator));
         break;
       case 'double':
-        query.where((t) => (column as Expression<double>)
-          .isBiggerThan(Variable<double>(value as double)));
+        final col = column as Expression<double>;
+        final v = Variable<double>(value as double);
+        query.where((t) => _compareExpression(col, v, filter.operator));
         break;
       case 'DateTime':
-        query.where((t) => (column as Expression<DateTime>)
-          .isBiggerThan(Variable<DateTime>(value as DateTime)));
+        final col = column as Expression<DateTime>;
+        final v = Variable<DateTime>(value as DateTime);
+        query.where((t) => _compareExpression(col, v, filter.operator));
         break;
     }
   }
 
-  /// Apply greater than or equal operation with type safety
-  void _applyGreaterThanOrEqual(
-    SimpleSelectStatement<Tbl, D> query,
-    Expression<Object> column,
-    Object value,
-    String fieldType,
+  Expression<bool> _compareExpression<T extends Comparable<Object>>(
+    Expression<T> column,
+    Variable<T> value,
+    FilterOperator operator,
   ) {
-    switch (fieldType) {
-      case 'int':
-        query.where((t) => (column as Expression<int>)
-          .isBiggerOrEqual(Variable<int>(value as int)));
-        break;
-      case 'double':
-        query.where((t) => (column as Expression<double>)
-          .isBiggerOrEqual(Variable<double>(value as double)));
-        break;
-      case 'DateTime':
-        query.where((t) => (column as Expression<DateTime>)
-          .isBiggerOrEqual(Variable<DateTime>(value as DateTime)));
-        break;
-    }
-  }
-
-  /// Apply less than operation with type safety
-  void _applyLessThan(
-    SimpleSelectStatement<Tbl, D> query,
-    Expression<Object> column,
-    Object value,
-    String fieldType,
-  ) {
-    switch (fieldType) {
-      case 'int':
-        query.where((t) => (column as Expression<int>)
-          .isSmallerThan(Variable<int>(value as int)));
-        break;
-      case 'double':
-        query.where((t) => (column as Expression<double>)
-          .isSmallerThan(Variable<double>(value as double)));
-        break;
-      case 'DateTime':
-        query.where((t) => (column as Expression<DateTime>)
-          .isSmallerThan(Variable<DateTime>(value as DateTime)));
-        break;
-    }
-  }
-
-  /// Apply less than or equal operation with type safety
-  void _applyLessThanOrEqual(
-    SimpleSelectStatement<Tbl, D> query,
-    Expression<Object> column,
-    Object value,
-    String fieldType,
-  ) {
-    switch (fieldType) {
-      case 'int':
-        query.where((t) => (column as Expression<int>)
-          .isSmallerOrEqual(Variable<int>(value as int)));
-        break;
-      case 'double':
-        query.where((t) => (column as Expression<double>)
-          .isSmallerOrEqual(Variable<double>(value as double)));
-        break;
-      case 'DateTime':
-        query.where((t) => (column as Expression<DateTime>)
-          .isSmallerOrEqual(Variable<DateTime>(value as DateTime)));
-        break;
+    switch (operator) {
+      case FilterOperator.greaterThan:
+        return column.isBiggerThan(value);
+      case FilterOperator.greaterThanOrEqual:
+        return column.isBiggerOrEqual(value);
+      case FilterOperator.lessThan:
+        return column.isSmallerThan(value);
+      case FilterOperator.lessThanOrEqual:
+        return column.isSmallerOrEqual(value);
+      default:
+        throw ArgumentError('Unsupported comparison operator: \${operator.name}');
     }
   }
 
@@ -802,6 +876,12 @@ mixin DaoHelpersMixin<Tbl extends Table, D>
     String? fieldType,
     bool isInList,
   ) {
+    if (fieldType == 'Uint8List') {
+      throw ArgumentError(
+        'Operator \${isInList ? "inList" : "notInList"} is not supported for '
+        'BlobColumn field "\${filter.field.fieldName}" (Uint8List).',
+      );
+    }
     if (filter.value is ListValue) {
       final listValues = (filter.value as ListValue).values;
       
@@ -844,12 +924,10 @@ mixin DaoHelpersMixin<Tbl extends Table, D>
             : (column as Expression<String>).isNotIn(statusNames));
           break;
         default:
-          // Fallback for unhandled types
-          final values = listValues.cast<Object>();
-          query.where((t) => isInList
-            ? column.isIn(values)
-            : column.isNotIn(values));
-          break;
+          throw ArgumentError(
+            'Operator \${isInList ? "inList" : "notInList"} is not supported '
+            'for field "\${filter.field.fieldName}" of type "\$fieldType".',
+          );
       }
     } else {
       throw ArgumentError('\${isInList ? "inList" : "notInList"} '

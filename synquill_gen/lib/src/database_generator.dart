@@ -1,11 +1,12 @@
 // ignore_for_file: deprecated_member_use, depend_on_referenced_packages
 
-import 'package:analyzer/dart/element/element.dart';
 import 'package:build/build.dart';
 import 'package:glob/glob.dart';
 import 'package:source_gen/source_gen.dart';
 
+import 'package:synquill_gen/src/builder_utils.dart';
 import 'package:synquill_gen/src/model_info.dart';
+import 'package:synquill_gen/src/table_generator.dart';
 
 /// Generates the main SynquillDatabase class
 class DatabaseGenerator {
@@ -27,37 +28,30 @@ class DatabaseGenerator {
     final foundVersions = <int, List<String>>{};
 
     for (final asset in dartFiles) {
-      // Skip part files - they can't be processed as libraries
-      final content = await buildStep.readAsString(asset);
-      if (content.trimLeft().startsWith('part of ')) {
+      // Skip our own generated outputs
+      if (asset.path == 'lib/synquill.generated.dart' ||
+          asset.path.startsWith('lib/generated/')) {
         continue;
       }
 
-      // Search for ALL @SynquillDatabaseVersion annotations in source code
-      final versionPattern = RegExp(
-        r'@SynquillDatabaseVersion\s*\(\s*(\d+)\s*\)',
-        multiLine: true,
-      );
-      final matches = versionPattern.allMatches(content);
-
-      for (final match in matches) {
-        // Check if this match is in a comment
-        if (_isAnnotationInComment(content, match.start)) {
-          continue; // Skip commented-out annotations
-        }
-
-        final versionStr = match.group(1);
-        if (versionStr != null) {
-          final version = int.tryParse(versionStr);
-          if (version != null) {
-            foundVersions.putIfAbsent(version, () => []).add(asset.path);
-          }
-        }
+      // Skip part files - they can't be processed as libraries
+      if (!await buildStep.resolver.isLibrary(asset)) {
+        continue;
       }
 
-      // Fallback to element analysis for top-level elements
       try {
         final library = await buildStep.resolver.libraryFor(asset);
+
+        // Check annotations on the library itself
+        final libraryAnnotation =
+            _synquillDatabaseVersionChecker.firstAnnotationOf(library);
+        if (libraryAnnotation != null) {
+          final version =
+              ConstantReader(libraryAnnotation).read('version').intValue;
+          foundVersions
+              .putIfAbsent(version, () => [])
+              .add('${asset.path} (library)');
+        }
 
         // Check annotations on all library-level elements
         for (final element in library.children) {
@@ -70,36 +64,6 @@ class DatabaseGenerator {
             foundVersions
                 .putIfAbsent(version, () => [])
                 .add('${asset.path} (${element.name})');
-          }
-
-          // Check annotations on top-level variables specifically
-          if (element is TopLevelVariableElement) {
-            final annotation =
-                _synquillDatabaseVersionChecker.firstAnnotationOf(
-              element,
-            );
-            if (annotation != null) {
-              final reader = ConstantReader(annotation);
-              final version = reader.read('version').intValue;
-              foundVersions
-                  .putIfAbsent(version, () => [])
-                  .add('${asset.path} (variable ${element.name})');
-            }
-          }
-
-          // Check annotations on functions (like main)
-          if (element is TopLevelFunctionElement) {
-            final annotation =
-                _synquillDatabaseVersionChecker.firstAnnotationOf(
-              element,
-            );
-            if (annotation != null) {
-              final reader = ConstantReader(annotation);
-              final version = reader.read('version').intValue;
-              foundVersions
-                  .putIfAbsent(version, () => [])
-                  .add('${asset.path} (function ${element.name})');
-            }
           }
         }
       } catch (e) {
@@ -151,56 +115,6 @@ class DatabaseGenerator {
     return 1;
   }
 
-  /// Checks if the annotation at the given position is commented out
-  static bool _isAnnotationInComment(String content, int position) {
-    // First check if this is in a single-line comment
-    int lineStart = content.lastIndexOf('\n', position - 1) + 1;
-    if (lineStart == 0) lineStart = 0;
-
-    final lineEnd = content.indexOf('\n', position);
-    final endPos = lineEnd == -1 ? content.length : lineEnd;
-    final line = content.substring(lineStart, endPos);
-
-    // Get the position relative to the start of the line
-    final positionInLine = position - lineStart;
-
-    // Check if there's a // comment before the position in this line
-    final commentIndex = line.indexOf('//');
-    if (commentIndex != -1 && commentIndex < positionInLine) {
-      return true;
-    }
-
-    // Check if we're inside a block comment /* ... */
-    return _isInBlockComment(content, position);
-  }
-
-  /// Checks if the given position is inside a block comment /* ... */
-  static bool _isInBlockComment(String content, int position) {
-    // Find the last '/*' before our position
-    int lastBlockStart = -1;
-    int searchPos = 0;
-
-    while (true) {
-      final nextStart = content.indexOf('/*', searchPos);
-      if (nextStart == -1 || nextStart >= position) {
-        break;
-      }
-      lastBlockStart = nextStart;
-      searchPos = nextStart + 2;
-    }
-
-    // If no block comment start found before our position, we're not in one
-    if (lastBlockStart == -1) {
-      return false;
-    }
-
-    // Find the next '*/' after the last '/*'
-    final blockEnd = content.indexOf('*/', lastBlockStart + 2);
-
-    // If no closing found, or closing is after our position, we're inside
-    return blockEnd == -1 || blockEnd >= position;
-  }
-
   /// Generate the main SynquillDatabase class
   static Future<String> generateDatabaseClass(
     List<ModelInfo> models,
@@ -208,6 +122,14 @@ class DatabaseGenerator {
   ) async {
     // Find database version from annotation
     final schemaVersion = await _findDatabaseVersion(buildStep);
+    return generateDatabaseClassFromVersion(models, schemaVersion);
+  }
+
+  /// Generate the main SynquillDatabase class for a known [schemaVersion].
+  static String generateDatabaseClassFromVersion(
+    List<ModelInfo> models,
+    int schemaVersion,
+  ) {
     final buffer = StringBuffer();
 
     buffer.writeln('@DriftDatabase(');
@@ -253,6 +175,11 @@ class DatabaseGenerator {
       '  final Future<void> Function(Migrator, int, int)? _onCustomMigration;',
     );
     buffer.writeln();
+    buffer.writeln('  /// Optional callback invoked during beforeOpen.');
+    buffer.writeln(
+      '  final Future<void> Function(OpeningDetails)? _onBeforeOpen;',
+    );
+    buffer.writeln();
 
     // Enhanced constructor
     buffer.writeln('  /// Creates a new SynquillDatabase instance');
@@ -266,14 +193,21 @@ class DatabaseGenerator {
     buffer.writeln(
       '  /// [onCustomMigration] Optional callback for handling database migrations',
     );
+    buffer.writeln(
+      '  /// [onBeforeOpen] Optional callback invoked after internal migrations',
+    );
     buffer.writeln('  SynquillDatabase(');
     buffer.writeln('    super.executor, {');
     buffer.writeln('    Future<void> Function(Migrator)? onDatabaseCreated,');
     buffer.writeln(
       '    Future<void> Function(Migrator, int, int)? onCustomMigration,',
     );
+    buffer.writeln(
+      '    Future<void> Function(OpeningDetails)? onBeforeOpen,',
+    );
     buffer.writeln('  }) : _onDatabaseCreated = onDatabaseCreated,');
-    buffer.writeln('       _onCustomMigration = onCustomMigration;');
+    buffer.writeln('       _onCustomMigration = onCustomMigration,');
+    buffer.writeln('       _onBeforeOpen = onBeforeOpen;');
     buffer.writeln();
 
     // Add lazy-initialized syncQueueDao
@@ -310,6 +244,7 @@ class DatabaseGenerator {
     buffer.writeln('          await onDatabaseCreated(m);');
     buffer.writeln('        }');
     buffer.writeln('      },');
+    final indexStatements = TableGenerator.generateIndexStatements(models);
     buffer.writeln('      onUpgrade: (m, from, to) async {');
     buffer.writeln(
       '        _log.info(\'Upgrading database from version \$from to \$to\');',
@@ -317,7 +252,28 @@ class DatabaseGenerator {
     buffer.writeln('        if (_onCustomMigration != null) {');
     buffer.writeln('          await _onCustomMigration!(m, from, to);');
     buffer.writeln('        } else {');
+    buffer.writeln(
+      '          _log.warning(\'Database upgraded from version \$from to \$to '
+      'without an onCustomMigration callback.\');',
+    );
     buffer.writeln('          await onCustomMigration(m, from, to);');
+    buffer.writeln('        }');
+    buffer.writeln('      },');
+    buffer.writeln('      beforeOpen: (details) async {');
+    buffer.writeln('        await SynquillMigrations.migrateInternalTables(');
+    buffer.writeln('          this,');
+    if (indexStatements.isEmpty) {
+      buffer.writeln('          indexStatements: const <String>[],');
+    } else {
+      buffer.writeln('          indexStatements: const <String>[');
+      for (final stmt in indexStatements) {
+        buffer.writeln('            ${BuilderUtils.dartStringLiteral(stmt)},');
+      }
+      buffer.writeln('          ],');
+    }
+    buffer.writeln('        );');
+    buffer.writeln('        if (_onBeforeOpen != null) {');
+    buffer.writeln('          await _onBeforeOpen!(details);');
     buffer.writeln('        }');
     buffer.writeln('      },');
     buffer.writeln('    );');

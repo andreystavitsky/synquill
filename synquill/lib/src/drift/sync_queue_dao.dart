@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:convert' as convert;
 import 'package:drift/drift.dart';
 import 'package:logging/logging.dart';
+import 'package:synquill/src/core/date_time_utils.dart';
 import 'package:synquill/src/core/repository_mixins/repository_types.dart';
 import 'package:synquill/src/core/sync_status.dart';
 import 'package:synquill/src/core/synquill_storage.dart';
+import 'package:synquill/src/drift/drift_table_schema_helper.dart';
 import 'package:synquill/src/runtime/foreign_key_update_service.dart';
 import 'package:synquill/src/runtime/id_negotiation_service.dart';
 import 'package:synquill_utils/synquill_utils.dart';
@@ -102,24 +105,488 @@ class SyncQueueDao {
     return results.map((row) => row.data).toList();
   }
 
+  /// Reclaims expired leases (`status = 'processing'` with
+  /// `lease_expires_at IS NULL OR lease_expires_at <= nowMs`) back to
+  /// `'pending'` and recomputes model `sync_status` for each recovered row.
+  Future<int> reclaimExpiredLeases(int nowMs) async {
+    return _db.transaction(() async {
+      final expiredRows = await _db.customSelect(
+        'SELECT DISTINCT model_type, model_id FROM sync_queue_items '
+        'WHERE status = ? '
+        'AND (lease_expires_at IS NULL OR lease_expires_at <= ?)',
+        variables: [
+          Variable.withString(SyncStatus.processing.name),
+          Variable.withInt(nowMs),
+        ],
+      ).get();
+
+      if (expiredRows.isEmpty) return 0;
+
+      final reclaimed = await _db.customUpdate(
+        'UPDATE sync_queue_items '
+        'SET status = ?, lease_expires_at = NULL '
+        'WHERE status = ? '
+        'AND (lease_expires_at IS NULL OR lease_expires_at <= ?)',
+        variables: [
+          Variable.withString(SyncStatus.pending.name),
+          Variable.withString(SyncStatus.processing.name),
+          Variable.withInt(nowMs),
+        ],
+      );
+
+      for (final row in expiredRows) {
+        await _recomputeModelSyncStatus(
+          row.read<String>('model_type'),
+          row.read<String>('model_id'),
+        );
+      }
+      return reclaimed;
+    });
+  }
+
   /// Retrieves all sync queue items that are due for processing.
   ///
-  /// An item is considered due if its `next_retry_at` is null or in the past,
-  /// and it has not been marked as dead.
-  /// Items are ordered by their `created_at` timestamp.
-  Future<List<Map<String, dynamic>>> getDueTasks() async {
+  /// Reads only `status = 'pending'` items whose `next_retry_at` is null or
+  /// `<= now`, without prematurely claiming leases.
+  Future<List<Map<String, dynamic>>> getDueTasks({DateTime? now}) async {
+    final effectiveNow = (now ?? DateTime.now()).toUtc();
     final results = await _db.customSelect(
-      'SELECT * FROM sync_queue_items WHERE (next_retry_at IS NULL OR '
-      'next_retry_at <= ?) AND status != ? ORDER BY created_at ASC',
+      'SELECT * FROM sync_queue_items '
+      'WHERE status = ? AND (next_retry_at IS NULL OR next_retry_at <= ?) '
+      'ORDER BY created_at ASC, id ASC',
       variables: [
-        Variable.withDateTime(DateTime.now()),
-        Variable.withString(
-          SyncStatus.dead.name, // Assuming 'dead' is the status for dead tasks
-        ), // Assuming 'dead' is the status for dead tasks
+        Variable.withString(SyncStatus.pending.name),
+        Variable.withDateTime(effectiveNow),
       ],
     ).get();
     return results.map((row) => row.data).toList();
   }
+
+  /// Returns `'$modelType::$modelId'` (and `'$modelType::$temporaryClientId'`
+  /// when distinct) for every `create` task in `sync_queue_items` that has
+  /// not completed (`status IN ('pending', 'processing', 'dead')`).
+  Future<Set<String>> getUnsyncedCreateKeys() async {
+    final rows = await _db.customSelect(
+      'SELECT model_type, model_id, temporary_client_id '
+      'FROM sync_queue_items '
+      'WHERE op = ? AND status IN (?, ?, ?)',
+      variables: [
+        Variable.withString(SyncOperation.create.name),
+        Variable.withString(SyncStatus.pending.name),
+        Variable.withString(SyncStatus.processing.name),
+        Variable.withString(SyncStatus.dead.name),
+      ],
+    ).get();
+    final keys = <String>{};
+    for (final row in rows) {
+      final modelType = row.read<String>('model_type');
+      final modelId = row.read<String>('model_id');
+      keys.add('$modelType::$modelId');
+      final tempId = row.readNullable<String>('temporary_client_id');
+      if (tempId != null && tempId.isNotEmpty && tempId != modelId) {
+        keys.add('$modelType::$tempId');
+      }
+    }
+    return keys;
+  }
+
+  /// Returns all `delete` tasks in `sync_queue_items` that have not completed
+  /// (`status IN ('pending', 'processing', 'dead')`), keyed by task `id`.
+  Future<Map<int, Map<String, dynamic>>> getUnsyncedDeleteTasks() async {
+    final rows = await _db.customSelect(
+      'SELECT id, model_type, model_id, payload '
+      'FROM sync_queue_items '
+      'WHERE op = ? AND status IN (?, ?, ?)',
+      variables: [
+        Variable.withString(SyncOperation.delete.name),
+        Variable.withString(SyncStatus.pending.name),
+        Variable.withString(SyncStatus.processing.name),
+        Variable.withString(SyncStatus.dead.name),
+      ],
+    ).get();
+    return {
+      for (final row in rows) row.read<int>('id'): row.data,
+    };
+  }
+
+  /// Purges obsolete `status = 'dead'` `create` rows for `(modelType, modelId)`
+  /// (and optional [temporaryClientId]) once a record is confirmed created or
+  /// updated on the server, so stale dead rows never keep children blocked.
+  Future<void> purgeDeadCreateTasks(
+    String modelType,
+    String modelId, {
+    String? temporaryClientId,
+  }) async {
+    if (temporaryClientId != null &&
+        temporaryClientId.isNotEmpty &&
+        temporaryClientId != modelId) {
+      await _db.customUpdate(
+        'DELETE FROM sync_queue_items '
+        'WHERE model_type = ? AND op = ? AND status = ? '
+        'AND (model_id = ? OR model_id = ? OR temporary_client_id = ? '
+        'OR temporary_client_id = ?)',
+        variables: [
+          Variable.withString(modelType),
+          Variable.withString(SyncOperation.create.name),
+          Variable.withString(SyncStatus.dead.name),
+          Variable.withString(modelId),
+          Variable.withString(temporaryClientId),
+          Variable.withString(modelId),
+          Variable.withString(temporaryClientId),
+        ],
+      );
+      return;
+    }
+
+    await _db.customUpdate(
+      'DELETE FROM sync_queue_items '
+      'WHERE model_type = ? AND op = ? AND status = ? '
+      'AND (model_id = ? OR temporary_client_id = ?)',
+      variables: [
+        Variable.withString(modelType),
+        Variable.withString(SyncOperation.create.name),
+        Variable.withString(SyncStatus.dead.name),
+        Variable.withString(modelId),
+        Variable.withString(modelId),
+      ],
+    );
+  }
+
+  /// Atomically claims a single `'pending'` task for processing by setting
+  /// `status = 'processing'` and `lease_expires_at`, then re-reads the fresh
+  /// row from SQLite. Returns `null` if the task was already claimed or
+  /// deleted.
+  Future<Map<String, dynamic>?> claimTaskForProcessing(
+    int taskId, {
+    required Duration leaseDuration,
+  }) async {
+    return _db.transaction(() async {
+      final leaseExpiresAtMs = DateTime.now().toUtc().millisecondsSinceEpoch +
+          leaseDuration.inMilliseconds;
+      final updated = await _db.customUpdate(
+        'UPDATE sync_queue_items '
+        'SET status = ?, lease_expires_at = ? '
+        'WHERE id = ? AND status = ?',
+        variables: [
+          Variable.withString(SyncStatus.processing.name),
+          Variable.withInt(leaseExpiresAtMs),
+          Variable.withInt(taskId),
+          Variable.withString(SyncStatus.pending.name),
+        ],
+      );
+      if (updated == 0) return null;
+
+      final row = await getTaskById(taskId);
+      if (row == null) return null;
+
+      await _recomputeModelSyncStatus(
+        row['model_type'] as String,
+        row['model_id'] as String,
+      );
+      return row;
+    });
+  }
+
+  /// Completes a claimed task using Compare-And-Swap on
+  /// `(id, status = 'processing', lease_expires_at =
+  /// expectedLeaseExpiresAtMs)`.
+  ///
+  /// Returns `true` (`needsRerun`) when a newer local mutation arrived while
+  /// this task was in flight and the row was reset to `'pending'` for rerun.
+  Future<bool> completeTaskIfRevisionMatches(
+    int id,
+    int expectedRevision,
+    int expectedLeaseExpiresAtMs, {
+    bool isCreate = false,
+    String? assignedServerId,
+    String idJsonKey = 'id',
+  }) async {
+    return _db.transaction(() async {
+      final row = await getTaskById(id);
+      if (row == null ||
+          row['status'] != SyncStatus.processing.name ||
+          row['lease_expires_at'] != expectedLeaseExpiresAtMs) {
+        return false;
+      }
+
+      final currentRevision = row['revision'] as int? ?? 1;
+      final currentOp = row['op'] as String;
+      final modelType = row['model_type'] as String;
+      final modelId = row['model_id'] as String;
+
+      // Branch 1: exact revision match and not a CREATE converted to DELETE.
+      if (currentRevision == expectedRevision &&
+          (!isCreate || currentOp != SyncOperation.delete.name)) {
+        await _db.customUpdate(
+          'DELETE FROM sync_queue_items '
+          'WHERE id = ? AND status = ? AND lease_expires_at = ? '
+          'AND revision = ?',
+          variables: [
+            Variable.withInt(id),
+            Variable.withString(SyncStatus.processing.name),
+            Variable.withInt(expectedLeaseExpiresAtMs),
+            Variable.withInt(expectedRevision),
+          ],
+        );
+        if (isCreate || currentOp != SyncOperation.delete.name) {
+          await purgeDeadCreateTasks(
+            modelType,
+            assignedServerId ?? modelId,
+            temporaryClientId: modelId,
+          );
+        }
+        await _recomputeModelSyncStatus(
+          modelType,
+          assignedServerId ?? modelId,
+        );
+        return false;
+      }
+
+      // Helper to update payload[idJsonKey] when assignedServerId is provided.
+      String updatedPayload = row['payload'] as String;
+      if (assignedServerId != null) {
+        try {
+          final decoded = convert.jsonDecode(updatedPayload);
+          if (decoded is Map<String, dynamic>) {
+            decoded[idJsonKey] = assignedServerId;
+            updatedPayload = convert.jsonEncode(decoded);
+          }
+        } catch (_) {
+          // Leave payload as-is if it cannot be decoded as a JSON object.
+        }
+      }
+
+      // Branch 2: non-CREATE with newer revision -> release lease for rerun.
+      if (!isCreate && currentRevision != expectedRevision) {
+        await _db.customUpdate(
+          'UPDATE sync_queue_items '
+          'SET status = ?, lease_expires_at = NULL '
+          'WHERE id = ? AND status = ? AND lease_expires_at = ?',
+          variables: [
+            Variable.withString(SyncStatus.pending.name),
+            Variable.withInt(id),
+            Variable.withString(SyncStatus.processing.name),
+            Variable.withInt(expectedLeaseExpiresAtMs),
+          ],
+        );
+        if (currentOp != SyncOperation.delete.name) {
+          await purgeDeadCreateTasks(modelType, modelId);
+        }
+        await _recomputeModelSyncStatus(modelType, modelId);
+        return true;
+      }
+
+      // Branch 3: CREATE with newer save(V2) -> convert to UPDATE + rerun.
+      if (isCreate &&
+          currentOp == SyncOperation.create.name &&
+          currentRevision != expectedRevision) {
+        final targetModelId = assignedServerId ?? modelId;
+        await _db.customUpdate(
+          'UPDATE sync_queue_items '
+          'SET op = ?, status = ?, lease_expires_at = NULL, '
+          'model_id = ?, payload = ?, id_negotiation_status = ? '
+          'WHERE id = ? AND status = ? AND lease_expires_at = ?',
+          variables: [
+            Variable.withString(SyncOperation.update.name),
+            Variable.withString(SyncStatus.pending.name),
+            Variable.withString(targetModelId),
+            Variable.withString(updatedPayload),
+            Variable.withString(IdNegotiationStatus.completed.name),
+            Variable.withInt(id),
+            Variable.withString(SyncStatus.processing.name),
+            Variable.withInt(expectedLeaseExpiresAtMs),
+          ],
+        );
+        await purgeDeadCreateTasks(
+          modelType,
+          targetModelId,
+          temporaryClientId: modelId,
+        );
+        await _recomputeModelSyncStatus(modelType, targetModelId);
+        return true;
+      }
+
+      // Branch 4: CREATE converted in-place to DELETE during flight -> rerun.
+      final targetModelId = assignedServerId ?? modelId;
+      await _db.customUpdate(
+        'UPDATE sync_queue_items '
+        'SET status = ?, lease_expires_at = NULL, '
+        'model_id = ?, payload = ?, id_negotiation_status = ? '
+        'WHERE id = ? AND status = ? AND lease_expires_at = ?',
+        variables: [
+          Variable.withString(SyncStatus.pending.name),
+          Variable.withString(targetModelId),
+          Variable.withString(updatedPayload),
+          Variable.withString(IdNegotiationStatus.completed.name),
+          Variable.withInt(id),
+          Variable.withString(SyncStatus.processing.name),
+          Variable.withInt(expectedLeaseExpiresAtMs),
+        ],
+      );
+      await purgeDeadCreateTasks(
+        modelType,
+        targetModelId,
+        temporaryClientId: modelId,
+      );
+      await _recomputeModelSyncStatus(modelType, targetModelId);
+      return true;
+    });
+  }
+
+  /// Handles a failed claimed task using CAS on
+  /// `(id, status = 'processing', lease_expires_at =
+  /// expectedLeaseExpiresAtMs)`.
+  ///
+  /// If a newer revision was saved while V1 failed, only releases the lease
+  /// back to `'pending'` without incrementing `attempt_count`, without
+  /// `next_retry_at`, and without marking V2 `'dead'`, returning `true`.
+  Future<bool> failTaskIfRevisionMatches(
+    int id,
+    int expectedRevision,
+    int expectedLeaseExpiresAtMs, {
+    required bool markDead,
+    required String lastError,
+    DateTime? nextRetryAt,
+    int? attemptCount,
+  }) async {
+    return _db.transaction(() async {
+      final row = await getTaskById(id);
+      if (row == null ||
+          row['status'] != SyncStatus.processing.name ||
+          row['lease_expires_at'] != expectedLeaseExpiresAtMs) {
+        return false;
+      }
+
+      final currentRevision = row['revision'] as int? ?? 1;
+      final modelType = row['model_type'] as String;
+      final modelId = row['model_id'] as String;
+
+      if (currentRevision != expectedRevision) {
+        await _db.customUpdate(
+          'UPDATE sync_queue_items '
+          'SET status = ?, lease_expires_at = NULL '
+          'WHERE id = ? AND status = ? AND lease_expires_at = ?',
+          variables: [
+            Variable.withString(SyncStatus.pending.name),
+            Variable.withInt(id),
+            Variable.withString(SyncStatus.processing.name),
+            Variable.withInt(expectedLeaseExpiresAtMs),
+          ],
+        );
+        await _recomputeModelSyncStatus(modelType, modelId);
+        return true;
+      }
+
+      if (markDead) {
+        await _db.customUpdate(
+          'UPDATE sync_queue_items '
+          'SET status = ?, lease_expires_at = NULL, last_error = ?, '
+          'attempt_count = COALESCE(?, attempt_count) '
+          'WHERE id = ? AND status = ? AND lease_expires_at = ?',
+          variables: [
+            Variable.withString(SyncStatus.dead.name),
+            Variable.withString(lastError),
+            attemptCount != null
+                ? Variable.withInt(attemptCount)
+                : const Variable(null),
+            Variable.withInt(id),
+            Variable.withString(SyncStatus.processing.name),
+            Variable.withInt(expectedLeaseExpiresAtMs),
+          ],
+        );
+      } else {
+        await _db.customUpdate(
+          'UPDATE sync_queue_items '
+          'SET status = ?, lease_expires_at = NULL, last_error = ?, '
+          'next_retry_at = ?, attempt_count = COALESCE(?, attempt_count) '
+          'WHERE id = ? AND status = ? AND lease_expires_at = ?',
+          variables: [
+            Variable.withString(SyncStatus.pending.name),
+            Variable.withString(lastError),
+            nextRetryAt != null
+                ? Variable.withDateTime(nextRetryAt.toUtc())
+                : const Variable(null),
+            attemptCount != null
+                ? Variable.withInt(attemptCount)
+                : const Variable(null),
+            Variable.withInt(id),
+            Variable.withString(SyncStatus.processing.name),
+            Variable.withInt(expectedLeaseExpiresAtMs),
+          ],
+        );
+      }
+
+      await _recomputeModelSyncStatus(modelType, modelId);
+      return false;
+    });
+  }
+
+  /// Releases a claimed lease back to `'pending'` without incrementing
+  /// `attempt_count` (used for D4 HTTP 401 auth-pause and stale-epoch retry).
+  Future<bool> releaseLeaseToPendingIfRevisionMatches(
+    int id,
+    int expectedRevision,
+    int expectedLeaseExpiresAtMs, {
+    String? lastError,
+    DateTime? nextRetryAt,
+  }) async {
+    return _db.transaction(() async {
+      final row = await getTaskById(id);
+      if (row == null ||
+          row['status'] != SyncStatus.processing.name ||
+          row['lease_expires_at'] != expectedLeaseExpiresAtMs) {
+        return false;
+      }
+
+      final currentRevision = row['revision'] as int? ?? 1;
+      final modelType = row['model_type'] as String;
+      final modelId = row['model_id'] as String;
+
+      if (currentRevision != expectedRevision) {
+        await _db.customUpdate(
+          'UPDATE sync_queue_items '
+          'SET status = ?, lease_expires_at = NULL '
+          'WHERE id = ? AND status = ? AND lease_expires_at = ?',
+          variables: [
+            Variable.withString(SyncStatus.pending.name),
+            Variable.withInt(id),
+            Variable.withString(SyncStatus.processing.name),
+            Variable.withInt(expectedLeaseExpiresAtMs),
+          ],
+        );
+        await _recomputeModelSyncStatus(modelType, modelId);
+        return true;
+      }
+
+      await _db.customUpdate(
+        'UPDATE sync_queue_items '
+        'SET status = ?, lease_expires_at = NULL, '
+        'last_error = COALESCE(?, last_error), next_retry_at = ? '
+        'WHERE id = ? AND status = ? AND lease_expires_at = ?',
+        variables: [
+          Variable.withString(SyncStatus.pending.name),
+          lastError != null
+              ? Variable.withString(lastError)
+              : const Variable(null),
+          nextRetryAt != null
+              ? Variable.withDateTime(nextRetryAt.toUtc())
+              : const Variable(null),
+          Variable.withInt(id),
+          Variable.withString(SyncStatus.processing.name),
+          Variable.withInt(expectedLeaseExpiresAtMs),
+        ],
+      );
+      await _recomputeModelSyncStatus(modelType, modelId);
+      return false;
+    });
+  }
+
+  /// Type-safe alias for [getItemById], used by `ServerIdCoordinator` and
+  /// `RetryExecutor`.
+  Future<Map<String, dynamic>?> getTaskById(int id) => getItemById(id);
+
+  /// Parses a Drift-stored timestamp column from a sync queue row.
+  DateTime? parseTimestamp(Object? value) => parseDriftDateTime(value);
 
   /// Retrieves a specific sync queue item by its [id].
   /// Returns `null` if no item with the given [id] is found.
@@ -181,13 +648,18 @@ class SyncQueueDao {
     String? operation,
     int? attemptCount,
     String? lastError,
+    bool clearLastError = false,
     DateTime? nextRetryAt,
     bool clearNextRetryAt = false,
     String? idempotencyKey,
     String? status, // Added status
     String? headers, // JSON string of headers
+    bool clearHeaders = false,
     String? extra, // JSON string of extra parameters
+    bool clearExtra = false,
     String? idNegotiationStatus, // Added ID negotiation status
+    bool incrementRevision = false,
+    bool clearLeaseExpiresAt = false,
   }) async {
     final updates = <String>[];
     final variables = <Variable>[];
@@ -208,20 +680,19 @@ class SyncQueueDao {
       updates.add('attempt_count = ?');
       variables.add(Variable.withInt(attemptCount));
     }
-    if (lastError != null) {
-      updates.add('last_error = ?');
-      variables.add(Variable.withString(lastError));
-    } else {
-      // Allow explicitly setting lastError to null
+    if (clearLastError) {
       updates.add('last_error = ?');
       variables.add(const Variable(null));
+    } else if (lastError != null) {
+      updates.add('last_error = ?');
+      variables.add(Variable.withString(lastError));
     }
     if (clearNextRetryAt) {
       updates.add('next_retry_at = ?');
       variables.add(const Variable(null));
     } else if (nextRetryAt != null) {
       updates.add('next_retry_at = ?');
-      variables.add(Variable.withDateTime(nextRetryAt));
+      variables.add(Variable.withDateTime(nextRetryAt.toUtc()));
     }
     if (idempotencyKey != null) {
       updates.add('idempotency_key = ?');
@@ -231,17 +702,29 @@ class SyncQueueDao {
       updates.add('status = ?');
       variables.add(Variable.withString(status));
     }
-    if (headers != null) {
+    if (clearHeaders) {
+      updates.add('headers = ?');
+      variables.add(const Variable(null));
+    } else if (headers != null) {
       updates.add('headers = ?');
       variables.add(Variable.withString(headers));
     }
-    if (extra != null) {
+    if (clearExtra) {
+      updates.add('extra = ?');
+      variables.add(const Variable(null));
+    } else if (extra != null) {
       updates.add('extra = ?');
       variables.add(Variable.withString(extra));
     }
     if (idNegotiationStatus != null) {
       updates.add('id_negotiation_status = ?');
       variables.add(Variable.withString(idNegotiationStatus));
+    }
+    if (clearLeaseExpiresAt) {
+      updates.add('lease_expires_at = NULL');
+    }
+    if (incrementRevision) {
+      updates.add('revision = revision + 1');
     }
 
     if (updates.isEmpty) {
@@ -261,23 +744,23 @@ class SyncQueueDao {
   /// Deletes a specific sync queue item by its [id].
   /// Returns the number of rows affected (usually 1 if successful).
   Future<int> deleteTask(int id) async {
-    // Get task info before deletion to update model's syncStatus
-    final task = await getItemById(id);
+    return _db.transaction(() async {
+      // Get task info before deletion to update model's syncStatus
+      final task = await getItemById(id);
 
-    final result = await _db.customUpdate(
-      'DELETE FROM sync_queue_items WHERE id = ?',
-      variables: [Variable.withInt(id)],
-    );
+      final result = await _db.customUpdate(
+        'DELETE FROM sync_queue_items WHERE id = ?',
+        variables: [Variable.withInt(id)],
+      );
 
-    // Update the model's syncStatus after deletion
-    // Since we deleted the only task for this model, status becomes 'synced'
-    if (task != null && result > 0) {
-      final modelType = task['model_type'] as String;
-      final modelId = task['model_id'] as String;
-      await updateModelSyncStatus(modelType, modelId, SyncStatus.synced.name);
-    }
+      if (task != null && result > 0) {
+        final modelType = task['model_type'] as String;
+        final modelId = task['model_id'] as String;
+        await _recomputeModelSyncStatus(modelType, modelId);
+      }
 
-    return result;
+      return result;
+    });
   }
 
   /// Deletes all sync queue tasks in a single atomic SQL statement.
@@ -318,25 +801,32 @@ class SyncQueueDao {
 
   /// Marks a task as 'dead' and records the final error.
   /// This prevents the task from being retried indefinitely.
-  Future<int> markTaskAsDead(int id, String error) async {
-    // Get task info to update model's syncStatus
-    final task = await getItemById(id);
+  Future<int> markTaskAsDead(
+    int id,
+    String error, {
+    String? idNegotiationStatus,
+  }) async {
+    return _db.transaction(() async {
+      // Get task info to update model's syncStatus
+      final task = await getItemById(id);
 
-    final result = await updateItem(
-      id: id,
-      status: SyncStatus.dead.name, // Set status to 'dead'
-      lastError: error,
-      // nextRetryAt could be set to null or a far future date if desired
-    );
+      final result = await updateItem(
+        id: id,
+        status: SyncStatus.dead.name, // Set status to 'dead'
+        lastError: error,
+        clearLeaseExpiresAt: true,
+        idNegotiationStatus: idNegotiationStatus,
+      );
 
-    // Update the model's syncStatus to 'dead'
-    if (task != null && result > 0) {
-      final modelType = task['model_type'] as String;
-      final modelId = task['model_id'] as String;
-      await updateModelSyncStatus(modelType, modelId, SyncStatus.dead.name);
-    }
+      // Update the model's syncStatus to reflect remaining queue items
+      if (task != null && result > 0) {
+        final modelType = task['model_type'] as String;
+        final modelId = task['model_id'] as String;
+        await _recomputeModelSyncStatus(modelType, modelId);
+      }
 
-    return result;
+      return result;
+    });
   }
 
   /// Updates a task's retry information.
@@ -346,25 +836,27 @@ class SyncQueueDao {
     int attemptCount,
     String lastError,
   ) async {
-    // Get task info to update model's syncStatus
-    final task = await getItemById(id);
+    return _db.transaction(() async {
+      // Get task info to update model's syncStatus
+      final task = await getItemById(id);
 
-    final result = await updateItem(
-      id: id,
-      nextRetryAt: nextRetryAt,
-      attemptCount: attemptCount,
-      lastError: lastError,
-      status: SyncStatus.pending.name, // Ensure status is pending for retry
-    );
+      final result = await updateItem(
+        id: id,
+        nextRetryAt: nextRetryAt,
+        attemptCount: attemptCount,
+        lastError: lastError,
+        status: SyncStatus.pending.name, // Ensure status is pending for retry
+        clearLeaseExpiresAt: true,
+      );
 
-    // Update the model's syncStatus to 'pending'
-    if (task != null && result > 0) {
-      final modelType = task['model_type'] as String;
-      final modelId = task['model_id'] as String;
-      await updateModelSyncStatus(modelType, modelId, SyncStatus.pending.name);
-    }
+      if (task != null && result > 0) {
+        final modelType = task['model_type'] as String;
+        final modelId = task['model_id'] as String;
+        await _recomputeModelSyncStatus(modelType, modelId);
+      }
 
-    return result;
+      return result;
+    });
   }
 
   /// Finds sync queue tasks for a specific model type and model ID.
@@ -403,24 +895,8 @@ class SyncQueueDao {
       ],
     );
 
-    // Update model's syncStatus after deletion
-    // Since we deleted all non-dead tasks, status is either 'synced' or 'dead'
     if (result > 0) {
-      // Check if there are any dead tasks left
-      final deadTasks = await _db.customSelect(
-        'SELECT COUNT(*) as count FROM sync_queue_items '
-        'WHERE model_type = ? AND model_id = ? AND status = ?',
-        variables: [
-          Variable.withString(modelType),
-          Variable.withString(modelId),
-          Variable.withString(SyncStatus.dead.name),
-        ],
-      ).get();
-
-      final hasDeadTasks = (deadTasks.first.data['count'] as int) > 0;
-      final syncStatus =
-          hasDeadTasks ? SyncStatus.dead.name : SyncStatus.synced.name;
-      await updateModelSyncStatus(modelType, modelId, syncStatus);
+      await _recomputeModelSyncStatus(modelType, modelId);
     }
 
     return result;
@@ -452,11 +928,8 @@ class SyncQueueDao {
       variables: variables,
     );
 
-    // Update model's syncStatus after deletion
-    // Since there's only one task per model, if we deleted it,
-    // status becomes 'synced'
     if (result > 0) {
-      await updateModelSyncStatus(modelType, modelId, SyncStatus.synced.name);
+      await _recomputeModelSyncStatus(modelType, modelId);
     }
 
     return result;
@@ -564,64 +1037,141 @@ class SyncQueueDao {
     String? headers,
     String? extra,
   }) async {
-    // Check what operations exist for this model
-    final existingTasks = await getTasksForModelId(modelType, modelId);
+    return _db.transaction(() async {
+      // Purge stale 'dead' rows for this model so an old dead DELETE never
+      // blocks scheduling a fresh DELETE.
+      await _db.customUpdate(
+        'DELETE FROM sync_queue_items '
+        'WHERE model_type = ? AND model_id = ? AND status = ?',
+        variables: [
+          Variable.withString(modelType),
+          Variable.withString(modelId),
+          Variable.withString(SyncStatus.dead.name),
+        ],
+      );
 
-    bool hasCreate = false;
-    bool hasUpdate = false;
-    bool hasDelete = false;
+      // Check active (status != 'dead') operations for this model.
+      final existingTasks = await getTasksForModelId(modelType, modelId);
 
-    for (final task in existingTasks) {
-      final operation = task['op'] as String;
-      switch (operation) {
-        case 'create':
-          hasCreate = true;
-          break;
-        case 'update':
-          hasUpdate = true;
-          break;
-        case 'delete':
-          hasDelete = true;
-          break;
+      Map<String, dynamic>? createTask;
+      bool hasUpdate = false;
+      bool hasDelete = false;
+
+      for (final task in existingTasks) {
+        final operation = task['op'] as String;
+        switch (operation) {
+          case 'create':
+            createTask = task;
+            break;
+          case 'update':
+            hasUpdate = true;
+            break;
+          case 'delete':
+            hasDelete = true;
+            break;
+        }
       }
-    }
 
-    if (hasDelete) {
-      // DELETE already exists, do nothing
-      return {
-        'action': 'delete_already_exists',
-        'deleted_records': 0,
-        'created_delete_id': null,
-      };
-    }
+      if (hasDelete) {
+        // Active DELETE already exists, do nothing.
+        return {
+          'action': 'delete_already_exists',
+          'deleted_records': 0,
+          'created_delete_id': null,
+        };
+      }
 
-    if (hasCreate) {
-      // Model never existed in API, just remove CREATE
-      final deletedCount = await deleteTasksForModelIdAndOperations(
-        modelType,
-        modelId,
-        [
-          SyncOperation.create.name,
-          SyncOperation.update.name
-        ], // Remove both CREATE and any UPDATE
-      );
-      return {
-        'action': 'removed_create',
-        'deleted_records': deletedCount,
-        'created_delete_id': null,
-      };
-    }
+      if (createTask != null) {
+        final createStatus = createTask['status'] as String?;
+        if (createStatus == SyncStatus.processing.name) {
+          // Active CREATE is currently in flight (active lease): convert it
+          // in-place to a deferred DELETE with revision + 1 while preserving
+          // status='processing' and lease_expires_at so
+          // completeTaskIfRevisionMatches will schedule DELETE once POST ends.
+          final createId = createTask['id'] as int;
+          await _db.customUpdate(
+            'UPDATE sync_queue_items '
+            'SET op = ?, payload = ?, revision = revision + 1, '
+            'temporary_client_id = NULL, attempt_count = 0, '
+            'next_retry_at = NULL, last_error = NULL, '
+            'headers = COALESCE(?, headers), extra = COALESCE(?, extra), '
+            'idempotency_key = COALESCE(?, idempotency_key) '
+            'WHERE id = ?',
+            variables: [
+              Variable.withString(SyncOperation.delete.name),
+              Variable.withString(payload),
+              headers != null
+                  ? Variable.withString(headers)
+                  : const Variable(null),
+              extra != null
+                  ? Variable.withString(extra)
+                  : const Variable(null),
+              idempotencyKey != null
+                  ? Variable.withString(idempotencyKey)
+                  : const Variable(null),
+              Variable.withInt(createId),
+            ],
+          );
+          await _recomputeModelSyncStatus(modelType, modelId);
+          return {
+            'action': 'converted_processing_create_to_delete',
+            'deleted_records': 0,
+            'created_delete_id': createId,
+          };
+        }
 
-    if (hasUpdate) {
-      // Model exists in API with pending updates, replace with DELETE
-      final deletedCount = await deleteTasksForModelIdAndOperations(
-        modelType,
-        modelId,
-        [SyncOperation.update.name],
-      );
+        // Pending CREATE (never sent to API): remove CREATE & UPDATE rows.
+        final deletedCount = await deleteTasksForModelIdAndOperations(
+          modelType,
+          modelId,
+          [
+            SyncOperation.create.name,
+            SyncOperation.update.name,
+          ],
+        );
+        return {
+          'action': 'removed_create',
+          'deleted_records': deletedCount,
+          'created_delete_id': null,
+        };
+      }
+
+      if (hasUpdate) {
+        // Model exists in API with pending updates, replace with DELETE
+        final deletedCount = await deleteTasksForModelIdAndOperations(
+          modelType,
+          modelId,
+          [SyncOperation.update.name],
+        );
+
+        if (scheduleDelete) {
+          // Create DELETE operation
+          final deleteId = await insertItem(
+            modelType: modelType,
+            modelId: modelId,
+            payload: payload,
+            operation: SyncOperation.delete.name,
+            idempotencyKey: idempotencyKey,
+            headers: headers,
+            extra: extra,
+          );
+
+          return {
+            'action': 'replaced_update_with_delete',
+            'deleted_records': deletedCount,
+            'created_delete_id': deleteId,
+          };
+        }
+
+        return {
+          'action': 'cleared_update',
+          'deleted_records': deletedCount,
+          'created_delete_id': null,
+        };
+      }
 
       if (scheduleDelete) {
-        // Create DELETE operation
+        // No pending operations, model exists in API, create DELETE
         final deleteId = await insertItem(
           modelType: modelType,
           modelId: modelId,
@@ -633,43 +1183,18 @@ class SyncQueueDao {
         );
 
         return {
-          'action': 'replaced_update_with_delete',
-          'deleted_records': deletedCount,
+          'action': 'created_delete',
+          'deleted_records': 0,
           'created_delete_id': deleteId,
         };
       }
 
       return {
-        'action': 'cleared_update',
-        'deleted_records': deletedCount,
+        'action': 'cleared_no_operations',
+        'deleted_records': 0,
         'created_delete_id': null,
       };
-    }
-
-    if (scheduleDelete) {
-      // No pending operations, model exists in API, create DELETE
-      final deleteId = await insertItem(
-        modelType: modelType,
-        modelId: modelId,
-        payload: payload,
-        operation: SyncOperation.delete.name,
-        idempotencyKey: idempotencyKey,
-        headers: headers,
-        extra: extra,
-      );
-
-      return {
-        'action': 'created_delete',
-        'deleted_records': 0,
-        'created_delete_id': deleteId,
-      };
-    }
-
-    return {
-      'action': 'cleared_no_operations',
-      'deleted_records': 0,
-      'created_delete_id': null,
-    };
+    });
   }
 
   /// Converts model type to table name using naming convention.
@@ -686,29 +1211,78 @@ class SyncQueueDao {
         : pluralSnakeCase;
   }
 
+  /// Recomputes and persists the aggregated `sync_status` for
+  /// `(modelType, modelId)` using strict priority:
+  /// `dead > processing > pending > synced`.
+  Future<void> recomputeModelSyncStatus(
+    String modelType,
+    String modelId,
+  ) =>
+      _recomputeModelSyncStatus(modelType, modelId);
+
+  Future<void> _recomputeModelSyncStatus(
+    String modelType,
+    String modelId,
+  ) async {
+    final rows = await _db.customSelect(
+      'SELECT status, COUNT(1) AS cnt FROM sync_queue_items '
+      'WHERE model_type = ? AND model_id = ? GROUP BY status',
+      variables: [
+        Variable.withString(modelType),
+        Variable.withString(modelId),
+      ],
+    ).get();
+
+    final statuses = <String>{};
+    for (final row in rows) {
+      if ((row.read<int>('cnt')) > 0) {
+        statuses.add(row.read<String>('status'));
+      }
+    }
+
+    final String computed;
+    if (statuses.contains(SyncStatus.dead.name)) {
+      computed = SyncStatus.dead.name;
+    } else if (statuses.contains(SyncStatus.processing.name)) {
+      computed = SyncStatus.processing.name;
+    } else if (statuses.contains(SyncStatus.pending.name)) {
+      computed = SyncStatus.pending.name;
+    } else {
+      computed = SyncStatus.synced.name;
+    }
+
+    await updateModelSyncStatus(modelType, modelId, computed);
+  }
+
   /// Updates the syncStatus field in the model table.
   ///
-  /// This method directly updates the model's syncStatus field in its table
-  /// with the provided status value and manually notifies Drift about the
-  /// table changes to trigger reactive streams.
-  ///
-  /// [modelType] The type of the model (e.g., 'User', 'Post')
-  /// [modelId] The ID of the model instance
-  /// [syncStatus] The sync status to set ('pending', 'synced', 'dead')
+  /// Uses [DriftTableSchemaHelper] to validate table and column identifiers
+  /// before executing SQL. Safely skips the update if the table does not exist
+  /// (e.g., in minimal test databases).
   Future<void> updateModelSyncStatus(
     String modelType,
     String modelId,
     String syncStatus,
   ) async {
-    // Convert model type to table name and use cached table lookup
     final tableName = modelTypeToTableName(modelType);
     try {
-      // Use cached table lookup for better performance
-      final modelTable = _getCachedTable(tableName);
+      final schema = await DriftTableSchemaHelper.resolveTable(_db, tableName);
+      if (schema == null ||
+          !schema.hasColumn('sync_status') ||
+          !schema.hasColumn('id')) {
+        _log.fine(
+          'Skipping syncStatus update: table "$tableName" or required columns '
+          'not found for $modelType ($modelId)',
+        );
+        return;
+      }
 
-      // Use cached table for reactive updates
+      final modelTable = _getCachedTable(schema.tableName);
+      final quotedTable =
+          DriftTableSchemaHelper.quoteIdentifier(schema.tableName);
+
       await _db.customUpdate(
-        'UPDATE $tableName SET sync_status = ? WHERE id = ?',
+        'UPDATE $quotedTable SET sync_status = ? WHERE id = ?',
         variables: [
           Variable.withString(syncStatus),
           Variable.withString(modelId),
@@ -716,15 +1290,6 @@ class SyncQueueDao {
         updates: modelTable != null ? {modelTable} : null,
         updateKind: modelTable != null ? UpdateKind.update : null,
       );
-
-      if (modelTable == null) {
-        // Fallback: update without reactive notifications
-        // This happens in tests or when tables are not properly registered
-        _log.fine(
-          'Table $tableName not found in cache, using fallback update for '
-          '$modelType with ID $modelId',
-        );
-      }
     } catch (e, stack) {
       _log.severe(
         'Failed to update syncStatus for $modelType with ID $modelId '
@@ -755,44 +1320,46 @@ class SyncQueueDao {
     String? headers,
     String? extra,
   }) async {
-    final itemId = await _db.customInsert(
-      '''
-      INSERT INTO sync_queue_items (
-        model_type, model_id, payload, op, temporary_client_id, 
-        id_negotiation_status, attempt_count, last_error, 
-        next_retry_at, idempotency_key, status, created_at, headers, extra
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ''',
-      variables: [
-        Variable.withString(modelType),
-        Variable.withString(modelId),
-        Variable.withString(payload),
-        Variable.withString(operation),
-        temporaryClientId != null
-            ? Variable.withString(temporaryClientId)
-            : const Variable(null),
-        Variable.withString(idNegotiationStatus),
-        Variable.withInt(attemptCount),
-        lastError != null
-            ? Variable.withString(lastError)
-            : const Variable(null),
-        nextRetryAt != null
-            ? Variable.withDateTime(nextRetryAt)
-            : const Variable(null),
-        idempotencyKey != null
-            ? Variable.withString(idempotencyKey)
-            : const Variable(null),
-        Variable.withString(status),
-        Variable.withDateTime(DateTime.now().toUtc()),
-        headers != null ? Variable.withString(headers) : const Variable(null),
-        extra != null ? Variable.withString(extra) : const Variable(null),
-      ],
-    );
+    return _db.transaction(() async {
+      final itemId = await _db.customInsert(
+        '''
+        INSERT INTO sync_queue_items (
+          model_type, model_id, payload, op, temporary_client_id, 
+          id_negotiation_status, attempt_count, last_error, 
+          next_retry_at, idempotency_key, status, created_at, headers, extra
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''',
+        variables: [
+          Variable.withString(modelType),
+          Variable.withString(modelId),
+          Variable.withString(payload),
+          Variable.withString(operation),
+          temporaryClientId != null
+              ? Variable.withString(temporaryClientId)
+              : const Variable(null),
+          Variable.withString(idNegotiationStatus),
+          Variable.withInt(attemptCount),
+          lastError != null
+              ? Variable.withString(lastError)
+              : const Variable(null),
+          nextRetryAt != null
+              ? Variable.withDateTime(nextRetryAt)
+              : const Variable(null),
+          idempotencyKey != null
+              ? Variable.withString(idempotencyKey)
+              : const Variable(null),
+          Variable.withString(status),
+          Variable.withDateTime(DateTime.now().toUtc()),
+          headers != null ? Variable.withString(headers) : const Variable(null),
+          extra != null ? Variable.withString(extra) : const Variable(null),
+        ],
+      );
 
-    // Update the model's syncStatus to reflect the new sync queue entry
-    await updateModelSyncStatus(modelType, modelId, status);
+      // Update the model's syncStatus to reflect the new sync queue entry
+      await _recomputeModelSyncStatus(modelType, modelId);
 
-    return itemId;
+      return itemId;
+    });
   }
 
   /// Updates all references to an old ID with a new ID after server ID
@@ -825,10 +1392,17 @@ class SyncQueueDao {
 
       // 2. Update the model table record
       final tableName = modelTypeToTableName(modelType);
-      final modelTable = _getCachedTable(tableName);
+      final schema = await DriftTableSchemaHelper.requireTableAndColumns(
+        _db,
+        tableName,
+        ['id'],
+      );
+      final quotedTable =
+          DriftTableSchemaHelper.quoteIdentifier(schema.tableName);
+      final modelTable = _getCachedTable(schema.tableName);
 
       await _db.customUpdate(
-        'UPDATE $tableName SET id = ? WHERE id = ?',
+        'UPDATE $quotedTable SET id = ? WHERE id = ?',
         variables: [
           Variable.withString(newId),
           Variable.withString(oldId),

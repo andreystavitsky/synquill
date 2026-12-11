@@ -140,14 +140,14 @@ class MockPlainModelApiAdapter extends ApiAdapterBase<PlainModel> {
     // Check for persistent failure for specific model ID
     if (modelId != null && _persistentFailureModelIds.contains(modelId)) {
       final reason = _persistentFailureReason ?? 'Persistent mock failure';
-      throw SynquillStorageException(reason);
+      throw NetworkException(reason);
     }
 
     if (_shouldFailNext) {
       _shouldFailNext = false;
       final reason = _nextFailureReason ?? 'Mock failure';
       _nextFailureReason = null;
-      throw SynquillStorageException(reason);
+      throw NetworkException(reason);
     }
   }
 

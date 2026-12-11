@@ -235,6 +235,10 @@ mixin RepositoryQueryOperations<T extends SynquillDataModel<T>>
         break;
     }
 
+    if (watchRemote) {
+      ensureRealtimeSupported();
+    }
+
     return _watchOneFollowingIdChanges(
       id,
       queryParams: queryParams,
@@ -281,8 +285,10 @@ mixin RepositoryQueryOperations<T extends SynquillDataModel<T>>
       currentId = nextId;
       final version = ++bindVersion;
       final previousWatch = activeWatch;
-      activeWatch = null;
       await previousWatch?.cancel();
+      if (identical(activeWatch, previousWatch)) {
+        activeWatch = null;
+      }
       if (cancelled || version != bindVersion) return;
 
       activeWatch = streamForId(nextId).listen(
@@ -406,21 +412,32 @@ mixin RepositoryQueryOperations<T extends SynquillDataModel<T>>
             'Remote fetch successful. Got ${remoteItems.length} items. '
             'Updating local cache.',
           );
-          await updateLocalCache(remoteItems); // Handles empty list correctly
+          if (remoteItems.isEmpty) {
+            await _clearNonPendingLocalCacheIfFullCollection(queryParams);
+          }
+          await updateLocalCache(remoteItems);
           // Fetch from local to get filtered results (excluding items with
           // pending sync operations)
 
           results = await fetchAllFromLocalWithoutPendingSyncOps(
             queryParams: queryParams,
           );
+        } on ApiExceptionNotFound catch (e, stackTrace) {
+          log.warning(
+            'Remote API returned 404 Not Found for findAll($T); '
+            'preserving local cache and rethrowing.',
+            e,
+            stackTrace,
+          );
+          rethrow;
         } on ApiExceptionGone catch (e, stackTrace) {
-          // 204 for a list endpoint implies no items match the query.
           log.fine(
             'No content for query in remote API (410). '
             'Clearing relevant local cache.',
             e,
             stackTrace,
           );
+          await _clearNonPendingLocalCacheIfFullCollection(queryParams);
           await updateLocalCache([]);
           results = [];
         } catch (e, stackTrace) {
@@ -619,22 +636,25 @@ mixin RepositoryQueryOperations<T extends SynquillDataModel<T>>
             'Async remote fetch for all $T (localThenRemote) '
             'completed with ${remoteItems.length} items. Updating cache.',
           );
+          if (remoteItems.isEmpty) {
+            await _clearNonPendingLocalCacheIfFullCollection(queryParams);
+          }
           await updateLocalCache(remoteItems);
         } on ApiExceptionNotFound catch (fetchError, fetchStackTrace) {
-          log.fine(
-            'Async remote fetch for all $T (localThenRemote) found '
-            'no items or no content. Clearing local cache.',
+          log.warning(
+            'Async remote fetch for all $T (localThenRemote) returned 404 '
+            'Not Found; preserving local cache.',
             fetchError,
             fetchStackTrace,
           );
-          await updateLocalCache([]);
         } on ApiExceptionGone catch (fetchError, fetchStackTrace) {
           log.fine(
             'Async remote fetch for all $T (localThenRemote) found '
-            'no items or no content. Clearing local cache.',
+            'no items or no content (410). Clearing local cache if full query.',
             fetchError,
             fetchStackTrace,
           );
+          await _clearNonPendingLocalCacheIfFullCollection(queryParams);
           await updateLocalCache([]);
         } catch (fetchError, fetchStackTrace) {
           log.fine(
@@ -665,5 +685,22 @@ mixin RepositoryQueryOperations<T extends SynquillDataModel<T>>
         );
       }),
     );
+  }
+
+  /// Clears local rows that have no pending sync operations, ONLY when
+  /// [queryParams] represents an unfiltered, unpaginated full-collection query.
+  Future<void> _clearNonPendingLocalCacheIfFullCollection(
+    QueryParams? queryParams,
+  ) async {
+    final isFullCollection = queryParams == null ||
+        (queryParams.filters.isEmpty && queryParams.pagination == null);
+    if (!isFullCollection) {
+      return;
+    }
+
+    final nonPendingItems = await fetchAllFromLocalWithoutPendingSyncOps();
+    for (final item in nonPendingItems) {
+      await removeFromLocalIfExists(item.id);
+    }
   }
 }

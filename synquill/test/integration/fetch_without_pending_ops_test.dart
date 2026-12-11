@@ -19,12 +19,14 @@ void main() {
   group('fetchAllFromLocalWithoutPendingSyncOps Integration Tests', () {
     late SynquillDatabase database;
     late Logger logger;
+    late Level previousLogLevel;
     late MockPlainModelApiAdapter mockApiAdapter;
     late _TestRepo repo;
 
     setUp(() async {
       database = SynquillDatabase(NativeDatabase.memory());
       logger = Logger('FetchWithoutPendingTest');
+      previousLogLevel = Logger.root.level;
       Logger.root.level = Level.ALL;
 
       DatabaseProvider.setInstance(database);
@@ -53,6 +55,7 @@ void main() {
       await database.close();
       SynquillRepositoryProvider.reset();
       DatabaseProvider.reset();
+      Logger.root.level = previousLogLevel;
     });
 
     // -----------------------------------------------------------------------
@@ -205,6 +208,98 @@ void main() {
       // Assert: both returned because the pending op is for a different type
       expect(result.length, equals(2));
       expect(result.map((m) => m.id).toSet(), equals({'a', 'b'}));
+    });
+
+    // -----------------------------------------------------------------------
+
+    test('tryGetAllWithoutPendingSyncOps uses SQL NOT EXISTS and respects '
+        'queryParams', () async {
+      await repo.saveToLocal(PlainModel(id: 'a', name: 'Alpha', value: 1));
+      await repo.saveToLocal(PlainModel(id: 'b', name: 'Beta', value: 2));
+      await repo.saveToLocal(PlainModel(id: 'c', name: 'Gamma', value: 3));
+
+      final syncQueueDao = SyncQueueDao(database);
+      await syncQueueDao.insertItem(
+        modelId: 'a',
+        modelType: 'PlainModel',
+        payload: '{"id":"a","name":"Alpha","value":1}',
+        operation: 'create',
+        idempotencyKey: 'key-not-exists-a',
+      );
+      final deadTaskId = await syncQueueDao.insertItem(
+        modelId: 'b',
+        modelType: 'PlainModel',
+        payload: '{"id":"b","name":"Beta","value":2}',
+        operation: 'update',
+        idempotencyKey: 'key-not-exists-b-dead',
+      );
+      await syncQueueDao.markTaskAsDead(deadTaskId, 'permanent failure');
+
+      final dao = PlainModelDao(database);
+      final queryFuture = dao.tryGetAllWithoutPendingSyncOps(
+        queryParams: const QueryParams(
+          sorts: [
+            SortCondition(
+              field: PlainModelFields.value,
+              direction: SortDirection.descending,
+            ),
+          ],
+          pagination: PaginationParams(limit: 1, offset: 0),
+        ),
+      );
+
+      expect(queryFuture, isNotNull);
+      final paged = await queryFuture!;
+      expect(paged.map((m) => m.id).toList(), equals(['c']));
+
+      final allClean = await dao.tryGetAllWithoutPendingSyncOps()!;
+      expect(allClean.map((m) => m.id).toSet(), equals({'b', 'c'}));
+    });
+
+    // -----------------------------------------------------------------------
+
+    test('updateLocalCache ignores dead sync queue rows', () async {
+      // Existing local model with a dead update task should still be updated
+      // from remote cache, while a deleted/missing model with a dead create
+      // task must NOT be recreated.
+      await repo.saveToLocal(
+        PlainModel(id: 'existing-id', name: 'Old Name', value: 1),
+      );
+
+      final syncQueueDao = SyncQueueDao(database);
+      final deadCreateId = await syncQueueDao.insertItem(
+        modelId: 'dead-only-id',
+        modelType: 'PlainModel',
+        payload: '{"id":"dead-only-id","name":"Zombie","value":99}',
+        operation: 'create',
+        idempotencyKey: 'key-dead-create',
+      );
+      await syncQueueDao.markTaskAsDead(deadCreateId, 'server rejected');
+
+      final deadUpdateId = await syncQueueDao.insertItem(
+        modelId: 'existing-id',
+        modelType: 'PlainModel',
+        payload: '{"id":"existing-id","name":"Stale Local","value":1}',
+        operation: 'update',
+        idempotencyKey: 'key-dead-update',
+      );
+      await syncQueueDao.markTaskAsDead(deadUpdateId, 'server rejected');
+
+      await repo.updateLocalCache([
+        PlainModel(id: 'existing-id', name: 'Fresh Remote', value: 2),
+      ]);
+
+      final deadModel = await repo.fetchFromLocal('dead-only-id');
+      expect(
+        deadModel,
+        isNull,
+        reason: 'Dead create task must not be recreated by updateLocalCache',
+      );
+
+      final updatedModel = await repo.fetchFromLocal('existing-id');
+      expect(updatedModel, isNotNull);
+      expect(updatedModel!.name, equals('Fresh Remote'));
+      expect(updatedModel.value, equals(2));
     });
   });
 }

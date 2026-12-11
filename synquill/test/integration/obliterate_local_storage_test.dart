@@ -35,11 +35,16 @@ void main() {
 
       // Set up logging
       logger = Logger('ObliterateLocalStorageTest');
+      final previousLogLevel = Logger.root.level;
       Logger.root.level = Level.INFO;
-      Logger.root.onRecord.listen((record) {
+      final logSub = Logger.root.onRecord.listen((record) {
         // Uncomment for debugging:
         // print('[${record.level.name}] ${record.loggerName}: '
         //     '${record.message}');
+      });
+      addTearDown(() async {
+        await logSub.cancel();
+        Logger.root.level = previousLogLevel;
       });
 
       // Set up database provider
@@ -62,8 +67,12 @@ void main() {
         enableInternetMonitoring: false, // Disable for testing
       );
 
-      // Get repository with mock adapter
-      repository = TestPlainModelRepository(database, mockApiAdapter);
+      // Register and get repository with mock adapter
+      SynquillRepositoryProvider.register<PlainModel>(
+        (db) => TestPlainModelRepository(db, mockApiAdapter),
+      );
+      repository = SynquillRepositoryProvider.getFrom<PlainModel>(database)
+          as TestPlainModelRepository;
     });
 
     tearDown(() async {
@@ -141,7 +150,7 @@ void main() {
 
           // Verify sync queue has entries
           final syncQueueDao = SyncQueueDao(database);
-          final syncQueueBeforeObliterate = await syncQueueDao.getDueTasks();
+          final syncQueueBeforeObliterate = await syncQueueDao.getAllItems();
           expect(
             syncQueueBeforeObliterate.length,
             greaterThan(0),
@@ -180,10 +189,14 @@ void main() {
             tasks.add(task);
 
             // Enqueue task (we don't need to track the queue future)
-            unawaited(queueManager.enqueueTask(
-              task,
-              queueType: queueType,
-            ));
+            unawaited(
+              queueManager
+                  .enqueueTask(
+                    task,
+                    queueType: queueType,
+                  )
+                  .catchError((_) {}),
+            );
           }
 
           // Wait for tasks to be queued (but not completed)
@@ -255,7 +268,7 @@ void main() {
           );
 
           // 6b. Verify sync queue is cleared
-          final syncQueueAfterObliterate = await syncQueueDao.getDueTasks();
+          final syncQueueAfterObliterate = await syncQueueDao.getAllItems();
           expect(
             syncQueueAfterObliterate.length,
             equals(0),
@@ -461,7 +474,7 @@ void main() {
           expect(allModels.length, equals(0));
 
           final syncQueueDao = SyncQueueDao(database);
-          final syncTasks = await syncQueueDao.getDueTasks();
+          final syncTasks = await syncQueueDao.getAllItems();
           expect(syncTasks.length, equals(0));
 
           // Call obliterateLocalStorage on empty state
@@ -695,7 +708,7 @@ void main() {
           // Verify sync queue has entries that would be processed by
           // retry executor
           final syncQueueDao = SyncQueueDao(database);
-          final tasksBeforeObliterate = await syncQueueDao.getDueTasks();
+          final tasksBeforeObliterate = await syncQueueDao.getAllItems();
           expect(
             tasksBeforeObliterate.length,
             greaterThan(0),
@@ -710,7 +723,7 @@ void main() {
           await SynquillStorage.instance.obliterateLocalStorage();
 
           // Verify retry executor state is cleared (sync queue is empty)
-          final tasksAfterObliterate = await syncQueueDao.getDueTasks();
+          final tasksAfterObliterate = await syncQueueDao.getAllItems();
           expect(
             tasksAfterObliterate.length,
             equals(0),
@@ -741,7 +754,7 @@ void main() {
           await Future.delayed(const Duration(milliseconds: 100));
 
           expect(
-            (await syncQueueDao.getDueTasks()).map((task) => task['model_id']),
+            (await syncQueueDao.getAllItems()).map((task) => task['model_id']),
             contains('post-obliterate-retry'),
           );
 
@@ -845,12 +858,9 @@ void main() {
 }
 
 void _expectOnlyQueueCancellationErrors(List<Object> errors) {
-  final unexpected =
-      errors.where((error) => error is! QueueCancelledException).toList();
-
   expect(
-    unexpected,
+    errors,
     isEmpty,
-    reason: 'Unexpected unhandled async errors: $unexpected',
+    reason: 'Unexpected unhandled async errors: $errors',
   );
 }

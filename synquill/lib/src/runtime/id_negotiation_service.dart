@@ -20,6 +20,7 @@ enum IdNegotiationStatus {
   failed,
 
   /// Negotiation cancelled - operation aborted
+  @Deprecated('Unused in v1; will be removed in v2.')
   cancelled,
 }
 
@@ -32,9 +33,11 @@ class ServerIdMetadata {
   final IdNegotiationStatus status;
 
   /// When the negotiation was initiated
+  @Deprecated('Unused in v1; will be removed in v2.')
   final DateTime initiatedAt;
 
   /// Number of retry attempts
+  @Deprecated('Unused in v1; will be removed in v2.')
   final int retryCount;
 
   /// Creates a [ServerIdMetadata] instance to track the server ID
@@ -42,7 +45,9 @@ class ServerIdMetadata {
   const ServerIdMetadata({
     required this.temporaryClientId,
     required this.status,
+    @Deprecated('Unused in v1; will be removed in v2.')
     required this.initiatedAt,
+    @Deprecated('Unused in v1; will be removed in v2.')
     this.retryCount = 0,
   });
 
@@ -56,7 +61,9 @@ class ServerIdMetadata {
     return ServerIdMetadata(
       temporaryClientId: temporaryClientId ?? this.temporaryClientId,
       status: status ?? this.status,
+      // ignore: deprecated_member_use_from_same_package
       initiatedAt: initiatedAt ?? this.initiatedAt,
+      // ignore: deprecated_member_use_from_same_package
       retryCount: retryCount ?? this.retryCount,
     );
   }
@@ -66,6 +73,38 @@ class ServerIdMetadata {
 class IdNegotiationService<T extends SynquillDataModel<T>> {
   /// Metadata for models undergoing ID negotiation
   final Map<String, ServerIdMetadata> _serverIdMetadata = {};
+
+  /// Maximum number of `tempId -> serverId` mappings retained in FIFO order.
+  static const int maxTemporaryIdMappings = 1000;
+
+  /// Bounded FIFO mapping from temporary client IDs to assigned server IDs.
+  static final Map<String, String> _temporaryIdMappings = {};
+
+  /// Records a `tempId -> serverId` mapping in bounded FIFO order.
+  static void recordTemporaryIdMapping(String tempId, String serverId) {
+    if (tempId.isEmpty || serverId.isEmpty || tempId == serverId) return;
+    _temporaryIdMappings.remove(tempId);
+    _temporaryIdMappings[tempId] = serverId;
+    while (_temporaryIdMappings.length > maxTemporaryIdMappings) {
+      _temporaryIdMappings.remove(_temporaryIdMappings.keys.first);
+    }
+  }
+
+  /// Resolves [id] to its assigned server ID if a mapping exists, else `null`.
+  static String? resolveTemporaryId(String id) {
+    var current = _temporaryIdMappings[id];
+    if (current == null) return null;
+    final visited = <String>{id};
+    while (_temporaryIdMappings.containsKey(current) && visited.add(current!)) {
+      current = _temporaryIdMappings[current];
+    }
+    return current;
+  }
+
+  /// Clears all recorded `tempId -> serverId` mappings.
+  static void clearTemporaryIdMappings() {
+    _temporaryIdMappings.clear();
+  }
 
   /// Logger for this service
   static final Logger _log = Logger('IdNegotiationService');
@@ -121,11 +160,26 @@ class IdNegotiationService<T extends SynquillDataModel<T>> {
     _serverIdMetadata[model.id] = ServerIdMetadata(
       temporaryClientId: temporaryClientId,
       status: IdNegotiationStatus.pending,
+      // ignore: deprecated_member_use_from_same_package
       initiatedAt: DateTime.now(),
     );
 
     _log.fine('Marked model ${model.id} as temporary with client ID: '
         '$temporaryClientId');
+  }
+
+  /// Marks ID negotiation as completed for [temporaryId] -> [serverId],
+  /// including when the server accepts [temporaryId] unchanged.
+  void completeIdNegotiation(String temporaryId, String serverId) {
+    final existing = _serverIdMetadata.remove(temporaryId);
+    if (existing != null) {
+      _serverIdMetadata[serverId] = existing.copyWith(
+        status: IdNegotiationStatus.completed,
+      );
+    }
+    if (temporaryId != serverId) {
+      recordTemporaryIdMapping(temporaryId, serverId);
+    }
   }
 
   /// Create a new model instance with a different ID
@@ -139,9 +193,14 @@ class IdNegotiationService<T extends SynquillDataModel<T>> {
     final tempClientId = getTemporaryClientId(model);
 
     // Create new instance with server-assigned ID
-    final json = model.toJson();
+    final json = Map<String, dynamic>.from(model.toJson());
     json[idJsonKey] = newId;
     final newModel = model.fromJson(json);
+
+    recordTemporaryIdMapping(model.id, newId);
+    if (tempClientId != null && tempClientId != model.id) {
+      recordTemporaryIdMapping(tempClientId, newId);
+    }
 
     // Transfer metadata to new ID if we had temporary metadata
     // Mark the negotiation as completed, so hasTemporaryId returns false

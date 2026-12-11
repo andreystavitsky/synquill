@@ -121,7 +121,11 @@ void main() {
     });
 
     group('capitalize', () {
+      test('returns empty string for empty input', () {
+        expect(PluralizationUtils.capitalize(''), '');
+      });
       test('capitalizes first letter', () {
+        expect(PluralizationUtils.capitalize('a'), 'A');
         expect(PluralizationUtils.capitalize('test'), 'Test');
         expect(PluralizationUtils.capitalize('tEST'), 'TEST');
       });

@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'package:drift/drift.dart';
 import 'package:logging/logging.dart';
+import 'package:synquill/src/core/date_time_utils.dart';
 import 'package:synquill/src/core/exceptions.dart';
 import 'package:synquill/src/core/model_info_registry_provider.dart';
 import 'package:synquill/src/core/synquill_storage.dart';
+import 'package:synquill/src/drift/drift_table_schema_helper.dart';
 import 'package:synquill/src/drift/sync_queue_dao.dart';
 import 'package:synquill/src/runtime/id_negotiation_service.dart';
 import 'package:synquill_utils/synquill_utils.dart';
@@ -32,6 +34,7 @@ class IdConflictResolver {
   static const int maxRetryAttempts = 3;
 
   /// Timeout duration for ID conflict resolution operations
+  @Deprecated('Unused in v1; will be removed in v2.')
   static const Duration conflictResolutionTimeout = Duration(seconds: 30);
 
   /// Creates a new [IdConflictResolver] instance.
@@ -39,32 +42,44 @@ class IdConflictResolver {
 
   /// Resolves ID conflicts that may occur during server ID negotiation.
   ///
-  /// This method handles several scenarios:
-  /// 1. Proposed server ID already exists locally
-  /// 2. Concurrent ID replacement operations
-  /// 3. Foreign key constraint violations
-  /// 4. Network timeouts during negotiation
-  ///
-  /// Returns the final ID that should be used for the model.
+  /// Uses a linear iterative retry loop (at most [maxRetryAttempts] retries).
   Future<String> resolveIdConflict({
     required String temporaryId,
     required String proposedServerId,
     required String modelType,
     int retryCount = 0,
+    bool allowRetryDelay = true,
   }) async {
-    _log.info(
-      'Resolving ID conflict: $temporaryId -> $proposedServerId '
-      '(attempt ${retryCount + 1}/$maxRetryAttempts)',
-    );
+    for (var attempt = retryCount; attempt <= maxRetryAttempts; attempt++) {
+      _log.info(
+        'Resolving ID conflict: $temporaryId -> $proposedServerId '
+        '(attempt ${attempt + 1}/${maxRetryAttempts + 1})',
+      );
 
-    try {
       // 1. Check if proposed server ID already exists locally
       if (await _idExistsLocally(proposedServerId, modelType)) {
-        return await _handleIdCollision(
+        final collisionResult = await _handleIdCollision(
           temporaryId,
           proposedServerId,
           modelType,
-          retryCount,
+          attempt,
+        );
+        if (collisionResult != null) {
+          return collisionResult;
+        }
+        // Collision with temporary record: wait and continue linear loop
+        if (attempt < maxRetryAttempts) {
+          if (allowRetryDelay) {
+            await Future.delayed(Duration(milliseconds: 50 * (attempt + 1)));
+          }
+          continue;
+        }
+        throw IdConflictException(
+          'Server ID $proposedServerId conflicts with temporary local record '
+          'after $maxRetryAttempts retries.',
+          temporaryId: temporaryId,
+          proposedServerId: proposedServerId,
+          modelType: modelType,
         );
       }
 
@@ -73,24 +88,18 @@ class IdConflictResolver {
         _log.warning(
           'Concurrent operations detected for $temporaryId, waiting...',
         );
-        await Future.delayed(const Duration(milliseconds: 100));
-
-        // Retry after delay
-        if (retryCount < maxRetryAttempts) {
-          return await resolveIdConflict(
-            temporaryId: temporaryId,
-            proposedServerId: proposedServerId,
-            modelType: modelType,
-            retryCount: retryCount + 1,
-          );
-        } else {
-          throw IdConflictException(
-            'Too many concurrent operations for $temporaryId',
-            temporaryId: temporaryId,
-            proposedServerId: proposedServerId,
-            modelType: modelType,
-          );
+        if (attempt < maxRetryAttempts) {
+          if (allowRetryDelay) {
+            await Future.delayed(const Duration(milliseconds: 50));
+          }
+          continue;
         }
+        throw IdConflictException(
+          'Too many concurrent operations for $temporaryId',
+          temporaryId: temporaryId,
+          proposedServerId: proposedServerId,
+          modelType: modelType,
+        );
       }
 
       // 3. Validate foreign key integrity before accepting server ID
@@ -102,70 +111,79 @@ class IdConflictResolver {
 
       // 4. Check for deadlock potential
       if (await _hasDeadlockPotential(
-          temporaryId, proposedServerId, modelType)) {
+        temporaryId,
+        proposedServerId,
+        modelType,
+      )) {
         _log.warning(
           'Deadlock potential detected, using alternative strategy',
         );
-        return await _resolveWithAlternativeStrategy(
-          temporaryId,
-          proposedServerId,
-          modelType,
-          retryCount,
-        );
-      }
-
-      // 5. If all checks pass, return the proposed server ID
-      _log.info('ID conflict resolved: using server ID $proposedServerId');
-      return proposedServerId;
-    } catch (e, stackTrace) {
-      _log.severe(
-        'Error resolving ID conflict for $temporaryId -> $proposedServerId',
-        e,
-        stackTrace,
-      );
-
-      if (retryCount < maxRetryAttempts) {
-        _log.info('Retrying ID conflict resolution...');
-        await Future.delayed(Duration(seconds: 1 << retryCount));
-        return await resolveIdConflict(
+        if (attempt < maxRetryAttempts) {
+          if (allowRetryDelay) {
+            await Future.delayed(Duration(milliseconds: 50 * (attempt + 1)));
+          }
+          continue;
+        }
+        throw IdConflictException(
+          'Cannot resolve deadlock potential for ID replacement',
           temporaryId: temporaryId,
           proposedServerId: proposedServerId,
           modelType: modelType,
-          retryCount: retryCount + 1,
         );
       }
 
-      rethrow;
+      // 5. All checks passed
+      _log.info('ID conflict resolved: using server ID $proposedServerId');
+      return proposedServerId;
     }
+
+    throw IdConflictException(
+      'Unable to resolve ID conflict for $temporaryId -> $proposedServerId',
+      temporaryId: temporaryId,
+      proposedServerId: proposedServerId,
+      modelType: modelType,
+    );
+  }
+
+  Future<String> _requireTableName(String modelType) async {
+    final candidate = PluralizationUtils.toSnakeCasePlural(modelType);
+    final schema = await DriftTableSchemaHelper.resolveTable(_db, candidate);
+    if (schema == null) {
+      throw StateError(
+        'Table "$candidate" for model "$modelType" does not exist in database.',
+      );
+    }
+    return schema.tableName;
   }
 
   /// Checks if the proposed server ID already exists locally.
   Future<bool> _idExistsLocally(String serverId, String modelType) async {
     try {
-      final tableName = PluralizationUtils.toSnakeCase(
-        PluralizationUtils.toCamelCasePlural(modelType),
-      );
+      final tableName = await _requireTableName(modelType);
+      final quotedTable = DriftTableSchemaHelper.quoteIdentifier(tableName);
 
       final result = await _db.customSelect(
-        'SELECT COUNT(*) as count FROM $tableName WHERE id = ?',
+        'SELECT COUNT(*) as count FROM $quotedTable WHERE id = ?',
         variables: [Variable.withString(serverId)],
       ).getSingleOrNull();
 
       final count = result?.data['count'] as int? ?? 0;
       return count > 0;
+    } on StateError {
+      rethrow;
     } catch (e) {
       _log.warning('Error checking if ID exists locally: $e');
-      // If we can't check, assume it doesn't exist to avoid blocking
       return false;
     }
   }
 
-  /// Handles ID collision scenarios.
-  Future<String> _handleIdCollision(
+  /// Handles ID collision scenarios. Returns the resolved ID, or `null` to
+  /// signal the caller's linear retry loop to retry.
+  Future<String?> _handleIdCollision(
     String temporaryId,
     String proposedServerId,
     String modelType,
-    int retryCount,
+    int attempt,
   ) async {
     _log.warning(
       'ID collision detected: $proposedServerId already exists locally',
@@ -179,29 +197,18 @@ class IdConflictResolver {
         'as temporary $temporaryId',
       );
 
-      // Clean up the temporary record
       await _cleanupTemporaryRecord(temporaryId, modelType);
       return proposedServerId;
     }
 
     // Strategy 2: Check if the existing record has a temporary status
-    // (i.e., it might be from another concurrent operation)
-    if (await _isTemporaryRecord(proposedServerId, modelType)) {
+    if (await _isTemporaryRecord(proposedServerId, modelType) &&
+        attempt < maxRetryAttempts) {
       _log.info(
         'Collision with temporary record $proposedServerId, '
         'waiting for resolution...',
       );
-
-      // Wait and retry - the other operation might complete first
-      await Future.delayed(Duration(seconds: 1 << retryCount));
-      if (retryCount < maxRetryAttempts) {
-        return await resolveIdConflict(
-          temporaryId: temporaryId,
-          proposedServerId: proposedServerId,
-          modelType: modelType,
-          retryCount: retryCount + 1,
-        );
-      }
+      return null;
     }
 
     // Strategy 3: Check if we can merge the records
@@ -218,14 +225,12 @@ class IdConflictResolver {
       return mergeResult;
     }
 
-    // Strategy 4: Use alternative ID strategy
-    // (keep temporary, mark as conflict)
+    // Strategy 4: Keep temporary, mark as conflict
     _log.warning(
       'Cannot resolve collision for $proposedServerId, '
       'keeping temporary ID $temporaryId',
     );
 
-    // Mark as conflicted for later resolution
     await _markAsConflicted(temporaryId, proposedServerId, modelType);
 
     throw IdConflictException(
@@ -317,34 +322,43 @@ class IdConflictResolver {
     final foreignKeyField = relation.fieldName;
 
     try {
-      // Check if the proposed server ID would create conflicts
-      final relationColumnName =
-          PluralizationUtils.toSnakeCase(foreignKeyField);
+      final schema =
+          await DriftTableSchemaHelper.resolveTable(_db, sourceTable);
+      if (schema == null) {
+        throw StateError(
+          'Foreign key source table "$sourceTable" does not exist in database.',
+        );
+      }
+      final candidateCol = PluralizationUtils.toSnakeCase(foreignKeyField);
+      if (!schema.hasColumn(candidateCol)) {
+        throw StateError(
+          'Foreign key column "$candidateCol" does not exist on table '
+          '"${schema.tableName}".',
+        );
+      }
+      final quotedTable =
+          DriftTableSchemaHelper.quoteIdentifier(schema.tableName);
+      final quotedCol = DriftTableSchemaHelper.quoteIdentifier(candidateCol);
 
       final conflictCount = await _db.customSelect(
-        '''
-        SELECT COUNT(*) as count FROM $sourceTable 
-        WHERE $relationColumnName = ?
-        ''',
+        'SELECT COUNT(*) as count FROM $quotedTable WHERE $quotedCol = ?',
         variables: [Variable.withString(proposedServerId)],
       ).getSingleOrNull();
 
       final count = conflictCount?.data['count'] as int? ?? 0;
       if (count > 0) {
         _log.warning(
-          'Foreign key conflict detected: $sourceTable.$relationColumnName '
+          'Foreign key conflict detected: ${schema.tableName}.$candidateCol '
           'already has references to $proposedServerId',
         );
-
-        // This might be legitimate if records were created with the server ID
-        // We'll log it but not fail the validation
       }
+    } on StateError {
+      rethrow;
     } catch (e) {
       _log.warning(
         'Failed to validate foreign key relation '
         '$sourceTable.$foreignKeyField: $e',
       );
-      // Continue with other relations even if one fails
     }
   }
 
@@ -393,42 +407,6 @@ class IdConflictResolver {
     }
   }
 
-  /// Resolves conflicts using an alternative strategy.
-  Future<String> _resolveWithAlternativeStrategy(
-    String temporaryId,
-    String proposedServerId,
-    String modelType,
-    int retryCount,
-  ) async {
-    _log.info(
-      'Using alternative resolution strategy for '
-      '$temporaryId -> $proposedServerId',
-    );
-
-    // Strategy: Defer the ID replacement and let other operations
-    // complete first
-    await Future.delayed(Duration(seconds: 2 << retryCount));
-
-    // Check if the conflict situation has improved
-    final hasDeadlock = await _hasDeadlockPotential(
-      temporaryId,
-      proposedServerId,
-      modelType,
-    );
-    if (!hasDeadlock) {
-      return proposedServerId;
-    }
-
-    // If still problematic, generate a unique alternative ID
-    // Note: This is a fallback strategy and may require server API changes
-    throw IdConflictException(
-      'Cannot resolve deadlock potential for ID replacement',
-      temporaryId: temporaryId,
-      proposedServerId: proposedServerId,
-      modelType: modelType,
-    );
-  }
-
   /// Checks if two records represent the same entity.
   Future<bool> _isSameRecord(
     String temporaryId,
@@ -436,17 +414,16 @@ class IdConflictResolver {
     String modelType,
   ) async {
     try {
-      final tableName = PluralizationUtils.toSnakeCase(
-        PluralizationUtils.toCamelCasePlural(modelType),
-      );
+      final tableName = await _requireTableName(modelType);
+      final quotedTable = DriftTableSchemaHelper.quoteIdentifier(tableName);
 
       final tempRecord = await _db.customSelect(
-        'SELECT * FROM $tableName WHERE id = ?',
+        'SELECT * FROM $quotedTable WHERE id = ?',
         variables: [Variable.withString(temporaryId)],
       ).getSingleOrNull();
 
       final existingRecord = await _db.customSelect(
-        'SELECT * FROM $tableName WHERE id = ?',
+        'SELECT * FROM $quotedTable WHERE id = ?',
         variables: [Variable.withString(existingId)],
       ).getSingleOrNull();
 
@@ -457,20 +434,23 @@ class IdConflictResolver {
       // Compare non-ID fields to see if they represent the same entity
       final tempData = Map<String, dynamic>.from(tempRecord.data);
       final existingData = Map<String, dynamic>.from(existingRecord.data);
+      final idJsonKey = ModelInfoRegistryProvider.getIdJsonKey(modelType);
 
       // Remove ID and timestamp fields for comparison
-      tempData.remove('id');
-      tempData.remove('created_at');
-      tempData.remove('updated_at');
-      tempData.remove('sync_status');
+      for (final key in [
+        'id',
+        idJsonKey,
+        'created_at',
+        'updated_at',
+        'sync_status',
+      ]) {
+        tempData.remove(key);
+        existingData.remove(key);
+      }
 
-      existingData.remove('id');
-      existingData.remove('created_at');
-      existingData.remove('updated_at');
-      existingData.remove('sync_status');
-
-      // Deep comparison of remaining fields
       return _deepEquals(tempData, existingData);
+    } on StateError {
+      rethrow;
     } catch (e) {
       _log.warning('Error comparing records: $e');
       return false;
@@ -506,19 +486,19 @@ class IdConflictResolver {
     String modelType,
   ) async {
     try {
-      final tableName = PluralizationUtils.toSnakeCase(
-        PluralizationUtils.toCamelCasePlural(modelType),
-      );
+      final tableName = await _requireTableName(modelType);
+      final quotedTable = DriftTableSchemaHelper.quoteIdentifier(tableName);
 
       await _db.customUpdate(
-        'DELETE FROM $tableName WHERE id = ?',
+        'DELETE FROM $quotedTable WHERE id = ?',
         variables: [Variable.withString(temporaryId)],
       );
 
       _log.fine('Cleaned up temporary record $temporaryId from $tableName');
+    } on StateError {
+      rethrow;
     } catch (e) {
       _log.warning('Failed to cleanup temporary record $temporaryId: $e');
-      // Non-critical error, continue operation
     }
   }
 
@@ -555,15 +535,16 @@ class IdConflictResolver {
       _log.fine('Attempting record merge: $temporaryId -> $existingId');
 
       // Get both records for comparison
-      final tableName = PluralizationUtils.toSnakeCasePlural(modelType);
+      final tableName = await _requireTableName(modelType);
+      final quotedTable = DriftTableSchemaHelper.quoteIdentifier(tableName);
 
       final tempRecord = await _db.customSelect(
-        'SELECT * FROM $tableName WHERE id = ?',
+        'SELECT * FROM $quotedTable WHERE id = ?',
         variables: [Variable.withString(temporaryId)],
       ).getSingleOrNull();
 
       final existingRecord = await _db.customSelect(
-        'SELECT * FROM $tableName WHERE id = ?',
+        'SELECT * FROM $quotedTable WHERE id = ?',
         variables: [Variable.withString(existingId)],
       ).getSingleOrNull();
 
@@ -577,52 +558,11 @@ class IdConflictResolver {
 
       _log.fine('Found both records for merge comparison');
 
-      // Check if records can be merged (similar created_at, same key fields)
       final tempData = tempRecord.data;
       final existingData = existingRecord.data;
 
-      _log.fine(
-        'Temp record: name="${tempData['name']}", '
-        'desc="${tempData['description']}"',
-      );
-      _log.fine(
-        'Existing record: name="${existingData['name']}", '
-        'desc="${existingData['description']}"',
-      );
-
-      // Parse created_at from whatever form it's in (DateTime, int, String)
-      DateTime? tempCreatedAt;
-      DateTime? existingCreatedAt;
-
-      // Handle temporary record created_at
-      if (tempData['created_at'] is DateTime) {
-        tempCreatedAt = tempData['created_at'] as DateTime;
-      } else if (tempData['created_at'] is int) {
-        final timestamp = tempData['created_at'] as int;
-        tempCreatedAt = DateTime.fromMillisecondsSinceEpoch(timestamp);
-      } else if (tempData['created_at'] is String) {
-        try {
-          tempCreatedAt = DateTime.parse(tempData['created_at'] as String);
-        } catch (_) {
-          tempCreatedAt = null;
-        }
-      }
-
-      // Handle existing record created_at
-      if (existingData['created_at'] is DateTime) {
-        existingCreatedAt = existingData['created_at'] as DateTime;
-      } else if (existingData['created_at'] is int) {
-        final timestamp = existingData['created_at'] as int;
-        existingCreatedAt = DateTime.fromMillisecondsSinceEpoch(timestamp);
-      } else if (existingData['created_at'] is String) {
-        try {
-          existingCreatedAt = DateTime.parse(
-            existingData['created_at'] as String,
-          );
-        } catch (_) {
-          existingCreatedAt = null;
-        }
-      }
+      final tempCreatedAt = parseDriftDateTime(tempData['created_at']);
+      final existingCreatedAt = parseDriftDateTime(existingData['created_at']);
 
       if (tempCreatedAt != null && existingCreatedAt != null) {
         _log.fine(
@@ -635,15 +575,14 @@ class IdConflictResolver {
             'Temporary record is newer, merging into existing record',
           );
 
-          // Update existing record with temporary record's data
           await _mergeRecordData(
             tableName,
             existingId,
             tempData,
             existingData,
+            modelType,
           );
 
-          // Clean up temporary record
           await _cleanupTemporaryRecord(temporaryId, modelType);
 
           _log.fine(
@@ -664,6 +603,8 @@ class IdConflictResolver {
       }
 
       return null;
+    } on StateError {
+      rethrow;
     } catch (e) {
       _log.warning('Error attempting record merge: $e');
       return null;
@@ -676,9 +617,18 @@ class IdConflictResolver {
     String targetId,
     Map<String, dynamic> tempData,
     Map<String, dynamic> existingData,
+    String modelType,
   ) async {
     try {
-      // Build update query for non-null fields from temporary record
+      final schema =
+          await DriftTableSchemaHelper.resolveTable(_db, tableName);
+      if (schema == null) {
+        throw StateError('Table "$tableName" does not exist in database.');
+      }
+      final quotedTable =
+          DriftTableSchemaHelper.quoteIdentifier(schema.tableName);
+      final idJsonKey = ModelInfoRegistryProvider.getIdJsonKey(modelType);
+
       final updateFields = <String>[];
       final updateValues = <Variable>[];
 
@@ -686,28 +636,43 @@ class IdConflictResolver {
         final key = entry.key;
         final value = entry.value;
 
-        // Skip ID and system fields
-        if (key == 'id' || key == 'created_at' || key == 'sync_status') {
+        // Skip ID and system fields (do not overwrite updated_at with an older
+        // value from tempData).
+        if (key == 'id' ||
+            key == idJsonKey ||
+            key == 'created_at' ||
+            key == 'updated_at' ||
+            key == 'sync_status') {
           continue;
         }
 
-        // Only update if temporary has non-null value and it's different
         if (value != null && value != existingData[key]) {
-          updateFields.add('$key = ?');
-          updateValues.add(Variable.withString(value.toString()));
+          if (!schema.hasColumn(key)) continue;
+          final quotedCol = DriftTableSchemaHelper.quoteIdentifier(key);
+          updateFields.add('$quotedCol = ?');
+          updateValues.add(_toTypedVariable(value));
         }
       }
 
       if (updateFields.isNotEmpty) {
-        // Update updated_at timestamp
-        updateFields.add('updated_at = ?');
-        updateValues.add(Variable.withDateTime(DateTime.now().toUtc()));
+        if (schema.hasColumn('updated_at')) {
+          final now = DateTime.now().toUtc();
+          final existingUpdatedAt =
+              parseDriftDateTime(existingData['updated_at']);
+          final monotonicUpdatedAt = existingUpdatedAt != null &&
+                  existingUpdatedAt.isAfter(now)
+              ? existingUpdatedAt
+              : now;
+          updateFields.add(
+            '${DriftTableSchemaHelper.quoteIdentifier('updated_at')} = ?',
+          );
+          updateValues.add(Variable.withDateTime(monotonicUpdatedAt));
+        }
 
-        // Add WHERE clause
         updateValues.add(Variable.withString(targetId));
 
         await _db.customUpdate(
-          'UPDATE $tableName SET ${updateFields.join(', ')} WHERE id = ?',
+          'UPDATE $quotedTable SET ${updateFields.join(', ')} WHERE id = ?',
           variables: updateValues,
         );
 
@@ -717,6 +682,15 @@ class IdConflictResolver {
       _log.warning('Error merging record data: $e');
       rethrow;
     }
+  }
+
+  Variable _toTypedVariable(Object value) {
+    if (value is int) return Variable.withInt(value);
+    if (value is double) return Variable.withReal(value);
+    if (value is bool) return Variable.withBool(value);
+    if (value is DateTime) return Variable.withDateTime(value);
+    if (value is Uint8List) return Variable.withBlob(value);
+    return Variable.withString(value.toString());
   }
 
   /// Marks a record as conflicted for later manual resolution.

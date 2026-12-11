@@ -181,10 +181,9 @@ void main() {
       }, (error, _) => capturedErrors.add(error));
 
       expect(
-        capturedErrors.where(
-          (error) => error.runtimeType.toString() != 'QueueCancelledException',
-        ),
+        capturedErrors,
         isEmpty,
+        reason: 'Unexpected unhandled errors: $capturedErrors',
       );
     });
 

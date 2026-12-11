@@ -18,6 +18,7 @@ class FileAggregator {
     buffer.writeln();
 
     // Imports
+    buffer.writeln('import \'dart:async\';');
     buffer.writeln('import \'package:logging/logging.dart\';');
     buffer.writeln('import \'package:synquill/synquill_contracts.dart\';');
     buffer.writeln('import \'package:synquill/synquill_rest.dart\';');
@@ -60,7 +61,8 @@ class FileAggregator {
         }
       }
     }
-    for (final aggregatedImport in aggregatedImports) {
+    final sortedImports = aggregatedImports.toList()..sort();
+    for (final aggregatedImport in sortedImports) {
       buffer.writeln('import \'$aggregatedImport\';');
     }
 
@@ -89,6 +91,7 @@ class FileAggregator {
     buffer.writeln();
 
     // Imports
+    buffer.writeln('import \'dart:async\';');
     buffer.writeln('import \'package:logging/logging.dart\';');
     buffer.writeln('import \'package:synquill/synquill_contracts.dart\';');
     buffer.writeln('import \'package:synquill/synquill_drift.dart\';');

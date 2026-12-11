@@ -418,13 +418,13 @@ await SynquillStorage.init(
 ```dart
 @SynquillDatabaseVersion(4)
 final database = SynquillDatabase(
-  LazyDatabase(() => driftDatabase(
+  driftDatabase(
     name: 'synced_storage.db',
     native: DriftNativeOptions(
       shareAcrossIsolates: true,
       databaseDirectory: getApplicationSupportDirectory,
     ),
-  )),
+  ),
   onCustomMigration: _performMigration,
   onDatabaseCreated: _setupInitialData,
 );

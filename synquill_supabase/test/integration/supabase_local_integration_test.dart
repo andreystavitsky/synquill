@@ -542,6 +542,28 @@ Future<Map<String, dynamic>> _adminRow(String table, String id) async {
   return rows.single;
 }
 
+/// Polls [predicate] until it returns `true` or [timeout] elapses.
+Future<void> _waitFor(
+  bool Function() predicate, {
+  required String description,
+  List<Object>? subscriptionErrors,
+  Duration timeout = const Duration(seconds: 20),
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (DateTime.now().isBefore(deadline)) {
+    final errors = subscriptionErrors;
+    if (errors != null && errors.isNotEmpty) {
+      fail(
+        'Realtime subscription failed while waiting for $description: '
+        '${errors.first}',
+      );
+    }
+    if (predicate()) return;
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+  fail('Timed out waiting for $description.');
+}
+
 /// Polls [events] until an event of [type] for [id] arrives.
 Future<RealtimeEvent<ItemModel>> _waitForEvent(
   List<RealtimeEvent<ItemModel>> events,
@@ -1421,6 +1443,7 @@ void main() {
     group('scenario 7 – realtime', () {
       test('subscribeEvents receives created, updated and deleted', () async {
         final id = '$_runId-realtime';
+        final otherId = '$_runId-realtime-other';
         final allEvents = <RealtimeEvent<ItemModel>>[];
         final filteredEvents = <RealtimeEvent<ItemModel>>[];
         final subscriptionErrors = <Object>[];
@@ -1441,9 +1464,56 @@ void main() {
           await filteredSubscription.cancel();
         });
 
-        // Give both channels time to complete the WebSocket handshake and join
+        // Wait for both channels to finish the WebSocket handshake and join
         // the Postgres changes topic before mutating anything.
-        await Future<void>.delayed(const Duration(seconds: 3));
+        await _waitFor(
+          () =>
+              _clientA.realtime.isConnected &&
+              _clientA.realtime.channels.length >= 2,
+          description: 'realtime socket to connect and register both channels',
+          subscriptionErrors: subscriptionErrors,
+        );
+
+        // Mutate an unrelated row first so the filtered subscription must
+        // actively exclude events for `otherId` while `allEvents` observes
+        // them.
+        await _itemsA.createOne(
+          ItemModel(
+            id: otherId,
+            ownerId: _userAId!,
+            title: 'other-created',
+            priority: 1,
+          ),
+        );
+        await _waitForEvent(
+          allEvents,
+          RealtimeEventType.created,
+          otherId,
+          subscriptionErrors: subscriptionErrors,
+        );
+
+        await _itemsA.updateOne(
+          ItemModel(
+            id: otherId,
+            ownerId: _userAId!,
+            title: 'other-updated',
+            priority: 2,
+          ),
+        );
+        await _waitForEvent(
+          allEvents,
+          RealtimeEventType.updated,
+          otherId,
+          subscriptionErrors: subscriptionErrors,
+        );
+
+        await _itemsA.deleteOne(otherId);
+        await _waitForEvent(
+          allEvents,
+          RealtimeEventType.deleted,
+          otherId,
+          subscriptionErrors: subscriptionErrors,
+        );
 
         final created = await _itemsA.createOne(
           ItemModel(

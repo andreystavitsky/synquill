@@ -395,20 +395,66 @@ void main() {
       );
     });
 
-    test('rejects empty list filters and non-positive pagination bounds', () {
+    test('short-circuits empty inList and drops empty notInList', () async {
+      final transport = QueryTransport();
+      final adapter = QueryAdapter(transport);
+
+      final many = await adapter.findAll(
+        queryParams: QueryParams(filters: [name.inList(const [])]),
+      );
+      expect(many, isEmpty);
+      expect(transport.lastSelectMany, isNull);
+
+      final one = await adapter.findOne(
+        'model-1',
+        queryParams: QueryParams(filters: [name.inList(const [])]),
+      );
+      expect(one, isNull);
+      expect(transport.lastSelectOne, isNull);
+
+      await adapter.findAll(
+        queryParams: QueryParams(filters: [name.notInList(const [])]),
+      );
+      expect(transport.lastSelectMany, isNotNull);
+      expect(transport.lastSelectMany!.filters, isEmpty);
+    });
+
+    test('canonicalizes equals(null) and notEquals(null)', () async {
+      final transport = QueryTransport();
+      final adapter = QueryAdapter(transport);
+      const nullableName = FieldSelector<String?>('name', String);
+      const nullableValue = FieldSelector<int?>('value', int);
+
+      await adapter.findAll(
+        queryParams: QueryParams(
+          filters: [
+            nullableName.equals(null),
+            nullableValue.notEquals(null),
+          ],
+        ),
+      );
+
+      expect(
+        transport.lastSelectMany?.filters
+            .map((filter) => [filter.field, filter.operator, filter.value])
+            .toList(),
+        equals([
+          ['name', 'is', null],
+          ['value', 'not.is', null],
+        ]),
+      );
+    });
+
+    test('rejects non-positive pagination bounds with ApiException(400)', () {
       final adapter = QueryAdapter(QueryTransport());
 
       expect(
         () => adapter.findAll(
-          queryParams: QueryParams(filters: [name.inList(const [])]),
-        ),
-        throwsA(isA<ApiException>()),
-      );
-      expect(
-        () => adapter.findAll(
           queryParams: const QueryParams(pagination: PaginationParams.limit(0)),
         ),
-        throwsA(isA<ApiException>()),
+        throwsA(
+          isA<ApiException>().having((e) => e.statusCode, 'statusCode', 400),
+        ),
       );
       expect(
         () => adapter.findAll(
@@ -416,7 +462,9 @@ void main() {
             pagination: PaginationParams(limit: 10, offset: -1),
           ),
         ),
-        throwsA(isA<ApiException>()),
+        throwsA(
+          isA<ApiException>().having((e) => e.statusCode, 'statusCode', 400),
+        ),
       );
     });
   });
@@ -1138,6 +1186,177 @@ void main() {
         throwsA(isA<AuthorizationException>()),
       );
     });
+
+    test('maps PGRST116 with 10 rows to 406 and 0 rows to 404', () async {
+      harness.script(
+        (request) => _jsonResponse(request, 406, const {
+          'code': 'PGRST116',
+          'message': 'JSON object requested, multiple (or no) rows returned',
+          'details': 'The result contains 10 rows',
+        }),
+      );
+
+      await expectLater(
+        harness.transport.selectMany(_selectRequest()),
+        throwsA(
+          isA<SupabaseTransportException>().having(
+            (e) => e.statusCode,
+            'statusCode',
+            406,
+          ),
+        ),
+      );
+
+      harness.script(
+        (request) => _jsonResponse(request, 406, const {
+          'code': 'PGRST116',
+          'message': 'JSON object requested, multiple (or no) rows returned',
+          'details': 'The result contains 0 rows',
+        }),
+      );
+
+      await expectLater(
+        harness.transport.selectMany(_selectRequest()),
+        throwsA(
+          isA<SupabaseTransportException>().having(
+            (e) => e.statusCode,
+            'statusCode',
+            404,
+          ),
+        ),
+      );
+    });
+
+    test('maps PGRST002 to retryable 503 ServerException', () async {
+      harness.script(
+        (request) => _jsonResponse(request, 503, const {
+          'code': 'PGRST002',
+          'message': 'Could not query the database for the schema cache.',
+        }),
+      );
+
+      await expectLater(
+        harness.transport.selectMany(_selectRequest()),
+        throwsA(
+          isA<SupabaseTransportException>().having(
+            (e) => e.statusCode,
+            'statusCode',
+            503,
+          ),
+        ),
+      );
+
+      await expectLater(
+        harness.adapter.findAll(),
+        throwsA(isA<ServerException>()),
+      );
+    });
+
+    test('throws 406 when insert returns multiple rows', () async {
+      harness.script(
+        (request) => _jsonResponse(request, 201, const [
+          {'id': '1', 'name': 'One', 'value': 1},
+          {'id': '2', 'name': 'Two', 'value': 2},
+        ]),
+      );
+
+      await expectLater(
+        harness.transport.insert(_mutation()),
+        throwsA(
+          isA<SupabaseTransportException>().having(
+            (e) => e.statusCode,
+            'statusCode',
+            406,
+          ),
+        ),
+      );
+    });
+
+    test('strips Accept-Profile and Content-Profile managed headers', () async {
+      harness.script(
+        (request) => _jsonResponse(request, 200, const <Object?>[]),
+      );
+
+      await harness.transport.selectMany(
+        _selectRequest(
+          headers: const {
+            'Accept-Profile': 'evil_schema',
+            'Content-Profile': 'evil_schema',
+            'X-Custom': 'kept',
+          },
+        ),
+      );
+
+      final sent = harness.httpClient.requests.single;
+      expect(_headerValue(sent.headers, 'accept-profile'), isNot('evil_schema'));
+      expect(
+        _headerValue(sent.headers, 'content-profile'),
+        isNot('evil_schema'),
+      );
+      expect(_headerValue(sent.headers, 'x-custom'), equals('kept'));
+    });
+
+    test(
+      'rejects invalid realtime filter values asynchronously without leaking channels',
+      () async {
+        final invalidRequests = <SupabaseRealtimeRequest>[
+          const SupabaseRealtimeRequest(
+            schema: 'public',
+            table: 'test_models',
+            idColumn: 'id',
+            filters: [SupabaseFilter(field: 'name', operator: 'eq', value: null)],
+          ),
+          const SupabaseRealtimeRequest(
+            schema: 'public',
+            table: 'test_models',
+            idColumn: 'id',
+            filters: [
+              SupabaseFilter(field: 'name', operator: 'eq', value: {'a': 1}),
+            ],
+          ),
+          const SupabaseRealtimeRequest(
+            schema: 'public',
+            table: 'test_models',
+            idColumn: 'id',
+            filters: [
+              SupabaseFilter(field: 'name', operator: 'in', value: <Object?>[]),
+            ],
+          ),
+          const SupabaseRealtimeRequest(
+            schema: 'public',
+            table: 'test_models',
+            idColumn: 'id',
+            filters: [
+              SupabaseFilter(
+                field: 'name',
+                operator: 'in',
+                value: <Object?>['ok', null],
+              ),
+            ],
+          ),
+        ];
+
+        for (final req in invalidRequests) {
+          final errors = <Object>[];
+          final sub = harness.transport
+              .subscribeEvents(req)
+              .listen((_) {}, onError: errors.add);
+          await pumpEventQueue();
+          expect(
+            errors,
+            contains(
+              isA<SupabaseTransportException>().having(
+                (e) => e.statusCode,
+                'statusCode',
+                400,
+              ),
+            ),
+          );
+          expect(harness.client.getChannels(), isEmpty);
+          await sub.cancel();
+        }
+      },
+    );
   });
 }
 

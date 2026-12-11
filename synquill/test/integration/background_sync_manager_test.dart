@@ -67,7 +67,6 @@ Future<int> _insertCreateTask({
 Future<void> _waitFor(
   FutureOr<bool> Function() condition, {
   Duration timeout = const Duration(seconds: 2),
-  Duration interval = const Duration(milliseconds: 25),
 }) async {
   final deadline = DateTime.now().add(timeout);
 
@@ -75,7 +74,7 @@ Future<void> _waitFor(
     if (await condition()) {
       return;
     }
-    await Future.delayed(interval);
+    await pumpEventQueue();
   }
 
   fail('Timed out waiting for condition after $timeout');
@@ -136,6 +135,7 @@ void main() {
       await BackgroundSyncManager.reset();
 
       // Re-init storage so retryExecutor is available again for tearDown.
+      await SynquillStorage.close();
       final fixture = await _initStorage();
       database = fixture.database;
       mockAdapter = fixture.adapter;
@@ -165,7 +165,7 @@ void main() {
         user: user,
       );
 
-      await Future.delayed(const Duration(milliseconds: 200));
+      await pumpEventQueue();
 
       expect(mockAdapter.operationLog, isEmpty);
       expect(await syncQueueDao.getItemById(taskId), isNotNull);
@@ -218,7 +218,7 @@ void main() {
         user: user,
       );
 
-      await Future.delayed(const Duration(milliseconds: 200));
+      await pumpEventQueue();
 
       expect(mockAdapter.operationLog, isEmpty);
       expect(await syncQueueDao.getItemById(taskId), isNotNull);
@@ -301,7 +301,7 @@ void main() {
         user: user,
       );
 
-      await Future.delayed(const Duration(milliseconds: 200));
+      await pumpEventQueue();
 
       expect(mockAdapter.operationLog, isEmpty);
       expect(await syncQueueDao.getItemById(taskId), isNotNull);
@@ -315,6 +315,7 @@ void main() {
       await expectLater(freshManager.cancelBackgroundSync(), completes);
 
       // Re-init for tearDown.
+      await SynquillStorage.close();
       final fixture = await _initStorage();
       database = fixture.database;
       mockAdapter = fixture.adapter;

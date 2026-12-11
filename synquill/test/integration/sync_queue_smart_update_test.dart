@@ -23,11 +23,16 @@ void main() {
 
       // Set up logging
       logger = Logger('SyncQueueIntegrationTest');
+      final previousLogLevel = Logger.root.level;
       Logger.root.level = Level.ALL;
-      Logger.root.onRecord.listen((record) {
+      final logSub = Logger.root.onRecord.listen((record) {
         // Uncomment for debugging:
         // print('[${record.level.name}] ${record.loggerName}: '
         //     '${record.message}');
+      });
+      addTearDown(() async {
+        await logSub.cancel();
+        Logger.root.level = previousLogLevel;
       });
 
       // Create mock API adapter
@@ -93,7 +98,7 @@ void main() {
 
         // Verification 1: Check that sync queue has CREATE entry
         final syncQueueDao = SyncQueueDao(database);
-        final pendingTasks = await syncQueueDao.getDueTasks();
+        final pendingTasks = await syncQueueDao.getAllItems();
 
         expect(pendingTasks.length, 1);
         expect(pendingTasks.first['model_type'], 'PlainModel');
@@ -108,7 +113,7 @@ void main() {
         );
 
         // Check that sync queue CREATE entry is removed
-        final pendingTasksAfterDelete = await syncQueueDao.getDueTasks();
+        final pendingTasksAfterDelete = await syncQueueDao.getAllItems();
 
         // Should be empty since delete with remoteFirst should handle
         // smart delete
@@ -145,7 +150,7 @@ void main() {
 
       // Check that sync queue has CREATE entry
       final syncQueueDao = SyncQueueDao(database);
-      final pendingTasksAfterCreate = await syncQueueDao.getDueTasks();
+      final pendingTasksAfterCreate = await syncQueueDao.getAllItems();
 
       expect(pendingTasksAfterCreate.length, 1);
       expect(pendingTasksAfterCreate.first['op'], 'create');
@@ -182,7 +187,7 @@ void main() {
 
       // Check that there's still only ONE sync queue entry
       // (CREATE with updated payload)
-      final pendingTasksAfterUpdate = await syncQueueDao.getDueTasks();
+      final pendingTasksAfterUpdate = await syncQueueDao.getAllItems();
 
       expect(
         pendingTasksAfterUpdate.length,
@@ -239,11 +244,16 @@ void main() {
         nextRetryAt: retryAt,
       );
 
+      // Pause RetryExecutor so we can verify that saving a new payload resets
+      // next_retry_at to null before the executor immediately re-attempts it.
+      SynquillStorage.retryExecutor.pauseSync();
+      addTearDown(() => SynquillStorage.retryExecutor.resumeSync());
+
       await repository.save(
         PlainModel(id: modelId, name: 'Fresh Payload', value: 2),
         savePolicy: DataSavePolicy.localFirst,
       );
-      await Future.delayed(const Duration(milliseconds: 100));
+      await Future.delayed(const Duration(milliseconds: 50));
 
       final taskAfterUpdate =
           (await syncQueueDao.getTasksForModelId('PlainModel', modelId)).single;
@@ -323,7 +333,7 @@ void main() {
 
         // Verify that there's still only one CREATE entry with the latest data
         final syncQueueDao = SyncQueueDao(database);
-        final pendingTasks = await syncQueueDao.getDueTasks();
+        final pendingTasks = await syncQueueDao.getAllItems();
 
         expect(pendingTasks.length, 1);
         expect(pendingTasks.first['op'], 'create');
@@ -362,8 +372,9 @@ void main() {
         // Wait for initial sync to complete
         await Future.delayed(const Duration(milliseconds: 100));
 
-        // Step 2: Delete the model with localFirst policy
+        // Step 2: Delete the model with localFirst policy while API fails
         // This should succeed locally and queue a delete sync operation
+        mockApiAdapter.setNextOperationToFail('API delete failure');
         await repository.delete(
           'test-model-delete-conflict',
           savePolicy: DataSavePolicy.localFirst,
@@ -380,7 +391,7 @@ void main() {
 
         // Verify that sync queue has a DELETE entry
         final syncQueueDao = SyncQueueDao(database);
-        final pendingTasks = await syncQueueDao.getDueTasks();
+        final pendingTasks = await syncQueueDao.getAllItems();
 
         expect(pendingTasks.length, 1);
         expect(pendingTasks.first['model_type'], 'PlainModel');
@@ -413,7 +424,7 @@ void main() {
         );
 
         // Verify that the delete entry is still in sync queue
-        final pendingTasksAfterRefresh = await syncQueueDao.getDueTasks();
+        final pendingTasksAfterRefresh = await syncQueueDao.getAllItems();
         expect(pendingTasksAfterRefresh.length, 1);
         expect(pendingTasksAfterRefresh.first['op'], 'delete');
         expect(
@@ -421,21 +432,8 @@ void main() {
           'test-model-delete-conflict',
         );
 
-        // Verify that the retry time was updated (should be approximately
-        // current time) - only if retry_after_timestamp is not null
-        final retryTimestamp =
-            pendingTasksAfterRefresh.first['retry_after_timestamp'];
-        if (retryTimestamp != null) {
-          final retryTime = DateTime.parse(retryTimestamp);
-          final now = DateTime.now();
-          final timeDifference = now.difference(retryTime).abs();
-          expect(
-            timeDifference.inSeconds < 5,
-            isTrue,
-            reason:
-                'Retry time should be updated to approximately current time',
-          );
-        }
+        // Failed delete task has a retry scheduled by RetryExecutor.
+        expect(pendingTasksAfterRefresh.first['next_retry_at'], isNotNull);
       },
     );
 
@@ -458,7 +456,7 @@ void main() {
 
       // Check that no sync queue entries remain
       final syncQueueDao = SyncQueueDao(database);
-      final pendingTasks = await syncQueueDao.getDueTasks();
+      final pendingTasks = await syncQueueDao.getAllItems();
 
       expect(
         pendingTasks.length,
@@ -507,7 +505,7 @@ void main() {
 
       // Step 4: Verify update is pending in sync queue due to API failure
       final syncQueueDao = SyncQueueDao(database);
-      final pendingTasks = await syncQueueDao.getDueTasks();
+      final pendingTasks = await syncQueueDao.getAllItems();
 
       expect(pendingTasks.length, 1);
       expect(pendingTasks.first['op'], 'update');
@@ -550,7 +548,7 @@ void main() {
       );
 
       // Step 9: Verify that the update operation is still in sync queue
-      final pendingTasksAfterRefresh = await syncQueueDao.getDueTasks();
+      final pendingTasksAfterRefresh = await syncQueueDao.getAllItems();
       expect(pendingTasksAfterRefresh.length, 1);
       expect(pendingTasksAfterRefresh.first['op'], 'update');
       expect(
@@ -586,7 +584,7 @@ void main() {
         final syncQueueDao = SyncQueueDao(database);
 
         // Clear existing sync queue entries first
-        final existingTasks = await syncQueueDao.getDueTasks();
+        final existingTasks = await syncQueueDao.getAllItems();
         for (final task in existingTasks) {
           await syncQueueDao.deleteTask(task['id'] as int);
         }
@@ -699,7 +697,7 @@ void main() {
         expect(localModelC.value, equals(300));
 
         // Step 7: Verify sync queue still contains entries for B and C
-        final remainingTasks = await syncQueueDao.getDueTasks();
+        final remainingTasks = await syncQueueDao.getAllItems();
         expect(
           remainingTasks.length,
           equals(2),
@@ -867,7 +865,7 @@ void main() {
       // Step 11: Verify sync queue still contains pending operation for B
       // only
       final syncQueueDao = SyncQueueDao(database);
-      final remainingTasks = await syncQueueDao.getDueTasks();
+      final remainingTasks = await syncQueueDao.getAllItems();
       expect(
         remainingTasks.length,
         equals(1),
@@ -896,6 +894,7 @@ void main() {
       // Step 2: Configure API adapter to return 404 for update operations
       // but allow create operations to succeed
       mockApiAdapter.setUpdateToReturn404();
+      final logStart = mockApiAdapter.getOperationLog().length;
 
       // Step 3: Update the model locally
       final updatedModel = PlainModel(
@@ -919,7 +918,7 @@ void main() {
       // Step 5: Verify that the sync operation eventually succeeded
       // by checking that there are no pending sync queue entries
       final syncQueueDao = SyncQueueDao(database);
-      final pendingTasks = await syncQueueDao.getDueTasks();
+      final pendingTasks = await syncQueueDao.getAllItems();
 
       expect(
         pendingTasks.length,
@@ -934,8 +933,9 @@ void main() {
       expect(remoteModel!.name, 'Updated Fallback Model');
       expect(remoteModel.value, 200);
 
-      // Step 6: Verify that the create operation was logged
-      final operationLog = mockApiAdapter.getOperationLog();
+      // Step 6: Verify that the 404 fallback triggered updateOne -> createOne
+      final operationLog =
+          mockApiAdapter.getOperationLog().sublist(logStart);
       final updateCalls =
           operationLog.where((op) => op['operation'] == 'updateOne').toList();
       final createCalls =
@@ -967,6 +967,9 @@ void main() {
 
         // Wait for initial sync
         await Future.delayed(const Duration(milliseconds: 100));
+
+        // Clear operation log so subsequent assertions only count the 404 flow
+        mockApiAdapter.clearOperationLog();
 
         // Step 2: Configure API to return 404 for both update AND create
         // operations
@@ -1066,10 +1069,13 @@ void main() {
 
         // Step 2: Clear sync queue to start fresh
         final syncQueueDao = SyncQueueDao(database);
-        final existingTasks = await syncQueueDao.getDueTasks();
+        final existingTasks = await syncQueueDao.getAllItems();
         for (final task in existingTasks) {
           await syncQueueDao.deleteTask(task['id'] as int);
         }
+
+        // Clear operation log so subsequent assertions only count the 404 flow
+        mockApiAdapter.clearOperationLog();
 
         // Step 3: Configure API to fail update with 404, but allow create
         mockApiAdapter.setUpdateToReturn404();
@@ -1095,22 +1101,30 @@ void main() {
 
         // Step 6: Verify that no sync queue entries remain (operation
         // succeeded)
-        final remainingTasks = await syncQueueDao.getDueTasks();
+        final remainingTasks = await syncQueueDao.getAllItems();
         expect(
           remainingTasks.length,
           0,
           reason: 'Successful fallback should remove task from sync queue',
         );
 
-        // Step 7: Verify that the create operation was called
+        // Step 7: Verify that update (404) was attempted and triggered create
+        // fallback
         final operationLog = mockApiAdapter.getOperationLog();
+        final updateCalls =
+            operationLog.where((op) => op['operation'] == 'updateOne').toList();
         final createCalls =
             operationLog.where((op) => op['operation'] == 'createOne').toList();
 
         expect(
+          updateCalls.length,
+          greaterThan(0),
+          reason: 'Should have attempted update operation before 404 fallback',
+        );
+        expect(
           createCalls.length,
           greaterThan(0),
-          reason: 'Should have called create operation as fallback',
+          reason: 'Should have called create operation as fallback after 404',
         );
 
         // Step 8: Verify model exists in remote

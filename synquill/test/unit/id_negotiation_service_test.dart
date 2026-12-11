@@ -150,6 +150,26 @@ void main() {
       expect(newModel.id, equals(newId));
       expect(newModel.name, equals(model.name));
     });
+
+    test('resolveTemporaryId and FIFO 1000-entry cap work deterministically',
+        () {
+      IdNegotiationService.clearTemporaryIdMappings();
+      addTearDown(IdNegotiationService.clearTemporaryIdMappings);
+
+      for (var i = 0; i < 1005; i++) {
+        IdNegotiationService.recordTemporaryIdMapping('tmp-$i', 'srv-$i');
+      }
+
+      // Oldest 5 entries evicted by FIFO cap (1000).
+      expect(IdNegotiationService.resolveTemporaryId('tmp-0'), isNull);
+      expect(IdNegotiationService.resolveTemporaryId('tmp-4'), isNull);
+      // Remaining 1000 entries preserved.
+      expect(IdNegotiationService.resolveTemporaryId('tmp-5'), equals('srv-5'));
+      expect(
+        IdNegotiationService.resolveTemporaryId('tmp-1004'),
+        equals('srv-1004'),
+      );
+    });
   });
 }
 

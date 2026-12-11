@@ -37,14 +37,17 @@ class AdapterInfo {
     return other is AdapterInfo &&
         other.adapterName == adapterName &&
         other.importPath == importPath &&
+        other.isGeneric == isGeneric &&
         _listEquals(other.superclassConstraints, superclassConstraints);
   }
 
   @override
-  int get hashCode =>
-      adapterName.hashCode ^
-      importPath.hashCode ^
-      Object.hashAll(superclassConstraints);
+  int get hashCode => Object.hash(
+        adapterName,
+        importPath,
+        isGeneric,
+        Object.hashAll(superclassConstraints),
+      );
 
   @override
   String toString() {

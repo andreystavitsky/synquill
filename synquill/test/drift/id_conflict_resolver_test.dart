@@ -50,7 +50,7 @@ class _ConflictTestDatabase extends GeneratedDatabase {
               model_type TEXT NOT NULL,
               model_id TEXT NOT NULL,
               temporary_client_id TEXT,
-              id_negotiation_status TEXT DEFAULT 'complete',
+              id_negotiation_status TEXT NOT NULL DEFAULT 'completed',
               payload TEXT NOT NULL,
               op TEXT NOT NULL,
               attempt_count INTEGER NOT NULL DEFAULT 0,
@@ -60,9 +60,21 @@ class _ConflictTestDatabase extends GeneratedDatabase {
               status TEXT NOT NULL DEFAULT 'pending',
               created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
               headers TEXT,
-              extra TEXT
+              extra TEXT,
+              lease_expires_at INTEGER,
+              revision INTEGER NOT NULL DEFAULT 1
             )
           ''');
+          await customStatement(
+            'CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_queue_active_op '
+            'ON sync_queue_items (model_type, model_id, op) '
+            "WHERE status != 'dead'",
+          );
+          await customStatement(
+            'CREATE UNIQUE INDEX IF NOT EXISTS idx_temporary_client_id '
+            'ON sync_queue_items (temporary_client_id) '
+            "WHERE temporary_client_id IS NOT NULL AND status != 'dead'",
+          );
         },
       );
 }
@@ -108,6 +120,7 @@ Future<int> _insertSyncQueueItem(
   _ConflictTestDatabase db, {
   required String modelId,
   String modelType = _modelType,
+  String op = 'create',
   String idNegotiationStatus = 'pending',
   String? temporaryClientId,
 }) async {
@@ -116,8 +129,8 @@ Future<int> _insertSyncQueueItem(
     modelId: modelId,
     modelType: modelType,
     payload: jsonEncode({'id': modelId}),
-    operation: 'create',
-    idempotencyKey: 'key-$modelId',
+    operation: op,
+    idempotencyKey: 'key-$modelId-$op',
   );
   // Update id_negotiation_status
   await db.customStatement(
@@ -219,7 +232,7 @@ void main() {
       // The resolver should see 'server-4' as temporary, wait, and retry.
       // We'll simulate resolution by deleting the sync queue item and the
       // entity after a short delay.
-      unawaited(Future.delayed(const Duration(milliseconds: 200), () async {
+      unawaited(Future.delayed(const Duration(milliseconds: 20), () async {
         await db.customStatement('DELETE FROM sync_queue_items');
         await db.customStatement(
             'DELETE FROM test_entities WHERE id = ?', ['server-4']);
@@ -316,15 +329,14 @@ void main() {
       );
 
       // Expect IdConflictException.
-      try {
-        await resolver.resolveIdConflict(
+      await expectLater(
+        resolver.resolveIdConflict(
           temporaryId: 'temp-6',
           proposedServerId: 'server-6',
           modelType: _modelType,
-        );
-      } on IdConflictException {
-        // Expected
-      }
+        ),
+        throwsA(isA<IdConflictException>()),
+      );
 
       // Verify the sync queue item was marked as conflicted.
       final rows = await db.customSelect(
@@ -352,9 +364,9 @@ void main() {
       // Insert 2 sync queue items with pending id_negotiation_status for the
       // same model → triggers _hasConcurrentOperations.
       await _insertSyncQueueItem(db,
-          modelId: 'temp-7', idNegotiationStatus: 'pending');
+          modelId: 'temp-7', op: 'create', idNegotiationStatus: 'pending');
       await _insertSyncQueueItem(db,
-          modelId: 'temp-7', idNegotiationStatus: 'pending');
+          modelId: 'temp-7', op: 'update', idNegotiationStatus: 'pending');
 
       // Resolver should retry up to maxRetryAttempts then throw.
       await expectLater(
@@ -470,6 +482,19 @@ void main() {
       expect(ex.temporaryId, equals('tid'));
       expect(ex.proposedServerId, equals('sid'));
       expect(ex.modelType, equals('Gizmo'));
+    });
+  });
+
+  group('Schema error propagation (M-5)', () {
+    test('rethrows StateError when model table does not exist', () async {
+      await expectLater(
+        resolver.resolveIdConflict(
+          temporaryId: 'temp-missing',
+          proposedServerId: 'server-missing',
+          modelType: 'NonExistentModelType',
+        ),
+        throwsA(isA<StateError>()),
+      );
     });
   });
 }

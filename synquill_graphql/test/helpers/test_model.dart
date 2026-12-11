@@ -37,12 +37,6 @@ class TestModel extends SynquillDataModel<TestModel> {
   }
 
   @override
-  TestModel fromDb() {
-    throw UnimplementedError(
-        'Database serialization is not used in GraphQL adapter tests');
-  }
-
-  @override
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
     return other is TestModel &&

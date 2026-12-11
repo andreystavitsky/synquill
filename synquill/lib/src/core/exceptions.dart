@@ -7,7 +7,7 @@ class SynquillStorageException implements Exception {
   final StackTrace? stackTrace;
 
   /// Creates a [SynquillStorageException] with an optional [stackTrace].
-  SynquillStorageException(this.message, [this.stackTrace]);
+  const SynquillStorageException(this.message, [this.stackTrace]);
 
   @override
   String toString() => 'SynquillStorageException: $message';
@@ -100,8 +100,9 @@ class ApiException extends SynquillStorageException {
 
 /// General API exception for HTTP errors.
 class ApiExceptionGone extends ApiException {
-  /// Creates an [ApiException] with an optional [statusCode] and [stackTrace].
-  ApiExceptionGone(super.message, {super.stackTrace});
+  /// Creates an [ApiExceptionGone] with status code 410 and an optional
+  /// [stackTrace].
+  ApiExceptionGone(super.message, {super.stackTrace}) : super(statusCode: 410);
 
   @override
   String toString() {
@@ -112,8 +113,10 @@ class ApiExceptionGone extends ApiException {
 
 /// General API exception for HTTP errors.
 class ApiExceptionNotFound extends ApiException {
-  /// Creates an [ApiException] with an optional [statusCode] and [stackTrace].
-  ApiExceptionNotFound(super.message, {super.stackTrace});
+  /// Creates an [ApiExceptionNotFound] with status code 404 and an optional
+  /// [stackTrace].
+  ApiExceptionNotFound(super.message, {super.stackTrace})
+      : super(statusCode: 404);
 
   @override
   String toString() {
@@ -192,10 +195,7 @@ class DoubleFallbackException extends SynquillStorageException {
 }
 
 /// Exception thrown when ID conflicts cannot be resolved.
-class IdConflictException implements Exception {
-  /// The error message.
-  final String message;
-
+class IdConflictException extends SynquillStorageException {
   /// The temporary client ID that caused the conflict.
   final String temporaryId;
 
@@ -207,7 +207,7 @@ class IdConflictException implements Exception {
 
   /// Creates a new [IdConflictException].
   const IdConflictException(
-    this.message, {
+    super.message, {
     required this.temporaryId,
     required this.proposedServerId,
     required this.modelType,

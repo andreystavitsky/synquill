@@ -7,7 +7,8 @@ part of '../synquill.generated.dart';
 class FavoritePlaceRepository extends SynquillRepositoryBase<FavoritePlace> 
     with RepositoryHelpersMixin<FavoritePlace> {
   late final FavoritePlaceDao _dao;
-  late final ApiAdapterBase<FavoritePlace> _apiAdapter = _FavoritePlaceAdapter();
+  ApiAdapterBase<FavoritePlace>? _apiAdapter;
+  bool _apiAdapterInitialized = false;
   static Logger get _log {
     try {
       return SynquillStorage.logger;
@@ -28,7 +29,18 @@ class FavoritePlaceRepository extends SynquillRepositoryBase<FavoritePlace>
 
   @override
   ApiAdapterBase<FavoritePlace> get apiAdapter {
-    return _apiAdapter;
+    if (!_apiAdapterInitialized) {
+      _apiAdapter = _FavoritePlaceAdapter();
+      _apiAdapterInitialized = true;
+    }
+    return _apiAdapter!;
+  }
+
+  @override
+  FutureOr<void> disposeAdapterIfInitialized() {
+    if (_apiAdapterInitialized) {
+      return _apiAdapter?.dispose();
+    }
   }
 
   @override
@@ -111,7 +123,8 @@ class FavoritePlaceRepository extends SynquillRepositoryBase<FavoritePlace>
 class GraphqlPostRepository extends SynquillRepositoryBase<GraphqlPost> 
     with RepositoryHelpersMixin<GraphqlPost> {
   late final GraphqlPostDao _dao;
-  late final ApiAdapterBase<GraphqlPost> _apiAdapter = _GraphqlPostAdapter();
+  ApiAdapterBase<GraphqlPost>? _apiAdapter;
+  bool _apiAdapterInitialized = false;
   static Logger get _log {
     try {
       return SynquillStorage.logger;
@@ -132,7 +145,18 @@ class GraphqlPostRepository extends SynquillRepositoryBase<GraphqlPost>
 
   @override
   ApiAdapterBase<GraphqlPost> get apiAdapter {
-    return _apiAdapter;
+    if (!_apiAdapterInitialized) {
+      _apiAdapter = _GraphqlPostAdapter();
+      _apiAdapterInitialized = true;
+    }
+    return _apiAdapter!;
+  }
+
+  @override
+  FutureOr<void> disposeAdapterIfInitialized() {
+    if (_apiAdapterInitialized) {
+      return _apiAdapter?.dispose();
+    }
   }
 
   @override
@@ -383,7 +407,8 @@ class PlainModelRepository extends SynquillRepositoryBase<PlainModel>
 class PostRepository extends SynquillRepositoryBase<Post> 
     with RepositoryHelpersMixin<Post> {
   late final PostDao _dao;
-  late final ApiAdapterBase<Post> _apiAdapter = _PostAdapter();
+  ApiAdapterBase<Post>? _apiAdapter;
+  bool _apiAdapterInitialized = false;
   static Logger get _log {
     try {
       return SynquillStorage.logger;
@@ -404,7 +429,18 @@ class PostRepository extends SynquillRepositoryBase<Post>
 
   @override
   ApiAdapterBase<Post> get apiAdapter {
-    return _apiAdapter;
+    if (!_apiAdapterInitialized) {
+      _apiAdapter = _PostAdapter();
+      _apiAdapterInitialized = true;
+    }
+    return _apiAdapter!;
+  }
+
+  @override
+  FutureOr<void> disposeAdapterIfInitialized() {
+    if (_apiAdapterInitialized) {
+      return _apiAdapter?.dispose();
+    }
   }
 
   @override
@@ -487,7 +523,8 @@ class PostRepository extends SynquillRepositoryBase<Post>
 class TodoRepository extends SynquillRepositoryBase<Todo> 
     with RepositoryHelpersMixin<Todo> {
   late final TodoDao _dao;
-  late final ApiAdapterBase<Todo> _apiAdapter = _TodoAdapter();
+  ApiAdapterBase<Todo>? _apiAdapter;
+  bool _apiAdapterInitialized = false;
   static Logger get _log {
     try {
       return SynquillStorage.logger;
@@ -508,7 +545,18 @@ class TodoRepository extends SynquillRepositoryBase<Todo>
 
   @override
   ApiAdapterBase<Todo> get apiAdapter {
-    return _apiAdapter;
+    if (!_apiAdapterInitialized) {
+      _apiAdapter = _TodoAdapter();
+      _apiAdapterInitialized = true;
+    }
+    return _apiAdapter!;
+  }
+
+  @override
+  FutureOr<void> disposeAdapterIfInitialized() {
+    if (_apiAdapterInitialized) {
+      return _apiAdapter?.dispose();
+    }
   }
 
   @override
@@ -591,7 +639,8 @@ class TodoRepository extends SynquillRepositoryBase<Todo>
 class UserRepository extends SynquillRepositoryBase<User> 
     with RepositoryHelpersMixin<User> {
   late final UserDao _dao;
-  late final ApiAdapterBase<User> _apiAdapter = _UserAdapter();
+  ApiAdapterBase<User>? _apiAdapter;
+  bool _apiAdapterInitialized = false;
   static Logger get _log {
     try {
       return SynquillStorage.logger;
@@ -612,7 +661,18 @@ class UserRepository extends SynquillRepositoryBase<User>
 
   @override
   ApiAdapterBase<User> get apiAdapter {
-    return _apiAdapter;
+    if (!_apiAdapterInitialized) {
+      _apiAdapter = _UserAdapter();
+      _apiAdapterInitialized = true;
+    }
+    return _apiAdapter!;
+  }
+
+  @override
+  FutureOr<void> disposeAdapterIfInitialized() {
+    if (_apiAdapterInitialized) {
+      return _apiAdapter?.dispose();
+    }
   }
 
   @override
@@ -747,6 +807,7 @@ void initializeSynquillStorage(GeneratedDatabase database) {
 /// Register all model metadata
 void registerModelRelations() {
   // === ID JSON KEYS ===
+  ModelInfoRegistryProvider.registerIdJsonKey('FavoritePlace', 'placeId');
 
   // === CASCADE DELETE RELATIONS ===
 
@@ -759,31 +820,22 @@ void registerModelRelations() {
         fieldName: 'ownerId',
         targetType: 'User',
         sourceTable: 'local_notes',
-      ),
-      const ForeignKeyRelation(
-        fieldName: 'ownerId',
-        targetType: 'User',
-        sourceTable: 'local_notes',
+        sourceModelType: 'LocalNote',
+        jsonKey: 'ownerId',
       ),
       const ForeignKeyRelation(
         fieldName: 'userId',
         targetType: 'User',
         sourceTable: 'posts',
-      ),
-      const ForeignKeyRelation(
-        fieldName: 'userId',
-        targetType: 'User',
-        sourceTable: 'posts',
-      ),
-      const ForeignKeyRelation(
-        fieldName: 'userId',
-        targetType: 'User',
-        sourceTable: 'todos',
+        sourceModelType: 'Post',
+        jsonKey: 'userId',
       ),
       const ForeignKeyRelation(
         fieldName: 'userId',
         targetType: 'User',
         sourceTable: 'todos',
+        sourceModelType: 'Todo',
+        jsonKey: 'userId',
       ),
     ],
   );

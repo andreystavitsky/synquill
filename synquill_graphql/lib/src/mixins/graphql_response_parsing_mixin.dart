@@ -25,7 +25,10 @@ mixin GraphQLResponseParsingMixin<TModel extends SynquillDataModel<TModel>>
   ) {
     try {
       if (!data.containsKey(fieldName)) {
-        return [];
+        throw ApiException(
+          'Failed to parse findAll response: Missing expected field '
+          '"$fieldName" in GraphQL data.',
+        );
       }
       final value = data[fieldName];
       if (value == null) {
@@ -87,7 +90,10 @@ mixin GraphQLResponseParsingMixin<TModel extends SynquillDataModel<TModel>>
   ) {
     try {
       if (!data.containsKey(fieldName)) {
-        return null;
+        throw ApiException(
+          'Failed to parse $opName response: Missing expected field '
+          '"$fieldName" in GraphQL data.',
+        );
       }
       final value = data[fieldName];
       if (value == null) {

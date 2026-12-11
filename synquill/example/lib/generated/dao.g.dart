@@ -9,8 +9,9 @@ mixin DaoHelpersMixin<Tbl extends Table, D>
   /// Apply query parameters (filters, sorting, pagination) to a query
   void applyQueryParams(
     SimpleSelectStatement<Tbl, D> query,
-    QueryParams queryParams,
-  ) {
+    QueryParams queryParams, {
+    bool applyPagination = true,
+  }) {
     // Apply filters
     for (final filter in queryParams.filters) {
       applyFilter(query, filter);
@@ -25,7 +26,7 @@ mixin DaoHelpersMixin<Tbl extends Table, D>
     }
 
     // Apply pagination
-    if (queryParams.pagination != null) {
+    if (applyPagination && queryParams.pagination != null) {
       final pagination = queryParams.pagination!;
       final limit = pagination.limit;
       final offset = pagination.offset;
@@ -33,8 +34,18 @@ mixin DaoHelpersMixin<Tbl extends Table, D>
         query.limit(limit, offset: offset);
       } else if (limit != null) {
         query.limit(limit);
+      } else if (offset != null) {
+        query.limit(-1, offset: offset);
       }
     }
+  }
+
+  /// Escapes SQL LIKE wildcards (%, _, \) for safe literal matching.
+  String _escapeLike(String value) {
+    return value
+        .replaceAll(r'\', r'\\')
+        .replaceAll('%', r'\%')
+        .replaceAll('_', r'\_');
   }
 
   /// Get column expression for a field name
@@ -74,38 +85,55 @@ mixin DaoHelpersMixin<Tbl extends Table, D>
           (col, val) => col.equals(val).not());
         break;
       case FilterOperator.contains:
-        if (fieldType == 'String' && filter.value is SingleValue) {
-          final value = (filter.value as SingleValue).value as String;
-          query.where((t) => (column as Expression<String>).contains(value));
+        if (fieldType != 'String' || filter.value is! SingleValue) {
+          throw ArgumentError(
+            'Operator ${filter.operator.name} is not supported for '
+            'field "${filter.field.fieldName}" of type "$fieldType".',
+          );
         }
+        final value = _escapeLike((filter.value as SingleValue).value as String);
+        query.where(
+          (t) => (column as Expression<String>).like(
+            '%$value%',
+            escapeChar: r'\',
+          ),
+        );
         break;
       case FilterOperator.startsWith:
-        if (fieldType == 'String' && filter.value is SingleValue) {
-          final value = (filter.value as SingleValue).value as String;
-          query.where((t) => (column as Expression<String>).like('$value%'));
+        if (fieldType != 'String' || filter.value is! SingleValue) {
+          throw ArgumentError(
+            'Operator ${filter.operator.name} is not supported for '
+            'field "${filter.field.fieldName}" of type "$fieldType".',
+          );
         }
+        final value = _escapeLike((filter.value as SingleValue).value as String);
+        query.where(
+          (t) => (column as Expression<String>).like(
+            '$value%',
+            escapeChar: r'\',
+          ),
+        );
         break;
       case FilterOperator.endsWith:
-        if (fieldType == 'String' && filter.value is SingleValue) {
-          final value = (filter.value as SingleValue).value as String;
-          query.where((t) => (column as Expression<String>).like('%$value'));
+        if (fieldType != 'String' || filter.value is! SingleValue) {
+          throw ArgumentError(
+            'Operator ${filter.operator.name} is not supported for '
+            'field "${filter.field.fieldName}" of type "$fieldType".',
+          );
         }
+        final value = _escapeLike((filter.value as SingleValue).value as String);
+        query.where(
+          (t) => (column as Expression<String>).like(
+            '%$value',
+            escapeChar: r'\',
+          ),
+        );
         break;
       case FilterOperator.greaterThan:
-        _applyComparisonFilter(query, column, filter, fieldType, 
-        _applyGreaterThan);
-        break;
       case FilterOperator.greaterThanOrEqual:
-        _applyComparisonFilter(query, column, filter, fieldType, 
-        _applyGreaterThanOrEqual);
-        break;
       case FilterOperator.lessThan:
-        _applyComparisonFilter(query, column, filter, fieldType, 
-        _applyLessThan);
-        break;
       case FilterOperator.lessThanOrEqual:
-        _applyComparisonFilter(query, column, filter, fieldType, 
-        _applyLessThanOrEqual);
+        _applyComparisonFilter(query, column, filter, fieldType);
         break;
       case FilterOperator.isNull:
         query.where((t) => column.isNull());
@@ -130,15 +158,24 @@ mixin DaoHelpersMixin<Tbl extends Table, D>
     String? fieldType,
     Expression<bool> Function(Expression<Object>, Object) operation,
   ) {
-    if (filter.value is SingleValue) {
-      if (fieldType == 'SyncStatus') {
-        final value = (filter.value as SingleValue).value;
-        final statusName = value is SyncStatus ? value.name : value;
-        query.where((t) => operation(column, statusName));
-      } else {
-        final value = (filter.value as SingleValue).value;
-        query.where((t) => operation(column, value));
-      }
+    if (fieldType == 'Uint8List') {
+      throw ArgumentError(
+        'Operator ${filter.operator.name} is not supported for '
+        'BlobColumn field "${filter.field.fieldName}" (Uint8List).',
+      );
+    }
+    if (filter.value is! SingleValue) {
+      throw ArgumentError(
+        'Operator ${filter.operator.name} requires a SingleValue.',
+      );
+    }
+    if (fieldType == 'SyncStatus') {
+      final value = (filter.value as SingleValue).value;
+      final statusName = value is SyncStatus ? value.name : value;
+      query.where((t) => operation(column, statusName));
+    } else {
+      final value = (filter.value as SingleValue).value;
+      query.where((t) => operation(column, value));
     }
   }
 
@@ -148,107 +185,52 @@ mixin DaoHelpersMixin<Tbl extends Table, D>
     Expression<Object> column,
     FilterCondition filter,
     String? fieldType,
-    void Function(SimpleSelectStatement<Tbl, D>, 
-    Expression<Object>, Object, String) operation,
   ) {
-    if (filter.value is SingleValue) {
-      final value = (filter.value as SingleValue).value;
-      if (fieldType != null && (fieldType == 'int' 
-        || fieldType == 'double' || fieldType == 'DateTime')) {
-        operation(query, column, value, fieldType);
-      }
+    if (filter.value is! SingleValue ||
+        (fieldType != 'int' &&
+            fieldType != 'double' &&
+            fieldType != 'DateTime')) {
+      throw ArgumentError(
+        'Operator ${filter.operator.name} is not supported for '
+        'field "${filter.field.fieldName}" of type "$fieldType".',
+      );
     }
-  }
-
-  /// Apply greater than operation with type safety
-  void _applyGreaterThan(
-    SimpleSelectStatement<Tbl, D> query,
-    Expression<Object> column,
-    Object value,
-    String fieldType,
-  ) {
+    final value = (filter.value as SingleValue).value;
     switch (fieldType) {
       case 'int':
-        query.where((t) => (column as Expression<int>)
-          .isBiggerThan(Variable<int>(value as int)));
+        final col = column as Expression<int>;
+        final v = Variable<int>(value as int);
+        query.where((t) => _compareExpression(col, v, filter.operator));
         break;
       case 'double':
-        query.where((t) => (column as Expression<double>)
-          .isBiggerThan(Variable<double>(value as double)));
+        final col = column as Expression<double>;
+        final v = Variable<double>(value as double);
+        query.where((t) => _compareExpression(col, v, filter.operator));
         break;
       case 'DateTime':
-        query.where((t) => (column as Expression<DateTime>)
-          .isBiggerThan(Variable<DateTime>(value as DateTime)));
+        final col = column as Expression<DateTime>;
+        final v = Variable<DateTime>(value as DateTime);
+        query.where((t) => _compareExpression(col, v, filter.operator));
         break;
     }
   }
 
-  /// Apply greater than or equal operation with type safety
-  void _applyGreaterThanOrEqual(
-    SimpleSelectStatement<Tbl, D> query,
-    Expression<Object> column,
-    Object value,
-    String fieldType,
+  Expression<bool> _compareExpression<T extends Comparable<Object>>(
+    Expression<T> column,
+    Variable<T> value,
+    FilterOperator operator,
   ) {
-    switch (fieldType) {
-      case 'int':
-        query.where((t) => (column as Expression<int>)
-          .isBiggerOrEqual(Variable<int>(value as int)));
-        break;
-      case 'double':
-        query.where((t) => (column as Expression<double>)
-          .isBiggerOrEqual(Variable<double>(value as double)));
-        break;
-      case 'DateTime':
-        query.where((t) => (column as Expression<DateTime>)
-          .isBiggerOrEqual(Variable<DateTime>(value as DateTime)));
-        break;
-    }
-  }
-
-  /// Apply less than operation with type safety
-  void _applyLessThan(
-    SimpleSelectStatement<Tbl, D> query,
-    Expression<Object> column,
-    Object value,
-    String fieldType,
-  ) {
-    switch (fieldType) {
-      case 'int':
-        query.where((t) => (column as Expression<int>)
-          .isSmallerThan(Variable<int>(value as int)));
-        break;
-      case 'double':
-        query.where((t) => (column as Expression<double>)
-          .isSmallerThan(Variable<double>(value as double)));
-        break;
-      case 'DateTime':
-        query.where((t) => (column as Expression<DateTime>)
-          .isSmallerThan(Variable<DateTime>(value as DateTime)));
-        break;
-    }
-  }
-
-  /// Apply less than or equal operation with type safety
-  void _applyLessThanOrEqual(
-    SimpleSelectStatement<Tbl, D> query,
-    Expression<Object> column,
-    Object value,
-    String fieldType,
-  ) {
-    switch (fieldType) {
-      case 'int':
-        query.where((t) => (column as Expression<int>)
-          .isSmallerOrEqual(Variable<int>(value as int)));
-        break;
-      case 'double':
-        query.where((t) => (column as Expression<double>)
-          .isSmallerOrEqual(Variable<double>(value as double)));
-        break;
-      case 'DateTime':
-        query.where((t) => (column as Expression<DateTime>)
-          .isSmallerOrEqual(Variable<DateTime>(value as DateTime)));
-        break;
+    switch (operator) {
+      case FilterOperator.greaterThan:
+        return column.isBiggerThan(value);
+      case FilterOperator.greaterThanOrEqual:
+        return column.isBiggerOrEqual(value);
+      case FilterOperator.lessThan:
+        return column.isSmallerThan(value);
+      case FilterOperator.lessThanOrEqual:
+        return column.isSmallerOrEqual(value);
+      default:
+        throw ArgumentError('Unsupported comparison operator: ${operator.name}');
     }
   }
 
@@ -260,6 +242,12 @@ mixin DaoHelpersMixin<Tbl extends Table, D>
     String? fieldType,
     bool isInList,
   ) {
+    if (fieldType == 'Uint8List') {
+      throw ArgumentError(
+        'Operator ${isInList ? "inList" : "notInList"} is not supported for '
+        'BlobColumn field "${filter.field.fieldName}" (Uint8List).',
+      );
+    }
     if (filter.value is ListValue) {
       final listValues = (filter.value as ListValue).values;
       
@@ -302,12 +290,10 @@ mixin DaoHelpersMixin<Tbl extends Table, D>
             : (column as Expression<String>).isNotIn(statusNames));
           break;
         default:
-          // Fallback for unhandled types
-          final values = listValues.cast<Object>();
-          query.where((t) => isInList
-            ? column.isIn(values)
-            : column.isNotIn(values));
-          break;
+          throw ArgumentError(
+            'Operator ${isInList ? "inList" : "notInList"} is not supported '
+            'for field "${filter.field.fieldName}" of type "$fieldType".',
+          );
       }
     } else {
       throw ArgumentError('${isInList ? "inList" : "notInList"} '
@@ -379,18 +365,24 @@ class FavoritePlaceDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Get all favoriteplaces as model objects
   Future<List<FavoritePlace>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <FavoritePlace>[];
+    }
     final query = select(favoritePlaceTable);
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     final dataList = await query.get();
     return dataList;
   }
 
   /// Get favoriteplace by ID as model object
   Future<FavoritePlace?> getById(String id, {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return null;
+    }
     final query = select(favoritePlaceTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     final data = await query.getSingleOrNull();
     return data;
   }
@@ -407,7 +399,7 @@ class FavoritePlaceDao extends DatabaseAccessor<SynquillDatabase>
         title: Value(model.title),
         address: Value(model.address),
         lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
+        createdAt: Value.absentIfNull(model.createdAt),
         updatedAt: Value(model.updatedAt ?? DateTime.now()),
         syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
     await insertOrUpdate(companion);
@@ -421,17 +413,23 @@ class FavoritePlaceDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Watch all favoriteplaces as a stream
   Stream<List<FavoritePlace>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(<FavoritePlace>[]);
+    }
     final query = select(favoritePlaceTable);
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     return query.watch();
   }
 
   /// Watch favoriteplace by ID as a stream
   Stream<FavoritePlace?> watchById(String id, {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(null);
+    }
     final query = select(favoritePlaceTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     return query.watchSingleOrNull();
   }
 
@@ -529,10 +527,60 @@ class FavoritePlaceDao extends DatabaseAccessor<SynquillDatabase>
     Set<String> excludedIds, {
     QueryParams? queryParams,
   }) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <FavoritePlace>[];
+    }
+    if (excludedIds.length <= 500) {
+      final query = select(favoritePlaceTable);
+      if (excludedIds.isNotEmpty) {
+        query.where((t) => t.id.isNotIn(excludedIds.toList()));
+      }
+      applyQueryParams(query, normalized.queryParams);
+      return query.get();
+    }
+    final query = select(favoritePlaceTable);
+    applyQueryParams(query, normalized.queryParams, applyPagination: false);
+    final rows = await query.get();
+    var filtered = rows.where((item) => !excludedIds.contains(item.id)).toList();
+    final pagination = normalized.queryParams.pagination;
+    if (pagination != null) {
+      final offset = pagination.offset ?? 0;
+      if (offset >= filtered.length) {
+        return <FavoritePlace>[];
+      }
+      if (offset > 0) {
+        filtered = filtered.sublist(offset);
+      }
+      final limit = pagination.limit;
+      if (limit != null && filtered.length > limit) {
+        filtered = filtered.sublist(0, limit);
+      }
+    }
+    return filtered;
+  }
+
+  /// Returns all favoriteplaces that have no active (non-dead) sync queue entries.
+  @override
+  Future<List<FavoritePlace>>? tryGetAllWithoutPendingSyncOps({
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <FavoritePlace>[];
+    }
     final query = select(favoritePlaceTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
+      ..where((t) {
+        final pendingSubquery = selectOnly(attachedDatabase.syncQueueItems)
+          ..addColumns([const Constant(1)])
+          ..where(
+            attachedDatabase.syncQueueItems.modelType.equals('FavoritePlace') &
+                attachedDatabase.syncQueueItems.modelId.equalsExp(t.id) &
+                attachedDatabase.syncQueueItems.status.isNotIn(const ['dead']),
+          );
+        return notExistsQuery(pendingSubquery);
+      });
+    applyQueryParams(query, normalized.queryParams);
     return query.get();
   }
 
@@ -604,18 +652,24 @@ class GraphqlPostDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Get all graphqlposts as model objects
   Future<List<GraphqlPost>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <GraphqlPost>[];
+    }
     final query = select(graphqlPostTable);
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     final dataList = await query.get();
     return dataList;
   }
 
   /// Get graphqlpost by ID as model object
   Future<GraphqlPost?> getById(String id, {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return null;
+    }
     final query = select(graphqlPostTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     final data = await query.getSingleOrNull();
     return data;
   }
@@ -633,7 +687,7 @@ class GraphqlPostDao extends DatabaseAccessor<SynquillDatabase>
         body: Value(model.body),
         userId: Value(model.userId),
         lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
+        createdAt: Value.absentIfNull(model.createdAt),
         updatedAt: Value(model.updatedAt ?? DateTime.now()),
         syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
     await insertOrUpdate(companion);
@@ -647,17 +701,23 @@ class GraphqlPostDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Watch all graphqlposts as a stream
   Stream<List<GraphqlPost>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(<GraphqlPost>[]);
+    }
     final query = select(graphqlPostTable);
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     return query.watch();
   }
 
   /// Watch graphqlpost by ID as a stream
   Stream<GraphqlPost?> watchById(String id, {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(null);
+    }
     final query = select(graphqlPostTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     return query.watchSingleOrNull();
   }
 
@@ -759,10 +819,60 @@ class GraphqlPostDao extends DatabaseAccessor<SynquillDatabase>
     Set<String> excludedIds, {
     QueryParams? queryParams,
   }) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <GraphqlPost>[];
+    }
+    if (excludedIds.length <= 500) {
+      final query = select(graphqlPostTable);
+      if (excludedIds.isNotEmpty) {
+        query.where((t) => t.id.isNotIn(excludedIds.toList()));
+      }
+      applyQueryParams(query, normalized.queryParams);
+      return query.get();
+    }
+    final query = select(graphqlPostTable);
+    applyQueryParams(query, normalized.queryParams, applyPagination: false);
+    final rows = await query.get();
+    var filtered = rows.where((item) => !excludedIds.contains(item.id)).toList();
+    final pagination = normalized.queryParams.pagination;
+    if (pagination != null) {
+      final offset = pagination.offset ?? 0;
+      if (offset >= filtered.length) {
+        return <GraphqlPost>[];
+      }
+      if (offset > 0) {
+        filtered = filtered.sublist(offset);
+      }
+      final limit = pagination.limit;
+      if (limit != null && filtered.length > limit) {
+        filtered = filtered.sublist(0, limit);
+      }
+    }
+    return filtered;
+  }
+
+  /// Returns all graphqlposts that have no active (non-dead) sync queue entries.
+  @override
+  Future<List<GraphqlPost>>? tryGetAllWithoutPendingSyncOps({
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <GraphqlPost>[];
+    }
     final query = select(graphqlPostTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
+      ..where((t) {
+        final pendingSubquery = selectOnly(attachedDatabase.syncQueueItems)
+          ..addColumns([const Constant(1)])
+          ..where(
+            attachedDatabase.syncQueueItems.modelType.equals('GraphqlPost') &
+                attachedDatabase.syncQueueItems.modelId.equalsExp(t.id) &
+                attachedDatabase.syncQueueItems.status.isNotIn(const ['dead']),
+          );
+        return notExistsQuery(pendingSubquery);
+      });
+    applyQueryParams(query, normalized.queryParams);
     return query.get();
   }
 
@@ -834,18 +944,24 @@ class LocalNoteDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Get all localnotes as model objects
   Future<List<LocalNote>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <LocalNote>[];
+    }
     final query = select(localNoteTable);
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     final dataList = await query.get();
     return dataList;
   }
 
   /// Get localnote by ID as model object
   Future<LocalNote?> getById(String id, {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return null;
+    }
     final query = select(localNoteTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     final data = await query.getSingleOrNull();
     return data;
   }
@@ -863,7 +979,7 @@ class LocalNoteDao extends DatabaseAccessor<SynquillDatabase>
         content: Value(model.content),
         category: Value(model.category),
         lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
+        createdAt: Value.absentIfNull(model.createdAt),
         updatedAt: Value(model.updatedAt ?? DateTime.now()),
         syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
     await insertOrUpdate(companion);
@@ -877,17 +993,23 @@ class LocalNoteDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Watch all localnotes as a stream
   Stream<List<LocalNote>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(<LocalNote>[]);
+    }
     final query = select(localNoteTable);
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     return query.watch();
   }
 
   /// Watch localnote by ID as a stream
   Stream<LocalNote?> watchById(String id, {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(null);
+    }
     final query = select(localNoteTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     return query.watchSingleOrNull();
   }
 
@@ -989,10 +1111,60 @@ class LocalNoteDao extends DatabaseAccessor<SynquillDatabase>
     Set<String> excludedIds, {
     QueryParams? queryParams,
   }) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <LocalNote>[];
+    }
+    if (excludedIds.length <= 500) {
+      final query = select(localNoteTable);
+      if (excludedIds.isNotEmpty) {
+        query.where((t) => t.id.isNotIn(excludedIds.toList()));
+      }
+      applyQueryParams(query, normalized.queryParams);
+      return query.get();
+    }
+    final query = select(localNoteTable);
+    applyQueryParams(query, normalized.queryParams, applyPagination: false);
+    final rows = await query.get();
+    var filtered = rows.where((item) => !excludedIds.contains(item.id)).toList();
+    final pagination = normalized.queryParams.pagination;
+    if (pagination != null) {
+      final offset = pagination.offset ?? 0;
+      if (offset >= filtered.length) {
+        return <LocalNote>[];
+      }
+      if (offset > 0) {
+        filtered = filtered.sublist(offset);
+      }
+      final limit = pagination.limit;
+      if (limit != null && filtered.length > limit) {
+        filtered = filtered.sublist(0, limit);
+      }
+    }
+    return filtered;
+  }
+
+  /// Returns all localnotes that have no active (non-dead) sync queue entries.
+  @override
+  Future<List<LocalNote>>? tryGetAllWithoutPendingSyncOps({
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <LocalNote>[];
+    }
     final query = select(localNoteTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
+      ..where((t) {
+        final pendingSubquery = selectOnly(attachedDatabase.syncQueueItems)
+          ..addColumns([const Constant(1)])
+          ..where(
+            attachedDatabase.syncQueueItems.modelType.equals('LocalNote') &
+                attachedDatabase.syncQueueItems.modelId.equalsExp(t.id) &
+                attachedDatabase.syncQueueItems.status.isNotIn(const ['dead']),
+          );
+        return notExistsQuery(pendingSubquery);
+      });
+    applyQueryParams(query, normalized.queryParams);
     return query.get();
   }
 
@@ -1060,18 +1232,24 @@ class PlainModelDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Get all plainmodels as model objects
   Future<List<PlainModel>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <PlainModel>[];
+    }
     final query = select(plainModelTable);
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     final dataList = await query.get();
     return dataList;
   }
 
   /// Get plainmodel by ID as model object
   Future<PlainModel?> getById(String id, {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return null;
+    }
     final query = select(plainModelTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     final data = await query.getSingleOrNull();
     return data;
   }
@@ -1088,7 +1266,7 @@ class PlainModelDao extends DatabaseAccessor<SynquillDatabase>
         name: Value(model.name),
         value: Value(model.value),
         lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
+        createdAt: Value.absentIfNull(model.createdAt),
         updatedAt: Value(model.updatedAt ?? DateTime.now()),
         syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
     await insertOrUpdate(companion);
@@ -1102,17 +1280,23 @@ class PlainModelDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Watch all plainmodels as a stream
   Stream<List<PlainModel>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(<PlainModel>[]);
+    }
     final query = select(plainModelTable);
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     return query.watch();
   }
 
   /// Watch plainmodel by ID as a stream
   Stream<PlainModel?> watchById(String id, {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(null);
+    }
     final query = select(plainModelTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     return query.watchSingleOrNull();
   }
 
@@ -1210,10 +1394,60 @@ class PlainModelDao extends DatabaseAccessor<SynquillDatabase>
     Set<String> excludedIds, {
     QueryParams? queryParams,
   }) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <PlainModel>[];
+    }
+    if (excludedIds.length <= 500) {
+      final query = select(plainModelTable);
+      if (excludedIds.isNotEmpty) {
+        query.where((t) => t.id.isNotIn(excludedIds.toList()));
+      }
+      applyQueryParams(query, normalized.queryParams);
+      return query.get();
+    }
+    final query = select(plainModelTable);
+    applyQueryParams(query, normalized.queryParams, applyPagination: false);
+    final rows = await query.get();
+    var filtered = rows.where((item) => !excludedIds.contains(item.id)).toList();
+    final pagination = normalized.queryParams.pagination;
+    if (pagination != null) {
+      final offset = pagination.offset ?? 0;
+      if (offset >= filtered.length) {
+        return <PlainModel>[];
+      }
+      if (offset > 0) {
+        filtered = filtered.sublist(offset);
+      }
+      final limit = pagination.limit;
+      if (limit != null && filtered.length > limit) {
+        filtered = filtered.sublist(0, limit);
+      }
+    }
+    return filtered;
+  }
+
+  /// Returns all plainmodels that have no active (non-dead) sync queue entries.
+  @override
+  Future<List<PlainModel>>? tryGetAllWithoutPendingSyncOps({
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <PlainModel>[];
+    }
     final query = select(plainModelTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
+      ..where((t) {
+        final pendingSubquery = selectOnly(attachedDatabase.syncQueueItems)
+          ..addColumns([const Constant(1)])
+          ..where(
+            attachedDatabase.syncQueueItems.modelType.equals('PlainModel') &
+                attachedDatabase.syncQueueItems.modelId.equalsExp(t.id) &
+                attachedDatabase.syncQueueItems.status.isNotIn(const ['dead']),
+          );
+        return notExistsQuery(pendingSubquery);
+      });
+    applyQueryParams(query, normalized.queryParams);
     return query.get();
   }
 
@@ -1285,18 +1519,24 @@ class PostDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Get all posts as model objects
   Future<List<Post>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <Post>[];
+    }
     final query = select(postTable);
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     final dataList = await query.get();
     return dataList;
   }
 
   /// Get post by ID as model object
   Future<Post?> getById(String id, {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return null;
+    }
     final query = select(postTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     final data = await query.getSingleOrNull();
     return data;
   }
@@ -1314,7 +1554,7 @@ class PostDao extends DatabaseAccessor<SynquillDatabase>
         body: Value(model.body),
         userId: Value(model.userId),
         lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
+        createdAt: Value.absentIfNull(model.createdAt),
         updatedAt: Value(model.updatedAt ?? DateTime.now()),
         syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
     await insertOrUpdate(companion);
@@ -1328,17 +1568,23 @@ class PostDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Watch all posts as a stream
   Stream<List<Post>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(<Post>[]);
+    }
     final query = select(postTable);
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     return query.watch();
   }
 
   /// Watch post by ID as a stream
   Stream<Post?> watchById(String id, {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(null);
+    }
     final query = select(postTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     return query.watchSingleOrNull();
   }
 
@@ -1440,10 +1686,60 @@ class PostDao extends DatabaseAccessor<SynquillDatabase>
     Set<String> excludedIds, {
     QueryParams? queryParams,
   }) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <Post>[];
+    }
+    if (excludedIds.length <= 500) {
+      final query = select(postTable);
+      if (excludedIds.isNotEmpty) {
+        query.where((t) => t.id.isNotIn(excludedIds.toList()));
+      }
+      applyQueryParams(query, normalized.queryParams);
+      return query.get();
+    }
+    final query = select(postTable);
+    applyQueryParams(query, normalized.queryParams, applyPagination: false);
+    final rows = await query.get();
+    var filtered = rows.where((item) => !excludedIds.contains(item.id)).toList();
+    final pagination = normalized.queryParams.pagination;
+    if (pagination != null) {
+      final offset = pagination.offset ?? 0;
+      if (offset >= filtered.length) {
+        return <Post>[];
+      }
+      if (offset > 0) {
+        filtered = filtered.sublist(offset);
+      }
+      final limit = pagination.limit;
+      if (limit != null && filtered.length > limit) {
+        filtered = filtered.sublist(0, limit);
+      }
+    }
+    return filtered;
+  }
+
+  /// Returns all posts that have no active (non-dead) sync queue entries.
+  @override
+  Future<List<Post>>? tryGetAllWithoutPendingSyncOps({
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <Post>[];
+    }
     final query = select(postTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
+      ..where((t) {
+        final pendingSubquery = selectOnly(attachedDatabase.syncQueueItems)
+          ..addColumns([const Constant(1)])
+          ..where(
+            attachedDatabase.syncQueueItems.modelType.equals('Post') &
+                attachedDatabase.syncQueueItems.modelId.equalsExp(t.id) &
+                attachedDatabase.syncQueueItems.status.isNotIn(const ['dead']),
+          );
+        return notExistsQuery(pendingSubquery);
+      });
+    applyQueryParams(query, normalized.queryParams);
     return query.get();
   }
 
@@ -1539,18 +1835,24 @@ class TodoDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Get all todos as model objects
   Future<List<Todo>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <Todo>[];
+    }
     final query = select(todoTable);
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     final dataList = await query.get();
     return dataList;
   }
 
   /// Get todo by ID as model object
   Future<Todo?> getById(String id, {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return null;
+    }
     final query = select(todoTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     final data = await query.getSingleOrNull();
     return data;
   }
@@ -1574,7 +1876,7 @@ class TodoDao extends DatabaseAccessor<SynquillDatabase>
         email: Value(model.email),
         fetchedAt: Value(model.fetchedAt),
         lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
+        createdAt: Value.absentIfNull(model.createdAt),
         updatedAt: Value(model.updatedAt ?? DateTime.now()),
         syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
     await insertOrUpdate(companion);
@@ -1588,17 +1890,23 @@ class TodoDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Watch all todos as a stream
   Stream<List<Todo>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(<Todo>[]);
+    }
     final query = select(todoTable);
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     return query.watch();
   }
 
   /// Watch todo by ID as a stream
   Stream<Todo?> watchById(String id, {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(null);
+    }
     final query = select(todoTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     return query.watchSingleOrNull();
   }
 
@@ -1724,10 +2032,60 @@ class TodoDao extends DatabaseAccessor<SynquillDatabase>
     Set<String> excludedIds, {
     QueryParams? queryParams,
   }) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <Todo>[];
+    }
+    if (excludedIds.length <= 500) {
+      final query = select(todoTable);
+      if (excludedIds.isNotEmpty) {
+        query.where((t) => t.id.isNotIn(excludedIds.toList()));
+      }
+      applyQueryParams(query, normalized.queryParams);
+      return query.get();
+    }
+    final query = select(todoTable);
+    applyQueryParams(query, normalized.queryParams, applyPagination: false);
+    final rows = await query.get();
+    var filtered = rows.where((item) => !excludedIds.contains(item.id)).toList();
+    final pagination = normalized.queryParams.pagination;
+    if (pagination != null) {
+      final offset = pagination.offset ?? 0;
+      if (offset >= filtered.length) {
+        return <Todo>[];
+      }
+      if (offset > 0) {
+        filtered = filtered.sublist(offset);
+      }
+      final limit = pagination.limit;
+      if (limit != null && filtered.length > limit) {
+        filtered = filtered.sublist(0, limit);
+      }
+    }
+    return filtered;
+  }
+
+  /// Returns all todos that have no active (non-dead) sync queue entries.
+  @override
+  Future<List<Todo>>? tryGetAllWithoutPendingSyncOps({
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <Todo>[];
+    }
     final query = select(todoTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
+      ..where((t) {
+        final pendingSubquery = selectOnly(attachedDatabase.syncQueueItems)
+          ..addColumns([const Constant(1)])
+          ..where(
+            attachedDatabase.syncQueueItems.modelType.equals('Todo') &
+                attachedDatabase.syncQueueItems.modelId.equalsExp(t.id) &
+                attachedDatabase.syncQueueItems.status.isNotIn(const ['dead']),
+          );
+        return notExistsQuery(pendingSubquery);
+      });
+    applyQueryParams(query, normalized.queryParams);
     return query.get();
   }
 
@@ -1791,18 +2149,24 @@ class UserDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Get all users as model objects
   Future<List<User>> getAll({QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <User>[];
+    }
     final query = select(userTable);
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     final dataList = await query.get();
     return dataList;
   }
 
   /// Get user by ID as model object
   Future<User?> getById(String id, {QueryParams? queryParams}) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return null;
+    }
     final query = select(userTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     final data = await query.getSingleOrNull();
     return data;
   }
@@ -1818,7 +2182,7 @@ class UserDao extends DatabaseAccessor<SynquillDatabase>
      UserTableCompanion(id: Value(model.id),
         name: Value(model.name),
         lastSyncedAt: Value(model.lastSyncedAt),
-        createdAt: Value(model.createdAt ?? DateTime.now()),
+        createdAt: Value.absentIfNull(model.createdAt),
         updatedAt: Value(model.updatedAt ?? DateTime.now()),
         syncStatus: Value(model.syncStatus ?? SyncStatus.synced));
     await insertOrUpdate(companion);
@@ -1832,17 +2196,23 @@ class UserDao extends DatabaseAccessor<SynquillDatabase>
 
   /// Watch all users as a stream
   Stream<List<User>> watchAll({QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(<User>[]);
+    }
     final query = select(userTable);
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     return query.watch();
   }
 
   /// Watch user by ID as a stream
   Stream<User?> watchById(String id, {QueryParams? queryParams}) {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return Stream.value(null);
+    }
     final query = select(userTable)..where((t) => t.id.equals(id));
-    applyQueryParams(query, queryParams);
+    applyQueryParams(query, normalized.queryParams);
     return query.watchSingleOrNull();
   }
 
@@ -1936,10 +2306,60 @@ class UserDao extends DatabaseAccessor<SynquillDatabase>
     Set<String> excludedIds, {
     QueryParams? queryParams,
   }) async {
-    queryParams ??= QueryParams.empty;
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <User>[];
+    }
+    if (excludedIds.length <= 500) {
+      final query = select(userTable);
+      if (excludedIds.isNotEmpty) {
+        query.where((t) => t.id.isNotIn(excludedIds.toList()));
+      }
+      applyQueryParams(query, normalized.queryParams);
+      return query.get();
+    }
+    final query = select(userTable);
+    applyQueryParams(query, normalized.queryParams, applyPagination: false);
+    final rows = await query.get();
+    var filtered = rows.where((item) => !excludedIds.contains(item.id)).toList();
+    final pagination = normalized.queryParams.pagination;
+    if (pagination != null) {
+      final offset = pagination.offset ?? 0;
+      if (offset >= filtered.length) {
+        return <User>[];
+      }
+      if (offset > 0) {
+        filtered = filtered.sublist(offset);
+      }
+      final limit = pagination.limit;
+      if (limit != null && filtered.length > limit) {
+        filtered = filtered.sublist(0, limit);
+      }
+    }
+    return filtered;
+  }
+
+  /// Returns all users that have no active (non-dead) sync queue entries.
+  @override
+  Future<List<User>>? tryGetAllWithoutPendingSyncOps({
+    QueryParams? queryParams,
+  }) async {
+    final normalized = QueryNormalizer.normalize(queryParams);
+    if (normalized.isUnsatisfiable) {
+      return <User>[];
+    }
     final query = select(userTable)
-      ..where((t) => t.id.isNotIn(excludedIds.toList()));
-    applyQueryParams(query, queryParams);
+      ..where((t) {
+        final pendingSubquery = selectOnly(attachedDatabase.syncQueueItems)
+          ..addColumns([const Constant(1)])
+          ..where(
+            attachedDatabase.syncQueueItems.modelType.equals('User') &
+                attachedDatabase.syncQueueItems.modelId.equalsExp(t.id) &
+                attachedDatabase.syncQueueItems.status.isNotIn(const ['dead']),
+          );
+        return notExistsQuery(pendingSubquery);
+      });
+    applyQueryParams(query, normalized.queryParams);
     return query.get();
   }
 

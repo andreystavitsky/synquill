@@ -42,10 +42,8 @@ class CustomContractAdapter extends ContractAdapter {
 class RecordingTransport implements SupabaseTransport {
   SupabaseSelectRequest? lastSelectOne;
   SupabaseSelectRequest? lastSelectMany;
-  SupabaseMutationRequest? lastInsert;
   SupabaseMutationRequest? lastUpsert;
   bool? lastUpsertIgnoreDuplicates;
-  SupabaseMutationRequest? lastUpdate;
   SupabaseDeleteRequest? lastDelete;
 
   @override
@@ -64,7 +62,6 @@ class RecordingTransport implements SupabaseTransport {
 
   @override
   Future<Map<String, dynamic>?> insert(SupabaseMutationRequest request) async {
-    lastInsert = request;
     return null;
   }
 
@@ -82,7 +79,6 @@ class RecordingTransport implements SupabaseTransport {
 
   @override
   Future<Map<String, dynamic>?> update(SupabaseMutationRequest request) async {
-    lastUpdate = request;
     return null;
   }
 

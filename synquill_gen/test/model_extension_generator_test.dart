@@ -9,6 +9,7 @@ void main() {
         const ModelInfo(
           className: 'FavoritePlace',
           tableName: 'favorite_places',
+          // ignore: deprecated_member_use_from_same_package
           endpoint: 'favorite_places',
           importPath: 'favorite_place.dart',
           fields: [],
@@ -26,6 +27,7 @@ void main() {
         const ModelInfo(
           className: 'FavoritePlace',
           tableName: 'favorite_places',
+          // ignore: deprecated_member_use_from_same_package
           endpoint: 'favorite_places',
           importPath: 'favorite_place.dart',
           fields: [],
@@ -44,6 +46,7 @@ void main() {
         const ModelInfo(
           className: 'User',
           tableName: 'users',
+          // ignore: deprecated_member_use_from_same_package
           endpoint: 'users',
           importPath: 'user.dart',
           fields: [],
@@ -74,6 +77,7 @@ void main() {
         const ModelInfo(
           className: 'Todo',
           tableName: 'todos',
+          // ignore: deprecated_member_use_from_same_package
           endpoint: 'todos',
           importPath: 'todo.dart',
           fields: [],
@@ -106,6 +110,7 @@ void main() {
           const ModelInfo(
             className: 'Todo',
             tableName: 'todos',
+            // ignore: deprecated_member_use_from_same_package
             endpoint: 'todos',
             importPath: 'todo.dart',
             fields: [],
@@ -148,6 +153,7 @@ void main() {
           const ModelInfo(
             className: 'Todo',
             tableName: 'todos',
+            // ignore: deprecated_member_use_from_same_package
             endpoint: 'todos',
             importPath: 'todo.dart',
             fields: [],
